@@ -29,18 +29,30 @@ jobs:
         run: gradle assembleRelease
 
       - name: Sign Release APK
-        id: sign_app
-        uses: r0adkll/sign-android-release@v1
-        with:
-          releaseDirectory: app/build/outputs/apk/release
-          signingKeyBase64: ${{ secrets.SIGNING_KEY }}
-          alias: ${{ secrets.ALIAS }}
-          keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
-          buildToolsVersion: "34.0.0"
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS=$(ls -d "$SDK_DIR/build-tools/"* | sort -V | tail -n 1)
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+
+          echo "$SIGNING_KEY" | tr -d '\n\r ' | base64 --decode > release-keystore.jks
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release-keystore.jks \
+            --ks-key-alias "$ALIAS" \
+            --ks-pass env:KEY_STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out Nova-Release-Signed.apk \
+            app-release-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify Nova-Release-Signed.apk
 
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
           name: Nova-Release-APK
-          path: ${{ steps.sign_app.outputs.signedReleaseFile }}
+          path: Nova-Release-Signed.apk
+          
