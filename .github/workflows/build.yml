@@ -25,8 +25,22 @@ jobs:
       - name: Unzip project
         run: unzip -o project.zip
 
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nova-unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
+
       - name: Build Release APK
         run: gradle assembleRelease
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
 
       - name: Sign Release APK
         env:
@@ -38,6 +52,12 @@ jobs:
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BUILD_TOOLS=$(ls -d "$SDK_DIR/build-tools/"* | sort -V | tail -n 1)
           APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "No signing secrets configured; keeping the unsigned release APK."
+            cp "$APK" Nova-Release-Unsigned.apk
+            exit 0
+          fi
 
           echo "$SIGNING_KEY" | tr -d '\n\r ' | base64 --decode > release-keystore.jks
           "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" app-release-aligned.apk
@@ -54,5 +74,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Nova-Release-APK
-          path: Nova-Release-Signed.apk
+          path: |
+            Nova-Release-Signed.apk
+            Nova-Release-Unsigned.apk
+          if-no-files-found: error
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nova-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
           
