@@ -88,7 +88,7 @@ jobs:
           if-no-files-found: error
 
       - name: Build Signed Release APK (when signing secrets are configured)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+        id: sign_release
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/release.keystore
@@ -97,15 +97,20 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RELEASE_KEYSTORE_PATH"
-          gradle --no-daemon :app:assembleRelease
-          rm -f "$RELEASE_KEYSTORE_PATH"
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${RELEASE_KEYSTORE_PASSWORD:-}" ] && [ -n "${RELEASE_KEY_ALIAS:-}" ] && [ -n "${RELEASE_KEY_PASSWORD:-}" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d '\r' | base64 --decode > "$RELEASE_KEYSTORE_PATH"
+            gradle --no-daemon :app:assembleRelease
+            rm -f "$RELEASE_KEYSTORE_PATH"
+            echo "has_release_apk=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Signing secrets not configured — skipping signed release APK (Debug APK already built above)."
+            echo "has_release_apk=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload Signed Release APK Artifact
-        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEYSTORE_PASSWORD != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' }}
+        if: steps.sign_release.outputs.has_release_apk == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: Nova-Ultra-release-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          
