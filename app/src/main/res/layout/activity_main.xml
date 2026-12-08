@@ -1810,6 +1810,117 @@
                     android:layout_height="1dp"
                     android:background="@color/nova_outline_variant" />
 
+                <!-- 4b. Screen-Edge Glow & Live Step Bubbles -->
+                <LinearLayout
+                    android:id="@+id/rowToggleEdgeGlow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:text="Screen-Edge Glow &amp; Live Bubbles"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Animated edge aura &amp; step cards while Nova works"
+                            android:textColor="@color/nova_on_surface_variant"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:id="@+id/trackEdgeGlow"
+                        android:layout_width="48dp"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_segmented_track"
+                        android:padding="4dp">
+
+                        <View
+                            android:id="@+id/thumbEdgeGlow"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:background="@drawable/bg_pill_input_composer" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/nova_outline_variant" />
+
+                <!-- 4c. Hands-Free Cross-App Auto-Send -->
+                <LinearLayout
+                    android:id="@+id/rowToggleAutoSendCrossApp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:text="Hands-Free Cross-App Auto-Send"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <TextView
+                            android:id="@+id/subtitleAutoSendCrossApp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Ask confirmation before final Send (Payments always blocked)"
+                            android:textColor="@color/nova_on_surface_variant"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:id="@+id/trackAutoSendCrossApp"
+                        android:layout_width="48dp"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_segmented_track"
+                        android:padding="4dp">
+
+                        <View
+                            android:id="@+id/thumbAutoSendCrossApp"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:background="@drawable/bg_pill_input_composer" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/nova_outline_variant" />
+
                 <!-- 5. Privacy Mode -->
                 <LinearLayout
                     android:id="@+id/rowTogglePrivacyMode"

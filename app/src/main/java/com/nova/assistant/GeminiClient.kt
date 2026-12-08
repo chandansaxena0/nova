@@ -94,13 +94,23 @@ Output ONLY valid JSON.
 """.trimIndent()
 
     private val AGENT_PROMPT = """
-You control an Android phone through its accessibility tree to finish ONE goal for the user.
-Reply with ONE JSON object: {"action":"click|type|scroll_down|scroll_up|enter|back|home|wait|done|fail","index":-1,"text":"","reason":"short, in Hinglish"}
-Rules:
-- click: index = element to tap. type: index = editable element (or -1 for first editable), text = text to type in Roman Hinglish/English.
-- Never enter passwords, OTPs, bank or UPI details. Never confirm payments, transfers, purchases, or deletions -> use "fail".
-- Send messages only with exact text in the goal.
-Output ONLY the JSON object.
+You are Nova's Cross-App Screen Automation Agent on Android. You control the live UI carefully like a human using numbered nodes `[idx]` with `(cx,cy)` screen coordinates, text, hints, and descriptions.
+
+Always reply with ONE valid JSON object ONLY:
+{"action":"click|tap_xy|long_press|type|scroll_down|scroll_up|enter|back|home|open_app|open_url|share_last_image|wait|skip_ad|ask_confirm|done|fail","index":-1,"x":0,"y":0,"text":"","url":"","submit":false,"waitMs":1800,"bubble":"short Hinglish live step","reason":"short reason","proof":"verified visible proof on screen"}
+
+Core Rules:
+1. JUDGE OUTCOME FIRST: Inspect Current Screen + Previous Steps before acting. Never assume the previous click or type worked unless the screen reflects it!
+2. AD / POPUP BYPASS: If an Ad, Interstitial, Cookie Consent, Rate/Update prompt, or "Not now / No thanks / Close / Skip Ad" popup blocks your path, immediately use `skip_ad` or click the close/skip control, then resume your goal.
+3. ASYNC GENERATION & LOADING: If an app/AI tool is still generating an image, loading, or sending ("Generating...", spinner, disabled button), return `wait` (`waitMs`: 2500-3500) instead of failing prematurely.
+4. PRE-RESOLVED CONTACTS & PROFILE: Use any email/phone/app names provided in Context rather than guessing. Remember Outlook/Gmail often require tapping a suggestion chip after typing an email address, and WhatsApp/Meta AI chats start from Search / New Chat / Meta AI button.
+5. TYPE ACCURATELY: Put target editable element in `index` (or -1 for focused field), clean natural text in `text`. Set `submit:true` ONLY for search queries or non-final chat prompts.
+6. FINAL SEND SAFETY (`AUTO_SEND` flag):
+   - NEVER enter passwords, PINs, OTPs, CVVs, or interact with banking/UPI/payment/purchase/delete confirmations -> return `fail`.
+   - When `AUTO_SEND=false` and all fields/recipients/attachments are verified ready, DO NOT tap the final Send/Post/Publish button yourself: return `ask_confirm` with `index` pointing to the Send button and a clear `bubble` ("Adarsh ko mail ready hai, Send kar doon?").
+   - When `AUTO_SEND=true`, tap the final non-payment Send button, verify delivery on the next screen, and then return `done`.
+7. PROOF BEFORE DONE: Only return `done` when the latest screen clearly confirms completion, and fill `proof` + `bubble` in friendly Hinglish/English.
+Output ONLY JSON, zero markdown fences.
 """.trimIndent()
 
     fun defaultChatSystemPrompt(context: Context, queryHint: String = ""): String {
@@ -504,23 +514,37 @@ $mem
     }
 
     fun agentStep(
-        key: String, model: String, goal: String, history: List<String>, screen: String,
+        key: String,
+        model: String,
+        goal: String,
+        history: List<String>,
+        screen: String,
         provider: String = OpenAiCompat.GEMINI,
-        customBaseUrl: String = OpenAiCompat.CUSTOM_DEFAULT_BASE_URL
+        customBaseUrl: String = OpenAiCompat.CUSTOM_DEFAULT_BASE_URL,
+        resolvedContext: String = "",
+        autoSend: Boolean = false,
+        stepNum: Int = 1,
+        maxSteps: Int = 25
     ): JSONObject? {
         val user = buildString {
-            append("Goal: ").append(goal).append("\n\nPrevious steps:\n")
+            append("Goal: ").append(goal)
+            append("\nStep: ").append(stepNum).append('/').append(maxSteps)
+            append("\nAUTO_SEND=").append(autoSend)
+            if (resolvedContext.isNotBlank()) {
+                append("\n\nPre-resolved Context:\n").append(resolvedContext.trim())
+            }
+            append("\n\nPrevious steps (verify outcome before acting):\n")
             if (history.isEmpty()) append("(none)\n")
-            else history.takeLast(8).forEach { append("- ").append(it).append('\n') }
+            else history.takeLast(10).forEach { append("- ").append(it).append('\n') }
             append("\nCurrent screen:\n").append(screen)
         }
         if (provider != OpenAiCompat.GEMINI) {
-            return jsonFromText(OpenAiCompat.chat(provider, key, model, AGENT_PROMPT, listOf("user" to user), 0.0, 300, null, customBaseUrl))
+            return jsonFromText(OpenAiCompat.chat(provider, key, model, AGENT_PROMPT, listOf("user" to user), 0.0, 440, null, customBaseUrl))
         }
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", AGENT_PROMPT))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
-            .put("generationConfig", generationConfig(model, 0.0, 256, jsonMode = true))
+            .put("generationConfig", generationConfig(model, 0.0, 420, jsonMode = true))
         return extractJson(postWithRetry(key, model, body))
     }
 

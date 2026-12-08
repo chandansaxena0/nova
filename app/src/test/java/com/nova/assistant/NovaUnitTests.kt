@@ -771,4 +771,62 @@ class NovaUnitTests {
         assertFalse(redacted.contains("ghp_"))
         assertFalse(redacted.contains("hf_"))
     }
+
+    @Test
+    fun testCrossAppOrchestrationAdBypassAndContacts() {
+        // 1) Video 1 pattern: messy Hinglish multi-task (Outlook sick-leave email + Karan Aujla song)
+        val multiOutlookMusic = NovaOrchestrator.detectMultiStepPlan(
+            "Kal main office nahi ja sakta to mere manager Adarsh Agnihotri ko ek sick leave ka email bhej do Outlook mein aur Karan Aujla ka gaana baja do"
+        )
+        assertEquals(2, multiOutlookMusic.size)
+        assertEquals("run_sub_command", multiOutlookMusic[0].action)
+        assertTrue(multiOutlookMusic[0].input.contains("Karan Aujla", ignoreCase = true))
+        assertEquals(AgentType.ANDROID_CONTROL, multiOutlookMusic[1].agent)
+        assertEquals("cross_app_ui", multiOutlookMusic[1].action)
+        assertTrue(multiOutlookMusic[1].input.startsWith("app=Outlook||goal="))
+
+        // 2) Video 2 / A3 pattern: Named creation app (Meta AI) -> destination platform (WhatsApp)
+        val metaToWa = NovaOrchestrator.detectMultiStepPlan(
+            "Meta AI par haathi ki ek realistic photo banao aur WhatsApp par Adarsh ko bhej do"
+        )
+        assertEquals(1, metaToWa.size)
+        assertEquals("cross_app_ui", metaToWa[0].action)
+        assertTrue(metaToWa[0].input.startsWith("app=Meta AI||goal="))
+        assertTrue(metaToWa[0].input.contains("WhatsApp"))
+
+        // 3) A3 pattern: Named website creation -> Web Agent
+        val webCreateToIg = NovaOrchestrator.detectMultiStepPlan(
+            "chatgpt.com par cyberpunk car logo banao aur Instagram par Rahul ko bhejo"
+        )
+        assertEquals(1, webCreateToIg.size)
+        assertEquals(AgentType.WEB, webCreateToIg[0].agent)
+        assertEquals("autonomous_web_task", webCreateToIg[0].action)
+        assertTrue(webCreateToIg[0].input.startsWith("url=https://chatgpt.com||goal="))
+
+        // 4) No creation app named -> built-in Image Studio -> cross-app Telegram share
+        val studioToTg = NovaOrchestrator.detectMultiStepPlan(
+            "Ek cute elephant ki image banao aur Telegram par Adarsh ko bhej do"
+        )
+        assertEquals(2, studioToTg.size)
+        assertEquals(AgentType.IMAGE, studioToTg[0].agent)
+        assertEquals("share_image_cross_app", studioToTg[1].action)
+        assertTrue(studioToTg[1].input.startsWith("app=Telegram||goal="))
+
+        // 5) Payment/UPI requests stay out of auto-orchestration
+        assertTrue(NovaOrchestrator.detectMultiStepPlan("Paytm se 500 bhejo").isEmpty())
+
+        // 6) Smart Ad-Skip & Dismiss detection
+        assertTrue(NovaAccessibility.isAdOrDismissLabel("Skip Ad"))
+        assertTrue(NovaAccessibility.isAdOrDismissLabel("No thanks"))
+        assertTrue(NovaAccessibility.isAdOrDismissLabel("", "com.demo:id/interstitial_close"))
+        assertFalse(NovaAccessibility.isAdOrDismissLabel("Send"))
+        assertFalse(NovaAccessibility.isAdOrDismissLabel("Reply"))
+
+        // 7) Pre-resolved Contact Email candidate extraction & fuzzy matching
+        val candidates = Contacts.extractNameCandidates("Outlook me manager Adarsh Agnihotri ko sick leave email bhejo")
+        assertTrue(candidates.any { it.contains("adarsh agnihotri") })
+        assertTrue(Contacts.scoreNameMatch("adarsh", "Adarsh Agnihotri") >= 0.85)
+        assertTrue(Contacts.scoreNameMatch("adarsh agnihotri", "Adarsh Agnihotri") >= 0.99)
+        assertTrue(Contacts.scoreNameMatch("rahul", "Adarsh Agnihotri") < 0.50)
+    }
 }

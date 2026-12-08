@@ -2,6 +2,7 @@ package com.nova.assistant
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -53,10 +54,14 @@ class WebAgentActivity : AppCompatActivity() {
         const val EXTRA_URL = "extra_url"
         const val EXTRA_GOAL = "extra_goal"
         const val EXTRA_UPLOAD_FILE = "extra_upload_file"
-        private const val MAX_WEB_STEPS = 12
+        private const val MAX_WEB_STEPS = 20
 
         private val sensitiveActionRegex = Regex(
             "\\b(publish|post|submit|delete|remove|buy|purchase|checkout|pay|order|send|confirm|transfer)\\b",
+            RegexOption.IGNORE_CASE
+        )
+        private val hardBlockedWebRegex = Regex(
+            "\\b(delete|remove account|buy|purchase|checkout|pay|payment|order|transfer|bank|upi|password|otp)\\b",
             RegexOption.IGNORE_CASE
         )
 
@@ -66,6 +71,16 @@ class WebAgentActivity : AppCompatActivity() {
             if (t.startsWith("http://") || t.startsWith("https://")) return t
             if (!t.contains(" ") && t.contains(".")) return "https://$t"
             return "https://duckduckgo.com/?q=${URLEncoder.encode(t, "UTF-8")}"
+        }
+
+        fun launchAutonomous(context: Context, url: String, goal: String, uploadFilePath: String = "") {
+            val i = Intent(context, WebAgentActivity::class.java).apply {
+                putExtra(EXTRA_URL, normalizeTargetUrl(url))
+                putExtra(EXTRA_GOAL, goal)
+                if (uploadFilePath.isNotBlank()) putExtra(EXTRA_UPLOAD_FILE, uploadFilePath)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(i) }
         }
     }
 
@@ -373,12 +388,15 @@ class WebAgentActivity : AppCompatActivity() {
         agentCancelled.set(false)
         btnRunGoal.text = "Stop"
         statusText.text = "Planning web workflow..."
+        FloatingOrbService.setGlow(this, true)
+        FloatingOrbService.postBubble(this, "Web Agent shuru ho gaya", goal.take(80), 10_000L)
 
         thread {
             val trace = ArrayList<String>()
             var lastActionSig = ""
             var repeatCount = 0
             var finalMsg = "Web workflow stopped."
+            val autoSend = Prefs.autoSendCrossApp(this)
 
             try {
                 for (step in 1..MAX_WEB_STEPS) {
@@ -386,7 +404,15 @@ class WebAgentActivity : AppCompatActivity() {
                         finalMsg = "Web Agent stopped by user."
                         break
                     }
-                    mainHandler.post { statusText.text = "Step $step/$MAX_WEB_STEPS: Inspecting DOM..." }
+                    mainHandler.post { statusText.text = "Step $step/$MAX_WEB_STEPS: Checking popups & DOM..." }
+
+                    // Dismiss obstructive cookie banners, promotional popups, or video ads automatically
+                    val popupDismissed = dismissWebPopupsBlocking()
+                    if (popupDismissed.isNotEmpty() && !popupDismissed.startsWith("none")) {
+                        trace.add("Step $step: auto_skip_ad -> $popupDismissed")
+                        FloatingOrbService.postBubble(this, "Ad / popup skip kiya ✨", popupDismissed, 6_000L)
+                        Thread.sleep(700L)
+                    }
 
                     val domJson = readDomSnapshotBlocking()
                     if (domJson == null) {
@@ -394,7 +420,7 @@ class WebAgentActivity : AppCompatActivity() {
                         break
                     }
 
-                    val next = decideNextWebAction(goal, trace, domJson)
+                    val next = decideNextWebAction(goal, trace, domJson, autoSend)
                     if (next == null) {
                         finalMsg = "AI planner returned invalid web step."
                         break
@@ -406,7 +432,7 @@ class WebAgentActivity : AppCompatActivity() {
                     val reason = next.optString("reason", "").trim()
 
                     val sig = "$action|$target|$value"
-                    if (sig == lastActionSig) {
+                    if (sig == lastActionSig && action != "wait") {
                         repeatCount++
                         if (repeatCount >= 2) {
                             finalMsg = "Loop detected on '$action' — stopped safely."
@@ -415,6 +441,11 @@ class WebAgentActivity : AppCompatActivity() {
                     } else {
                         lastActionSig = sig
                         repeatCount = 0
+                    }
+
+                    if (hardBlockedWebRegex.containsMatchIn("$action $target $reason")) {
+                        finalMsg = "Blocked payment/password/delete action safely."
+                        break
                     }
 
                     if (action == "done") {
@@ -426,13 +457,14 @@ class WebAgentActivity : AppCompatActivity() {
                         break
                     }
 
-                    // Safety confirmation gate before publishing, purchasing, deleting, or sending
-                    val isSensitive = Prefs.webRequireSensitiveConfirm(this) &&
+                    // Safety confirmation gate before publishing, posting, or sending (unless Hands-Free Auto-Send is enabled)
+                    val needsConfirm = Prefs.webRequireSensitiveConfirm(this) && !autoSend &&
                         (action == "ask_confirm" ||
                             (action in setOf("click", "submit") &&
                                 (sensitiveActionRegex.containsMatchIn(target) || sensitiveActionRegex.containsMatchIn(reason))))
 
-                    if (isSensitive) {
+                    if (needsConfirm) {
+                        FloatingOrbService.postBubble(this, "Confirm Web Action", "${action}: ${target.ifEmpty { reason }}", 15_000L)
                         val approved = requestUserConfirmationBlocking(
                             title = "Confirm Web Action",
                             detail = "Nova is ready to $action '${target.ifEmpty { reason }}'.\n\nPreview this page carefully before confirming."
@@ -445,17 +477,23 @@ class WebAgentActivity : AppCompatActivity() {
                             trace.add("Step $step: User confirmed '$reason'")
                             continue
                         }
+                    } else if (action == "ask_confirm" && autoSend) {
+                        trace.add("Step $step: Hands-Free Auto-Send active, continuing '$reason'")
+                        continue
                     }
 
                     mainHandler.post { statusText.text = "Step $step: $action ${target.take(24)}" }
+                    FloatingOrbService.postBubble(this, reason.ifEmpty { "Web step: $action" }, target.take(60), 8_000L)
                     val execNote = executeWebActionBlocking(action, target, value)
                     trace.add("Step $step: $action($target) -> $execNote")
-                    Thread.sleep(1300L)
+                    Thread.sleep(if (action == "wait") 2600L else 1200L)
                 }
             } catch (e: Exception) {
                 finalMsg = "Web Agent error: ${e.message?.take(120)}"
             } finally {
                 agentRunning.set(false)
+                FloatingOrbService.setGlow(this, false)
+                FloatingOrbService.postBubble(this, "Web Agent Done", finalMsg.take(80), 9_000L)
                 mainHandler.post {
                     btnRunGoal.text = "Run Agent"
                     statusText.text = finalMsg.take(60)
@@ -465,23 +503,63 @@ class WebAgentActivity : AppCompatActivity() {
         }
     }
 
-    private fun decideNextWebAction(goal: String, trace: List<String>, domJson: String): JSONObject? {
+    private fun decideNextWebAction(goal: String, trace: List<String>, domJson: String, autoSend: Boolean): JSONObject? {
         val sys = """
 You are Nova's Autonomous Web Browser Agent.
 Choose ONE next browser action as JSON ONLY:
-{"action":"open_url|click|type|scroll|trigger_upload|wait|ask_confirm|done|fail","target":"url or text/selector/label","value":"text to type or up/down","reason":"short explanation"}
+{"action":"open_url|click|type|enter|scroll|trigger_upload|skip_ad|wait|ask_confirm|done|fail","target":"url or text/selector/label","value":"text to type or up/down","reason":"short explanation in Hinglish"}
 Rules:
-- Never enter passwords, OTPs, bank, or card details -> return "fail".
+- Judge the latest DOM snapshot before acting again.
+- Never enter passwords, OTPs, bank, purchase, delete, or card details -> return "fail".
+- If a cookie modal, ad banner, interstitial, "Skip Ad", "No thanks", "Not now", or "×" popup blocks the page, use "skip_ad".
+- If a page is still generating an image/reply/upload, use "wait".
 - If an image/file attachment is queued (${attachedUploadFile?.name ?: "none"}) and a file input exists, use "trigger_upload".
-- Before publishing, posting, deleting, buying, or sending anything, use "ask_confirm" or click the publish/submit button (which triggers preview confirmation).
+- AUTO_SEND=$autoSend: if false, return "ask_confirm" before final Publish/Post/Send; if true, tap the non-payment Publish/Send button and verify on the next DOM before "done".
 Output ONLY valid JSON.
 """.trimIndent()
-        val prompt = "Goal: $goal\nAttached file: ${attachedUploadFile?.name ?: "none"}\nPrevious steps:\n${trace.takeLast(6).joinToString("\n").ifEmpty { "(none)" }}\n\nDOM Snapshot:\n${domJson.take(5500)}"
-        val reply = GeminiClient.askWithAgentPrompt(this, sys, prompt, keepContext = false, maxTokens = 320, task = AiTaskType.REASONING)
+        val prompt = "Goal: $goal\nAttached file: ${attachedUploadFile?.name ?: "none"}\nAUTO_SEND=$autoSend\nPrevious steps:\n${trace.takeLast(8).joinToString("\n").ifEmpty { "(none)" }}\n\nDOM Snapshot:\n${domJson.take(6500)}"
+        val reply = GeminiClient.askWithAgentPrompt(this, sys, prompt, keepContext = false, maxTokens = 360, task = AiTaskType.REASONING)
         val start = reply.indexOf('{')
         val end = reply.lastIndexOf('}')
         if (start < 0 || end <= start) return null
         return runCatching { JSONObject(reply.substring(start, end + 1)) }.getOrNull()
+    }
+
+    private fun dismissWebPopupsBlocking(): String {
+        val latch = CountDownLatch(1)
+        var out = "none"
+        val js = """
+            (function(){
+              var labels = ['skip ad','skip video','close ad','dismiss ad','no thanks','not now','maybe later','accept all','reject all','i agree','dismiss','close'];
+              var nodes = document.querySelectorAll('button,a,[role="button"],.close,[aria-label*="close" i],[aria-label*="skip" i],[class*="skip" i]');
+              for (var i = 0; i < nodes.length; i++) {
+                var el = nodes[i];
+                var r = el.getBoundingClientRect();
+                if (r.width === 0 || r.height === 0) continue;
+                var txt = ((el.innerText || el.value || el.getAttribute('aria-label') || el.title || '') + '').toLowerCase().trim();
+                var cls = (el.className || '') + ' ' + (el.id || '');
+                for (var j = 0; j < labels.length; j++) {
+                  if (txt === labels[j] || txt.indexOf('skip ad') === 0 || txt.indexOf('close ad') === 0) {
+                    el.click();
+                    return 'dismissed: ' + txt.slice(0,25);
+                  }
+                }
+                if ((txt === '×' || txt === '✕' || txt === 'x') && /ad|modal|popup|banner|overlay|cookie|consent/i.test(cls + ' ' + (el.parentElement ? el.parentElement.className : ''))) {
+                  el.click();
+                  return 'dismissed modal x';
+                }
+              }
+              return 'none';
+            })();
+        """.trimIndent()
+        mainHandler.post {
+            webView.evaluateJavascript(js) { res ->
+                out = unquoteJsJson(res)
+                latch.countDown()
+            }
+        }
+        latch.await(3, TimeUnit.SECONDS)
+        return out
     }
 
     private fun readDomSnapshotBlocking(): String? {
@@ -490,8 +568,8 @@ Output ONLY valid JSON.
         val js = """
             (function(){
               var els = [];
-              var nodes = document.querySelectorAll('a,button,input,textarea,select,[role="button"]');
-              for (var i = 0; i < nodes.length && els.length < 40; i++) {
+              var nodes = document.querySelectorAll('a,button,input,textarea,select,[role="button"],[role="textbox"]');
+              for (var i = 0; i < nodes.length && els.length < 70; i++) {
                 var n = nodes[i];
                 var r = n.getBoundingClientRect();
                 if (r.width === 0 && r.height === 0) continue;
@@ -503,7 +581,7 @@ Output ONLY valid JSON.
               return JSON.stringify({
                 url: location.href,
                 title: document.title,
-                text: (document.body ? document.body.innerText : '').replace(/\s+/g,' ').slice(0,1800),
+                text: (document.body ? document.body.innerText : '').replace(/\s+/g,' ').slice(0,2200),
                 elements: els
               });
             })();
@@ -519,6 +597,10 @@ Output ONLY valid JSON.
     }
 
     private fun executeWebActionBlocking(action: String, target: String, value: String): String {
+        if (action == "skip_ad") {
+            val d = dismissWebPopupsBlocking()
+            if (d != "none") return d
+        }
         val latch = CountDownLatch(1)
         var note = "ok"
         mainHandler.post {
@@ -538,6 +620,24 @@ Output ONLY valid JSON.
                 "wait" -> {
                     note = "waited"
                     latch.countDown()
+                }
+                "enter" -> {
+                    val js = """
+                        (function(){
+                          var el = document.activeElement;
+                          if (el) {
+                            el.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', keyCode:13, which:13, bubbles:true}));
+                            el.dispatchEvent(new KeyboardEvent('keyup', {key:'Enter', keyCode:13, which:13, bubbles:true}));
+                            if (el.form) el.form.submit();
+                            return 'sent enter';
+                          }
+                          return 'no active element';
+                        })();
+                    """.trimIndent()
+                    webView.evaluateJavascript(js) { r ->
+                        note = unquoteJsJson(r)
+                        latch.countDown()
+                    }
                 }
                 "trigger_upload" -> {
                     val js = """
@@ -559,7 +659,7 @@ Output ONLY valid JSON.
                         (function(){
                           var q = $tEsc;
                           var val = $vEsc;
-                          var inputs = document.querySelectorAll('input:not([type="password"]),textarea,[contenteditable="true"]');
+                          var inputs = document.querySelectorAll('input:not([type="password"]),textarea,[contenteditable="true"],[role="textbox"]');
                           for (var i=0;i<inputs.length;i++){
                             var el = inputs[i];
                             var meta = ((el.placeholder||'')+' '+(el.name||'')+' '+(el.id||'')+' '+(el.getAttribute('aria-label')||'')).toLowerCase();
@@ -579,7 +679,7 @@ Output ONLY valid JSON.
                         latch.countDown()
                     }
                 }
-                else -> { // click / submit
+                else -> { // click / submit / skip_ad fallback
                     val tEsc = JSONObject.quote(target.lowercase(Locale.ROOT))
                     val js = """
                         (function(){

@@ -1148,6 +1148,11 @@ class ListenService : Service(), VoskListener {
 
     private fun showOverlayPill(text: String) {
         if (!Settings.canDrawOverlays(this)) return
+        FloatingOrbService.setGlow(this, true)
+        if (Prefs.liveBubbleEnabled(this)) {
+            FloatingOrbService.postBubble(this, text, "", 9_000L)
+            return
+        }
         main.post {
             if (pillView != null) {
                 pillText?.text = text
@@ -1206,10 +1211,18 @@ class ListenService : Service(), VoskListener {
     }
 
     private fun updateOverlayPill(text: String) {
+        if (Settings.canDrawOverlays(this) && Prefs.liveBubbleEnabled(this)) {
+            if (!NovaAccessibility.agentRunning) {
+                FloatingOrbService.postBubble(this, text, "", 9_000L)
+            }
+        }
         main.post { if (pillView != null) pillText?.text = text }
     }
 
     private fun hideOverlayPill() {
+        if (!NovaAccessibility.agentRunning && !NovaState.taskRunning) {
+            FloatingOrbService.setGlow(this, false)
+        }
         main.post {
             val v = pillView ?: return@post
             pillView = null

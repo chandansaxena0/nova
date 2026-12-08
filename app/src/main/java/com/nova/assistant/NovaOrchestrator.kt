@@ -2,8 +2,11 @@ package com.nova.assistant
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.FileProvider
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class ActionStatus {
@@ -100,6 +103,179 @@ object NovaOrchestrator {
         return domainMatch?.groupValues?.get(1)?.let { "https://$it" }.orEmpty()
     }
 
+    private val creationPlatforms = listOf(
+        "meta ai" to "Meta AI",
+        "chatgpt" to "ChatGPT",
+        "gemini" to "Gemini",
+        "canva" to "Canva",
+        "copilot" to "Copilot",
+        "perplexity" to "Perplexity",
+        "midjourney" to "Midjourney"
+    )
+
+    private val sendPlatforms = listOf(
+        "outlook" to "Outlook",
+        "gmail" to "Gmail",
+        "whatsapp" to "WhatsApp",
+        "telegram" to "Telegram",
+        "instagram" to "Instagram",
+        "linkedin" to "LinkedIn",
+        "slack" to "Slack",
+        "discord" to "Discord",
+        "teams" to "Teams",
+        "snapchat" to "Snapchat",
+        "twitter" to "X"
+    )
+
+    fun detectPlatformMention(text: String, platforms: List<Pair<String, String>> = sendPlatforms + creationPlatforms): String? {
+        val low = text.lowercase(Locale.ROOT)
+        for ((token, canonical) in platforms) {
+            if (Regex("\\b${Regex.escape(token)}\\b", RegexOption.IGNORE_CASE).containsMatchIn(low)) {
+                return canonical
+            }
+        }
+        return null
+    }
+
+    /**
+     * Splits messy natural Hinglish/English speech into independent executable clauses.
+     */
+    fun splitNaturalClauses(clean: String): List<String> {
+        return clean
+            .split(
+                Regex(
+                    "(?:\\.{2,}|[,;!?]+\\s+|\\s+\\b(?:aur yaar|aur bhai|uske baad|phir|fir|saath me|saath mein|along with|and then)\\b\\s+|\\s+\\b(?:aur|and|then)\\b\\s+)",
+                    RegexOption.IGNORE_CASE
+                )
+            )
+            .map { it.replace(Regex("^(?:aur|and|then|yaar|bhai|bhi)\\s+", RegexOption.IGNORE_CASE), "").trim() }
+            .filter { it.length >= 4 }
+    }
+
+    private fun isMediaPlayClause(clause: String): Boolean {
+        val l = clause.lowercase(Locale.ROOT)
+        if (Regex("\\b(email|mail|outlook|gmail|message|msg|photo|image|pic|whatsapp|send|bhejo|bhejna)\\b").containsMatchIn(l)) {
+            return false
+        }
+        return Regex("\\b(play|bajao|baja\\s+do|chalao|sunao|lagao)\\b").containsMatchIn(l) &&
+            (Regex("\\b(song|gaana|gana|music|track|video|bhajan|rap)\\b").containsMatchIn(l) || l.split(Regex("\\s+")).size <= 7)
+    }
+
+    private fun extractMediaPlayCommand(clause: String): String {
+        val q = clause
+            .replace(Regex("\\b(aur|yaar|bhai|bhi|ek|koi|ka|ki|ke|please|plz|song|gaana|gana|music|track|baja\\s*do|bajao|play|chalao|sunao|lagao|karo|do)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return if (q.isNotBlank()) "play $q" else "play music"
+    }
+
+    private fun isDeviceControlClause(clause: String): Boolean {
+        val l = clause.lowercase(Locale.ROOT)
+        if (Regex("\\b(email|mail|outlook|gmail|whatsapp|meta ai|chatgpt|instagram|telegram|bhejo|send|photo|image)\\b").containsMatchIn(l)) {
+            return false
+        }
+        return Regex("\\b(wifi|wi-fi|bluetooth|flashlight|torch|dnd|do not disturb|volume|brightness|alarm|timer|hotspot|rotation)\\b").containsMatchIn(l)
+    }
+
+    private fun looksLikeUiTaskClause(clause: String): Boolean {
+        val l = clause.lowercase(Locale.ROOT)
+        if (detectPlatformMention(l) != null) return true
+        if (extractWebsiteTarget(clause).isNotEmpty()) return true
+        return Regex("\\b(email|mail|bhejo|send|reply|dm|message|generate|create|banao|fill|form|submit|upload)\\b").containsMatchIn(l)
+    }
+
+    /**
+     * Decomposes natural multi-task Hinglish & named cross-app / cross-website instructions into structured steps:
+     * 1) Named app/website image or content creation + cross-app sharing (e.g., Meta AI -> WhatsApp)
+     * 2) Background media/device tasks + foreground Outlook/Gmail/WhatsApp/Web UI goals
+     * 3) Rich single email/creation/web UI tasks requiring screen or DOM navigation
+     */
+    fun decomposeNaturalMultiTask(rawInput: String): List<PlanStep> {
+        val clean = HinglishConverter.toHinglish(rawInput).trim()
+        val l = clean.lowercase(Locale.ROOT)
+        if (clean.length < 6) return emptyList()
+
+        // 1. Creation + Share/Send cross-app or cross-site workflow
+        val wantsCreateMedia = Regex("\\b(image|photo|pic|picture|logo|poster|banner|thumbnail|illustration|tasveer|art)\\b").containsMatchIn(l) &&
+            Regex("\\b(generate|create|banao|banakar|banake|make|draw|nikalo)\\b").containsMatchIn(l)
+        val wantsShareSend = Regex("\\b(send|bhejo|bhej\\s*do|bhejna|forward|share|post|dal\\s*do|daal\\s*do)\\b").containsMatchIn(l) &&
+            (detectPlatformMention(l, sendPlatforms) != null || Regex("\\b[a-z]{2,20}\\s+ko\\b", RegexOption.IGNORE_CASE).containsMatchIn(l))
+
+        if (wantsCreateMedia && wantsShareSend) {
+            val creationSite = extractWebsiteTarget(clean)
+            val creationApp = detectPlatformMention(clean, creationPlatforms)
+            val destApp = detectPlatformMention(clean, sendPlatforms) ?: "WhatsApp"
+            return when {
+                creationSite.isNotEmpty() -> listOf(
+                    PlanStep(AgentType.WEB, "autonomous_web_task", "url=$creationSite||goal=$clean")
+                )
+                creationApp != null -> listOf(
+                    PlanStep(
+                        AgentType.ANDROID_CONTROL,
+                        "cross_app_ui",
+                        "app=$creationApp||goal=Step 1: Open $creationApp (if Meta AI isn't standalone, open WhatsApp Meta AI), fulfill the creation part of: '$clean', and `wait` until rendering finishes completely. Step 2: Save/forward/share the generated result to $destApp for the recipient mentioned in '$clean', follow AUTO_SEND rule before final Send, and verify delivery."
+                    )
+                )
+                else -> listOf(
+                    PlanStep(AgentType.IMAGE, "generate_image", clean),
+                    PlanStep(AgentType.ANDROID_CONTROL, "share_image_cross_app", "app=$destApp||goal=$clean")
+                )
+            }
+        }
+
+        // 2. Multi-task decomposition: background media/device control + cross-app/web UI goal
+        val clauses = splitNaturalClauses(clean)
+        if (clauses.size >= 2) {
+            val mediaOrSysSteps = ArrayList<PlanStep>()
+            val uiClauses = ArrayList<String>()
+            for (c in clauses) {
+                when {
+                    isMediaPlayClause(c) -> mediaOrSysSteps.add(
+                        PlanStep(AgentType.MAIN_ASSISTANT, "run_sub_command", extractMediaPlayCommand(c))
+                    )
+                    isDeviceControlClause(c) -> mediaOrSysSteps.add(
+                        PlanStep(AgentType.MAIN_ASSISTANT, "run_sub_command", c)
+                    )
+                    looksLikeUiTaskClause(c) || uiClauses.isNotEmpty() -> uiClauses.add(c)
+                }
+            }
+            if (mediaOrSysSteps.isNotEmpty() && uiClauses.isNotEmpty()) {
+                val mergedUiGoal = uiClauses.joinToString(", ")
+                val webTarget = extractWebsiteTarget(mergedUiGoal)
+                val appHint = detectPlatformMention(mergedUiGoal).orEmpty()
+                val uiStep = if (webTarget.isNotEmpty()) {
+                    PlanStep(AgentType.WEB, "autonomous_web_task", "url=$webTarget||goal=$mergedUiGoal")
+                } else {
+                    PlanStep(AgentType.ANDROID_CONTROL, "cross_app_ui", "app=$appHint||goal=$mergedUiGoal")
+                }
+                return mediaOrSysSteps + uiStep
+            }
+        }
+
+        // 3. Single rich cross-app email / AI-app / website workflow
+        val mailApp = detectPlatformMention(l, listOf("outlook" to "Outlook", "gmail" to "Gmail"))
+        if (mailApp != null && Regex("\\b(email|mail|bhejo|send|likho|compose|leave|sick)\\b").containsMatchIn(l)) {
+            return listOf(PlanStep(AgentType.ANDROID_CONTROL, "cross_app_ui", "app=$mailApp||goal=$clean"))
+        }
+
+        val namedCreationApp = detectPlatformMention(l, creationPlatforms)
+        if (namedCreationApp != null && Regex("\\b(banao|generate|create|likho|poem|essay|image|photo|pic|draw|search|ask)\\b").containsMatchIn(l)) {
+            val site = extractWebsiteTarget(clean)
+            return if (site.isNotEmpty()) {
+                listOf(PlanStep(AgentType.WEB, "autonomous_web_task", "url=$site||goal=$clean"))
+            } else {
+                listOf(PlanStep(AgentType.ANDROID_CONTROL, "cross_app_ui", "app=$namedCreationApp||goal=$clean"))
+            }
+        }
+
+        val siteUrl = extractWebsiteTarget(clean)
+        if (siteUrl.isNotEmpty() && Regex("\\b(create|banao|generate|fill|form|submit|upload|post|book|download)\\b").containsMatchIn(l)) {
+            return listOf(PlanStep(AgentType.WEB, "autonomous_web_task", "url=$siteUrl||goal=$clean"))
+        }
+
+        return emptyList()
+    }
+
     /**
      * Pure-JVM testable multi-step workflow planner for cross-agent requests.
      */
@@ -108,10 +284,12 @@ object NovaOrchestrator {
         val l = clean.lowercase(Locale.ROOT)
 
         // Pipeline 1: Image generation + Website upload + preview confirmation
+        val hasNamedCreationTool = creationPlatforms.any { l.contains(it.first) } ||
+            detectPlatformMention(l, listOf("whatsapp" to "WhatsApp", "telegram" to "Telegram", "instagram" to "Instagram")) != null
         val wantsImage = (l.contains("image") || l.contains("photo") || l.contains("logo") || l.contains("banner") || l.contains("poster") || l.contains("thumbnail")) &&
             (l.contains("generate") || l.contains("create") || l.contains("banao") || l.contains("draw"))
-        val wantsWebUpload = l.contains("upload") || l.contains("website") || extractWebsiteTarget(clean).isNotEmpty()
-        if (wantsImage && wantsWebUpload) {
+        val wantsWebUpload = l.contains("upload") || l.contains("website") || (!hasNamedCreationTool && extractWebsiteTarget(clean).isNotEmpty())
+        if (wantsImage && wantsWebUpload && !hasNamedCreationTool) {
             return listOf(
                 PlanStep(AgentType.IMAGE, "generate_image", clean),
                 PlanStep(AgentType.WEB, "open_web_upload", clean)
@@ -138,7 +316,8 @@ object NovaOrchestrator {
             )
         }
 
-        return emptyList()
+        // Pipeline 4: Natural Multi-Task & Cross-App / Cross-Website Orchestration
+        return decomposeNaturalMultiTask(clean)
     }
 
     fun executeAutonomousPipeline(context: Context, rawRequest: String, steps: List<PlanStep>): ActionResult {
@@ -150,7 +329,29 @@ object NovaOrchestrator {
         var sharedTextBody = ""
         var sharedDocFile: File? = null
 
-        for ((idx, step) in steps.take(MAX_AUTONOMOUS_STEPS).withIndex()) {
+        // If a play-music subtask exists alongside a cross-app UI task and only regular YouTube
+        // (no background player like Spotify/YT Music) is installed, run the UI task BEFORE YouTube
+        // so Android doesn't pause playback when switching apps.
+        val appIdx = AppIndex(context).apply { refresh(false) }
+        val hasBgMusicApp = listOf(
+            "com.spotify.music",
+            "com.google.android.apps.youtube.music",
+            "com.jio.media.jiobeats",
+            "com.gaana",
+            "com.bsbportal.music"
+        ).any { appIdx.byPackage(it) != null }
+        val orderedSteps = if (!hasBgMusicApp &&
+            steps.any { it.action == "run_sub_command" && it.input.startsWith("play ", true) } &&
+            steps.any { it.action == "cross_app_ui" || it.action == "autonomous_web_task" }
+        ) {
+            val deferredPlay = steps.filter { it.action == "run_sub_command" && it.input.startsWith("play ", true) }
+            val primary = steps.filterNot { it.action == "run_sub_command" && it.input.startsWith("play ", true) }
+            primary + deferredPlay
+        } else {
+            steps
+        }
+
+        for ((idx, step) in orderedSteps.take(MAX_AUTONOMOUS_STEPS).withIndex()) {
             if (cancelRequested.get() || AiRouter.isCancelled()) {
                 NovaState.recordAgentStep(step.agent.displayName, step.action, "CANCELLED", "Stopped by user")
                 NovaState.setTaskProgress(false, rawRequest.take(64), "Cancelled")
@@ -163,20 +364,147 @@ object NovaOrchestrator {
             }
 
             NovaState.update(activeAgent = step.agent.displayName)
-            NovaState.setTaskProgress(true, rawRequest.take(64), "Step ${idx + 1}/${steps.size}: ${step.action}")
+            NovaState.setTaskProgress(true, rawRequest.take(64), "Step ${idx + 1}/${orderedSteps.size}: ${step.action}")
 
             when (step.action) {
+                "run_sub_command" -> {
+                    FloatingOrbService.postBubble(context, "Chala raha hoon: ${step.input.take(40)}", "", 7_000L)
+                    val reply = ActionExecutor.runSubCommandSync(context, step.input)
+                    outputs.add("${outputs.size + 1}. $reply")
+                    NovaState.recordAgentStep(step.agent.displayName, step.action, "COMPLETED", reply.take(120))
+                    if (step.input.startsWith("play ", true) && orderedSteps.size > idx + 1) {
+                        runCatching { Thread.sleep(1500) }
+                    }
+                }
+
+                "cross_app_ui" -> {
+                    val appHint = step.input.substringAfter("app=", "").substringBefore("||").trim()
+                    val goal = step.input.substringAfter("||goal=", step.input).trim()
+                    val acc = NovaAccessibility.instance
+                    if (acc == null) {
+                        val openApp = if (appHint.isNotBlank()) appIdx.bestMatch(appHint)?.first else null
+                        if (openApp != null) {
+                            context.packageManager.getLaunchIntentForPackage(openApp.pkg)?.let { li ->
+                                li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(li) }
+                            }
+                        }
+                        val msg = "${appHint.ifEmpty { "App" }} open kar diya, auto-control ke liye Settings me Accessibility enable karein."
+                        outputs.add("${outputs.size + 1}. $msg")
+                        NovaState.recordAgentStep(step.agent.displayName, step.action, "NEEDS_PERMISSION", msg)
+                    } else if (!Prefs.hasAi(context)) {
+                        val msg = "Screen automation ke liye Settings me ek AI API key save karein."
+                        outputs.add("${outputs.size + 1}. $msg")
+                        NovaState.recordAgentStep(step.agent.displayName, step.action, "FAILED", msg)
+                    } else {
+                        val provider = AiRouter.resolveProviderChain(context, AiTaskType.DEVICE_CONTROL).firstOrNull()
+                            ?: Prefs.aiProvider(context)
+                        val key = Prefs.aiKey(context, provider).ifEmpty { Prefs.activeKey(context) }
+                        val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.DEVICE_CONTROL)
+                        val customUrl = Prefs.customAiBaseUrl(context)
+                        val latch = CountDownLatch(1)
+                        var uiOk = false
+                        var uiMsg = "Screen kaam finish nahi ho paya."
+                        acc.startAgent(
+                            goal = goal,
+                            key = key,
+                            model = model,
+                            provider = provider,
+                            customBaseUrl = customUrl,
+                            initialAppHint = appHint,
+                            onComplete = { ok, msg ->
+                                uiOk = ok
+                                uiMsg = msg
+                                latch.countDown()
+                            }
+                        )
+                        val deadline = System.currentTimeMillis() + 165_000L
+                        while (latch.count > 0 && System.currentTimeMillis() < deadline) {
+                            if (cancelRequested.get() || AiRouter.isCancelled()) {
+                                acc.stopAgent()
+                                break
+                            }
+                            latch.await(500, TimeUnit.MILLISECONDS)
+                        }
+                        val label = appHint.ifEmpty { "Screen Agent" }
+                        outputs.add("${outputs.size + 1}. $label: $uiMsg")
+                        NovaState.recordAgentStep(step.agent.displayName, step.action, if (uiOk) "COMPLETED" else "FINISHED", uiMsg.take(120))
+                    }
+                }
+
+                "share_image_cross_app" -> {
+                    val destApp = step.input.substringAfter("app=", "").substringBefore("||").trim().ifEmpty { "WhatsApp" }
+                    val goal = step.input.substringAfter("||goal=", step.input).trim()
+                    val img = sharedImageFile
+                    if (img != null && img.exists()) {
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", img)
+                        val destPkg = appIdx.bestMatch(destApp)?.takeIf { it.second >= 0.55 }?.first?.pkg
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/*"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            if (destPkg != null) setPackage(destPkg)
+                        }
+                        val opened = runCatching { context.startActivity(sendIntent) }.isSuccess ||
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(sendIntent.setPackage(null), "Share Image to $destApp")
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }.isSuccess
+                        if (opened && NovaAccessibility.instance != null && Prefs.hasAi(context)) {
+                            runCatching { Thread.sleep(1300) }
+                            val provider = AiRouter.resolveProviderChain(context, AiTaskType.DEVICE_CONTROL).firstOrNull()
+                                ?: Prefs.aiProvider(context)
+                            val key = Prefs.aiKey(context, provider).ifEmpty { Prefs.activeKey(context) }
+                            val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.DEVICE_CONTROL)
+                            val latch = CountDownLatch(1)
+                            var uiMsg = "$destApp me image share screen khol di hai."
+                            NovaAccessibility.instance?.startAgent(
+                                goal = "Select recipient in $destApp for: '$goal', follow AUTO_SEND rule on final Send, and verify sent.",
+                                key = key,
+                                model = model,
+                                provider = provider,
+                                customBaseUrl = Prefs.customAiBaseUrl(context),
+                                onComplete = { _, msg ->
+                                    uiMsg = msg
+                                    latch.countDown()
+                                }
+                            )
+                            val deadline = System.currentTimeMillis() + 90_000L
+                            while (latch.count > 0 && System.currentTimeMillis() < deadline) {
+                                if (cancelRequested.get() || AiRouter.isCancelled()) {
+                                    NovaAccessibility.instance?.stopAgent()
+                                    break
+                                }
+                                latch.await(500, TimeUnit.MILLISECONDS)
+                            }
+                            outputs.add("${outputs.size + 1}. $destApp: $uiMsg")
+                        } else {
+                            outputs.add("${outputs.size + 1}. ${img.name} share ke liye $destApp khol diya hai.")
+                        }
+                    }
+                }
+
+                "autonomous_web_task" -> {
+                    val webUrl = step.input.substringAfter("url=", "").substringBefore("||").trim()
+                    val webGoal = step.input.substringAfter("||goal=", step.input).trim()
+                    WebAgentActivity.launchAutonomous(context, webUrl, webGoal, sharedImageFile?.absolutePath.orEmpty())
+                    val msg = "Web Agent ne $webUrl khol kar task shuru kar diya hai."
+                    outputs.add("${outputs.size + 1}. $msg")
+                    NovaState.recordAgentStep(step.agent.displayName, step.action, "COMPLETED", webUrl)
+                }
+
                 "generate_image" -> {
                     val preset = detectImagePreset(step.input)
                     val prompt = step.input
-                        .replace(Regex("(?i)\\b(and\\s+upload.*|to\\s+my\\s+website.*|aur\\s+website.*)\\b"), "")
+                        .replace(Regex("(?i)\\b(and\\s+upload.*|to\\s+my\\s+website.*|aur\\s+website.*|aur\\s+whatsapp.*|aur\\s+telegram.*|aur\\s+instagram.*)\\b"), "")
                         .trim()
                         .ifEmpty { step.input }
                     val res = ImageStudioManager.generateImages(context, prompt, preset, variations = 1)
                     if (!res.ok || res.images.isEmpty()) {
                         NovaState.recordAgentStep(step.agent.displayName, step.action, "FAILED", res.message)
                         NovaState.setTaskProgress(false, rawRequest.take(64), "Failed at image generation")
-                        // Open Image Studio directly so user can inspect provider key/settings
                         runCatching {
                             context.startActivity(
                                 Intent(context, ImageStudioActivity::class.java)

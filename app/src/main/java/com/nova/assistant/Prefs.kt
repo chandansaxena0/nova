@@ -549,6 +549,26 @@ object Prefs {
         p(c).edit().putBoolean("web_sensitive_confirm", enabled).apply()
     }
 
+    fun edgeGlowEnabled(c: Context): Boolean = p(c).getBoolean("edge_glow_enabled", true)
+    fun setEdgeGlowEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("edge_glow_enabled", enabled).apply()
+    }
+
+    fun liveBubbleEnabled(c: Context): Boolean = p(c).getBoolean("live_bubble_enabled", true)
+    fun setLiveBubbleEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("live_bubble_enabled", enabled).apply()
+    }
+
+    /**
+     * Hands-Free Cross-App Auto-Send:
+     * Default false = ask user confirmation before final Send/Post/Submit in WhatsApp/Outlook/Gmail/Web.
+     * Even when true, payments, banking, OTPs, passwords, and deletions are ALWAYS blocked.
+     */
+    fun autoSendCrossApp(c: Context): Boolean = p(c).getBoolean("auto_send_cross_app", false)
+    fun setAutoSendCrossApp(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("auto_send_cross_app", enabled).apply()
+    }
+
     /** Clears all locally stored keys, memories, history, expenses, vault docs, and user profile. */
     fun clearAllLocalData(c: Context) {
         runCatching { GeminiClient.clearChatHistory() }

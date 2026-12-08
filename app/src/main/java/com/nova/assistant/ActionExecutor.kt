@@ -166,7 +166,7 @@ object ActionExecutor {
         }
     }
 
-    /** Executes multi-step cross-agent pipelines (e.g. Image -> Web Upload, Deep Research -> PDF). */
+    /** Executes multi-step cross-agent pipelines (e.g. Image -> Web Upload, Deep Research -> PDF, Natural Cross-App). */
     fun runAutonomousPipelineAsync(
         context: Context,
         rawHeard: String,
@@ -174,15 +174,36 @@ object ActionExecutor {
         onResult: (String) -> Unit
     ) {
         val main = Handler(Looper.getMainLooper())
+        FloatingOrbService.setGlow(context, true)
+        FloatingOrbService.postBubble(context, "Multi-task plan ban raha hai...", rawHeard.take(80), 8_000L)
         thread {
             val res = try {
                 NovaOrchestrator.executeAutonomousPipeline(context, rawHeard, steps)
             } catch (e: Exception) {
                 ActionResult(ActionStatus.FAILED, "Pipeline error: ${e.message?.take(100)}")
             }
+            if (!NovaAccessibility.agentRunning) {
+                FloatingOrbService.setGlow(context, false)
+            }
+            FloatingOrbService.postBubble(
+                context,
+                if (res.status == ActionStatus.COMPLETED) "Kaam poora ho gaya ✅" else "Task Update",
+                res.message,
+                12_000L
+            )
             SmartMemory.recordCommand(context, rawHeard, res.message)
             main.post { onResult(res.message) }
         }
+    }
+
+    /** Executes one parsed command synchronously (used by NovaOrchestrator for background media/system subtasks). */
+    fun executeSync(context: Context, index: AppIndex, c: Command): String = executeInternal(context, index, c)
+
+    fun runSubCommandSync(context: Context, rawSubCommand: String): String {
+        val idx = AppIndex(context).apply { refresh(false) }
+        val parser = CommandParser(idx)
+        val cmd = parser.parse(HinglishConverter.toHinglish(rawSubCommand))
+        return executeInternal(context, idx, cmd)
     }
 
     /** Executes [c] off the UI thread so network/location/AI work never freezes the app. */
@@ -731,15 +752,26 @@ object ActionExecutor {
         if (mode == "off") resumeFromPrivacyPause(context) else pauseEverything(context)
 
     // ---- Helpers ----
-    private fun startAgent(context: Context, goal: String): String {
-        val key = Prefs.activeKey(context)
+    private fun startAgent(context: Context, goal: String, initialAppHint: String = ""): String {
+        val provider = AiRouter.resolveProviderChain(context, AiTaskType.DEVICE_CONTROL).firstOrNull()
+            ?: Prefs.aiProvider(context)
+        val key = Prefs.aiKey(context, provider).ifEmpty { Prefs.activeKey(context) }
+        val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.DEVICE_CONTROL)
+        val customUrl = Prefs.customAiBaseUrl(context)
         val acc = NovaAccessibility.instance
         return when {
             goal.isBlank() -> "I did not understand what to do."
-            key.isEmpty() -> "Save an AI key (Gemini, Grok or OpenRouter) in Settings for screen automation."
+            key.isEmpty() -> "Save an AI key (Gemini, OpenAI, Groq, Claude, Grok or OpenRouter) in Settings for screen automation."
             acc == null -> "Turn on Accessibility for screen automation."
             else -> {
-                acc.startAgent(goal, key, Prefs.activeModel(context))
+                acc.startAgent(
+                    goal = goal,
+                    key = key,
+                    model = model,
+                    provider = provider,
+                    customBaseUrl = customUrl,
+                    initialAppHint = initialAppHint
+                )
                 "Nova is working on: $goal"
             }
         }

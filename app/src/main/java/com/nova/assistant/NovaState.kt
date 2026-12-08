@@ -42,6 +42,17 @@ object NovaState {
     @Volatile var taskGoal: String = ""
     @Volatile var taskProgressSummary: String = "Idle"
 
+    // Live floating Edge Glow + Action Bubble + Confirmation Overlay state
+    @Volatile var overlayGlowActive: Boolean = false
+    @Volatile var liveBubbleTitle: String = ""
+    @Volatile var liveBubbleDetail: String = ""
+    @Volatile var liveBubbleConfirmLabel: String = ""
+    @Volatile var liveBubbleCancelLabel: String = ""
+    @Volatile var liveBubbleExpiresAtMs: Long = 0L
+    @Volatile var onBubbleConfirm: (() -> Unit)? = null
+    @Volatile var onBubbleCancel: (() -> Unit)? = null
+    @Volatile var onBubbleStop: (() -> Unit)? = null
+
     data class AgentStepEntry(
         val agent: String,
         val step: String,
@@ -103,6 +114,64 @@ object NovaState {
         this.micActive = micActive
         this.modelProgress = modelProgress
         this.lastErrorReason = lastErrorReason
+        notifyListeners()
+    }
+
+    fun setOverlayGlow(active: Boolean) {
+        if (this.overlayGlowActive != active) {
+            this.overlayGlowActive = active
+            notifyListeners()
+        }
+    }
+
+    fun postBubble(
+        title: String,
+        detail: String = "",
+        durationMs: Long = 10000L,
+        onStop: (() -> Unit)? = this.onBubbleStop
+    ) {
+        this.liveBubbleTitle = title.trim()
+        this.liveBubbleDetail = detail.trim()
+        this.liveBubbleConfirmLabel = ""
+        this.liveBubbleCancelLabel = ""
+        this.onBubbleConfirm = null
+        this.onBubbleCancel = null
+        this.onBubbleStop = onStop
+        this.liveBubbleExpiresAtMs = if (durationMs > 0) System.currentTimeMillis() + durationMs else Long.MAX_VALUE
+        notifyListeners()
+    }
+
+    fun postConfirmBubble(
+        title: String,
+        detail: String = "",
+        confirmLabel: String = "Confirm Send",
+        cancelLabel: String = "Cancel",
+        onConfirm: () -> Unit,
+        onCancel: () -> Unit
+    ) {
+        this.liveBubbleTitle = title.trim()
+        this.liveBubbleDetail = detail.trim()
+        this.liveBubbleConfirmLabel = confirmLabel
+        this.liveBubbleCancelLabel = cancelLabel
+        this.onBubbleConfirm = onConfirm
+        this.onBubbleCancel = onCancel
+        this.liveBubbleExpiresAtMs = System.currentTimeMillis() + 90_000L
+        this.overlayGlowActive = true
+        notifyListeners()
+    }
+
+    fun clearBubble() {
+        this.liveBubbleTitle = ""
+        this.liveBubbleDetail = ""
+        this.liveBubbleConfirmLabel = ""
+        this.liveBubbleCancelLabel = ""
+        this.onBubbleConfirm = null
+        this.onBubbleCancel = null
+        this.liveBubbleExpiresAtMs = 0L
+        notifyListeners()
+    }
+
+    fun notifyListeners() {
         main.post {
             listeners.forEach {
                 try { it() } catch (_: Exception) {}

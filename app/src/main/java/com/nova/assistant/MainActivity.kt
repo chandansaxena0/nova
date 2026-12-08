@@ -155,6 +155,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var thumbOfflineSync: View
     private lateinit var trackFloatingOrb: FrameLayout
     private lateinit var thumbFloatingOrb: View
+    private lateinit var trackEdgeGlow: FrameLayout
+    private lateinit var thumbEdgeGlow: View
+    private lateinit var trackAutoSendCrossApp: FrameLayout
+    private lateinit var thumbAutoSendCrossApp: View
+    private lateinit var subtitleAutoSendCrossApp: TextView
     private lateinit var trackPrivacyMode: FrameLayout
     private lateinit var thumbPrivacyMode: View
     private lateinit var trackLowBattery: FrameLayout
@@ -392,6 +397,11 @@ class MainActivity : AppCompatActivity() {
         thumbOfflineSync = findViewById(R.id.thumbOfflineSync)
         trackFloatingOrb = findViewById(R.id.trackFloatingOrb)
         thumbFloatingOrb = findViewById(R.id.thumbFloatingOrb)
+        trackEdgeGlow = findViewById(R.id.trackEdgeGlow)
+        thumbEdgeGlow = findViewById(R.id.thumbEdgeGlow)
+        trackAutoSendCrossApp = findViewById(R.id.trackAutoSendCrossApp)
+        thumbAutoSendCrossApp = findViewById(R.id.thumbAutoSendCrossApp)
+        subtitleAutoSendCrossApp = findViewById(R.id.subtitleAutoSendCrossApp)
         trackPrivacyMode = findViewById(R.id.trackPrivacyMode)
         thumbPrivacyMode = findViewById(R.id.thumbPrivacyMode)
         trackLowBattery = findViewById(R.id.trackLowBattery)
@@ -683,6 +693,26 @@ class MainActivity : AppCompatActivity() {
                 Prefs.setFloatingOrb(this, v)
                 FloatingOrbService.syncState(this)
                 EditorialMotion.renderToggleVisual(this, trackFloatingOrb, thumbFloatingOrb, v, true)
+            }
+        }
+        bindToggleRow(R.id.rowToggleEdgeGlow, { Prefs.edgeGlowEnabled(this) }) { v ->
+            if (v && !Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Allow Overlay permission for Screen-Edge Glow & Live Bubbles", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } else {
+                Prefs.setEdgeGlowEnabled(this, v)
+                Prefs.setLiveBubbleEnabled(this, v)
+                FloatingOrbService.syncState(this)
+                EditorialMotion.renderToggleVisual(this, trackEdgeGlow, thumbEdgeGlow, v, true)
+            }
+        }
+        bindToggleRow(R.id.rowToggleAutoSendCrossApp, { Prefs.autoSendCrossApp(this) }) { v ->
+            Prefs.setAutoSendCrossApp(this, v)
+            EditorialMotion.renderToggleVisual(this, trackAutoSendCrossApp, thumbAutoSendCrossApp, v, true)
+            subtitleAutoSendCrossApp.text = if (v) {
+                "Auto-Send ON (Payments/OTPs/Passwords hamesha blocked)"
+            } else {
+                "Ask confirmation before final Send (Payments always blocked)"
             }
         }
         bindToggleRow(R.id.rowTogglePrivacyMode, { Prefs.privacyPaused(this) }) { v ->
@@ -1611,6 +1641,14 @@ class MainActivity : AppCompatActivity() {
         EditorialMotion.renderToggleVisual(this, trackTactileHaptics, thumbTactileHaptics, Prefs.tactileHaptics(this), false)
         EditorialMotion.renderToggleVisual(this, trackOfflineSync, thumbOfflineSync, Prefs.offlineDictationSync(this), false)
         EditorialMotion.renderToggleVisual(this, trackFloatingOrb, thumbFloatingOrb, Prefs.floatingOrb(this), false)
+        EditorialMotion.renderToggleVisual(this, trackEdgeGlow, thumbEdgeGlow, Prefs.edgeGlowEnabled(this), false)
+        val autoSendOn = Prefs.autoSendCrossApp(this)
+        EditorialMotion.renderToggleVisual(this, trackAutoSendCrossApp, thumbAutoSendCrossApp, autoSendOn, false)
+        subtitleAutoSendCrossApp.text = if (autoSendOn) {
+            "Auto-Send ON (Payments/OTPs/Passwords hamesha blocked)"
+        } else {
+            "Ask confirmation before final Send (Payments always blocked)"
+        }
         EditorialMotion.renderToggleVisual(this, trackPrivacyMode, thumbPrivacyMode, Prefs.privacyPaused(this), false)
         EditorialMotion.renderToggleVisual(this, trackLowBattery, thumbLowBattery, Prefs.lowBatteryAlert(this), false)
         EditorialMotion.renderToggleVisual(this, trackHeadsetMusic, thumbHeadsetMusic, Prefs.headsetAutoMusic(this), false)
