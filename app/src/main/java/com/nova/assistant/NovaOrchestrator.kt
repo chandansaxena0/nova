@@ -117,7 +117,7 @@ object NovaOrchestrator {
             val ans = GeminiClient.askWithAgentPrompt(
                 context = context,
                 systemPrompt = sys,
-                userPrompt = "Command: $goal",
+                userMessage = "Command: $goal",
                 keepContext = false,
                 maxTokens = 110,
                 task = AiTaskType.GENERAL_CHAT

@@ -304,7 +304,7 @@ class NovaAccessibility : AccessibilityService() {
                         history = history,
                         screen = snap.text,
                         provider = provider,
-                        customBaseUrl = customUrl,
+                        customBaseUrl = customBaseUrl,
                         resolvedContext = contextBlock,
                         autoSend = autoSend,
                         stepNum = step,
