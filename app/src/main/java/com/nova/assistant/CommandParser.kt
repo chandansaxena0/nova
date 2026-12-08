@@ -353,9 +353,11 @@ class CommandParser(private val index: AppIndex) {
     }
 
     private fun parseFileAnalyze(raw: String, lower: String): Command? {
+        val wantsCreate = lower.contains("create") || lower.contains("generate") || lower.contains("export") || lower.contains("save as") ||
+            (lower.contains("banao") && !lower.contains("is text ka summary"))
         val mentionsDoc = lower.contains("file") || lower.contains("pdf") || lower.contains("document") || lower.contains("docx") || lower.contains("image") || lower.contains("photo")
         val asksAnalyze = lower.contains("summar") || lower.contains("padho") || lower.contains("read") || lower.contains("explain") || lower.contains("samjhao") || lower.contains("kya likha") || lower.contains("question")
-        if (mentionsDoc && asksAnalyze) {
+        if (!wantsCreate && mentionsDoc && asksAnalyze) {
             return Command(Kind.FILE_ANALYZE, query = raw, heard = raw)
         }
         // "is text ka summary banao" -> if active doc loaded, use FileAssistant, else Clipboard/AI!
