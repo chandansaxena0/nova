@@ -211,14 +211,14 @@ object NovaOrchestrator {
                 )
                 creationApp != null -> listOf(
                     PlanStep(
-                        AgentType.ANDROID_CONTROL,
+                        AgentType.SCREEN_UI,
                         "cross_app_ui",
                         "app=$creationApp||goal=Step 1: Open $creationApp (if Meta AI isn't standalone, open WhatsApp Meta AI), fulfill the creation part of: '$clean', and `wait` until rendering finishes completely. Step 2: Save/forward/share the generated result to $destApp for the recipient mentioned in '$clean', follow AUTO_SEND rule before final Send, and verify delivery."
                     )
                 )
                 else -> listOf(
                     PlanStep(AgentType.IMAGE, "generate_image", clean),
-                    PlanStep(AgentType.ANDROID_CONTROL, "share_image_cross_app", "app=$destApp||goal=$clean")
+                    PlanStep(AgentType.SCREEN_UI, "share_image_cross_app", "app=$destApp||goal=$clean")
                 )
             }
         }
@@ -246,7 +246,7 @@ object NovaOrchestrator {
                 val uiStep = if (webTarget.isNotEmpty()) {
                     PlanStep(AgentType.WEB, "autonomous_web_task", "url=$webTarget||goal=$mergedUiGoal")
                 } else {
-                    PlanStep(AgentType.ANDROID_CONTROL, "cross_app_ui", "app=$appHint||goal=$mergedUiGoal")
+                    PlanStep(AgentType.SCREEN_UI, "cross_app_ui", "app=$appHint||goal=$mergedUiGoal")
                 }
                 return mediaOrSysSteps + uiStep
             }
@@ -255,7 +255,7 @@ object NovaOrchestrator {
         // 3. Single rich cross-app email / AI-app / website workflow
         val mailApp = detectPlatformMention(l, listOf("outlook" to "Outlook", "gmail" to "Gmail"))
         if (mailApp != null && Regex("\\b(email|mail|bhejo|send|likho|compose|leave|sick)\\b").containsMatchIn(l)) {
-            return listOf(PlanStep(AgentType.ANDROID_CONTROL, "cross_app_ui", "app=$mailApp||goal=$clean"))
+            return listOf(PlanStep(AgentType.SCREEN_UI, "cross_app_ui", "app=$mailApp||goal=$clean"))
         }
 
         val namedCreationApp = detectPlatformMention(l, creationPlatforms)
@@ -264,7 +264,7 @@ object NovaOrchestrator {
             return if (site.isNotEmpty()) {
                 listOf(PlanStep(AgentType.WEB, "autonomous_web_task", "url=$site||goal=$clean"))
             } else {
-                listOf(PlanStep(AgentType.ANDROID_CONTROL, "cross_app_ui", "app=$namedCreationApp||goal=$clean"))
+                listOf(PlanStep(AgentType.SCREEN_UI, "cross_app_ui", "app=$namedCreationApp||goal=$clean"))
             }
         }
 
@@ -397,10 +397,10 @@ object NovaOrchestrator {
                         outputs.add("${outputs.size + 1}. $msg")
                         NovaState.recordAgentStep(step.agent.displayName, step.action, "FAILED", msg)
                     } else {
-                        val provider = AiRouter.resolveProviderChain(context, AiTaskType.DEVICE_CONTROL).firstOrNull()
+                        val provider = AiRouter.resolveProviderChain(context, AiTaskType.REASONING).firstOrNull()
                             ?: Prefs.aiProvider(context)
                         val key = Prefs.aiKey(context, provider).ifEmpty { Prefs.activeKey(context) }
-                        val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.DEVICE_CONTROL)
+                        val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.REASONING)
                         val customUrl = Prefs.customAiBaseUrl(context)
                         val latch = CountDownLatch(1)
                         var uiOk = false
@@ -454,10 +454,10 @@ object NovaOrchestrator {
                             }.isSuccess
                         if (opened && NovaAccessibility.instance != null && Prefs.hasAi(context)) {
                             runCatching { Thread.sleep(1300) }
-                            val provider = AiRouter.resolveProviderChain(context, AiTaskType.DEVICE_CONTROL).firstOrNull()
+                            val provider = AiRouter.resolveProviderChain(context, AiTaskType.REASONING).firstOrNull()
                                 ?: Prefs.aiProvider(context)
                             val key = Prefs.aiKey(context, provider).ifEmpty { Prefs.activeKey(context) }
-                            val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.DEVICE_CONTROL)
+                            val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.REASONING)
                             val latch = CountDownLatch(1)
                             var uiMsg = "$destApp me image share screen khol di hai."
                             NovaAccessibility.instance?.startAgent(

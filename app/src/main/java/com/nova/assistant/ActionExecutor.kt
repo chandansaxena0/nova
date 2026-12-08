@@ -60,7 +60,8 @@ object ActionExecutor {
         val prompt: String,
         val createdAtMs: Long = SystemClock.elapsedRealtime(),
         val onConfirm: () -> String,
-        val onChoice: ((String) -> String?)? = null
+        val onChoice: ((String) -> String?)? = null,
+        val onCancel: (() -> String)? = null
     )
 
     @Volatile
@@ -91,7 +92,7 @@ object ActionExecutor {
             val result: String? = when {
                 answer == WakeStopDetector.ConfirmAnswer.NO -> {
                     pending = null
-                    "Okay, cancelled."
+                    p.onCancel?.invoke() ?: "Okay, cancelled."
                 }
                 p.onChoice != null -> {
                     val picked = p.onChoice.invoke(raw)
@@ -753,10 +754,10 @@ object ActionExecutor {
 
     // ---- Helpers ----
     private fun startAgent(context: Context, goal: String, initialAppHint: String = ""): String {
-        val provider = AiRouter.resolveProviderChain(context, AiTaskType.DEVICE_CONTROL).firstOrNull()
+        val provider = AiRouter.resolveProviderChain(context, AiTaskType.REASONING).firstOrNull()
             ?: Prefs.aiProvider(context)
         val key = Prefs.aiKey(context, provider).ifEmpty { Prefs.activeKey(context) }
-        val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.DEVICE_CONTROL)
+        val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.REASONING)
         val customUrl = Prefs.customAiBaseUrl(context)
         val acc = NovaAccessibility.instance
         return when {

@@ -781,7 +781,7 @@ class NovaUnitTests {
         assertEquals(2, multiOutlookMusic.size)
         assertEquals("run_sub_command", multiOutlookMusic[0].action)
         assertTrue(multiOutlookMusic[0].input.contains("Karan Aujla", ignoreCase = true))
-        assertEquals(AgentType.ANDROID_CONTROL, multiOutlookMusic[1].agent)
+        assertEquals(AgentType.SCREEN_UI, multiOutlookMusic[1].agent)
         assertEquals("cross_app_ui", multiOutlookMusic[1].action)
         assertTrue(multiOutlookMusic[1].input.startsWith("app=Outlook||goal="))
 
