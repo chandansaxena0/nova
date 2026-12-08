@@ -21,9 +21,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK & build-tools
-        uses: android-actions/setup-android@v3
-
       - name: Bundle & validate openWakeWord ONNX models
         run: |
           set -euo pipefail
