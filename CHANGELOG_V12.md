@@ -1,0 +1,21 @@
+# Nova v12.0 Ultimate Changelog (versionCode = 16)
+
+- **4-Step App Onboarding Experience (`OnboardingActivity.kt` + `activity_onboarding.xml`):**
+  - Step 1: Cosmic Welcome Splash with new NOVA star-arrow brand logo + `"Get Started →"`.
+  - Step 2: `"Nova Features"` (`Smart Features for a Smarter You`).
+  - Step 3: `"Services"` (`Explore Nova's Powerful Services`).
+  - Step 4: `"Quick Setup"` (Mic permissions, Background Wake toggle, Reply Language) leading directly to Home or Settings, with `"Replay Welcome & Features Tour"` anytime in Settings.
+- **New Custom Branding & Cosmic Dark OLED UI:**
+  - Replaced launcher & brand icons across all mipmap densities (`mdpi`–`xxxhdpi`, adaptive + round) with the clean transparent NOVA X-orbital star-arrow logo.
+  - Upgraded Home Dashboard with `"Hello! 👋 / How can I help you today?"`, glowing Cosmic Star Orb + `"Listening..."` pill, 2×3 Quick Action Grid (`Open App`, `Search`, `Play Music`, `Call`, `Send Message`, `More`), centered glowing purple Mic FAB, and Powerful Services quick launcher in Hub.
+- **Universal Screen Control & Text Typing (`NovaAccessibility.kt` + `UltimatePowerHelper.kt`):**
+  - Field-aware typing (`typeIntoField`) with safe clipboard-paste retry fallback & IME Enter submit (`"is search box mein MrBeast search karo"`, `"is form mein mera naam likho"`, `"yahan mera message type karo"`), `next page`, `select all`, `copy`, `paste`, and visible button/field listing.
+- **4-Provider Multi-AI System (`OpenAiCompat.kt` + `Prefs.kt` + `AiRouter.kt`):**
+  - Added configurable **Custom OpenAI-Compatible Provider** (Base URL + encrypted API key + model) alongside Gemini, Grok (xAI), and OpenRouter for both Primary and Secondary Fallback.
+- **Wake Engine & Diagnostics Reliability (`OpenWakeWordEngine.kt`, `ListenService.kt`, `NovaDiagnostics.kt`):**
+  - Fixed 480-sample `melspectrogram.onnx` overlap (`prev480 + curr1280 = 1760`) + exact `audioSessionId` silence guard + `"Ji haan, boliye."` spoken acknowledgement.
+  - Expanded Self-Diagnostics with SQLite DB integrity, model file checks, SpeechRecognizer check, live Mic RMS & audio source, and camera/accessibility/notification/battery status.
+- **New Productivity & Travel Upgrades (`ProductivityStore.kt`, `NovaOrchestrator.kt`):**
+  - Added Offline **Shopping List**, **Daily Habit Tracker** (with streaks), **Live + Offline Currency Converter**, front/rear **Camera Lens** support, and natural travel planning (`"Nova, mujhe kal Jaipur jaana hai"`).
+- **Hardened Mobile-Friendly GitHub Actions CI (`.github/workflows/android.yml`):**
+  - Retry downloads + strict ONNX & Vosk file-size validation (no silent failures), automated JUnit tests, Debug APK artifact, and optional Signed Release APK when signing secrets are configured.

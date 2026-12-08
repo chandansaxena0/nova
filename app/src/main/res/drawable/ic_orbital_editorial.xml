@@ -1,0 +1,50 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="200dp"
+    android:viewportWidth="240"
+    android:viewportHeight="200">
+    <!-- Outer architectural circle -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M120,22A78,78 0 1,0 120,178A78,78 0 1,0 120,22z"
+        android:strokeColor="#E4E2DF"
+        android:strokeWidth="1" />
+    <!-- Subtle inner architectural circle -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M120,46A54,54 0 1,0 120,154A54,54 0 1,0 120,46z"
+        android:strokeColor="#91918E"
+        android:strokeWidth="0.9" />
+    <!-- Hairline crosshairs -->
+    <path
+        android:pathData="M28,100L212,100"
+        android:strokeColor="#E4E2DF"
+        android:strokeWidth="1" />
+    <path
+        android:pathData="M120,14L120,186"
+        android:strokeColor="#E4E2DF"
+        android:strokeWidth="1" />
+    <!-- Rotated Deep Forest Green orbital ellipse -->
+    <group
+        android:pivotX="120"
+        android:pivotY="100"
+        android:rotation="-18">
+        <path
+            android:fillColor="@android:color/transparent"
+            android:pathData="M120,66A92,34 0 1,0 120,134A92,34 0 1,0 120,66z"
+            android:strokeColor="#2C3B31"
+            android:strokeWidth="1.25" />
+    </group>
+    <!-- Botanical / orbital focal nodes -->
+    <path
+        android:fillColor="#2C3B31"
+        android:pathData="M120,90A10,10 0 1,0 120,110A10,10 0 1,0 120,90z" />
+    <path
+        android:fillColor="#F7F5F2"
+        android:pathData="M174,78A4,4 0 1,0 174,86A4,4 0 1,0 174,78z"
+        android:strokeColor="#121212"
+        android:strokeWidth="1.25" />
+    <path
+        android:fillColor="#2C3B31"
+        android:pathData="M68,115A3,3 0 1,0 68,121A3,3 0 1,0 68,115z" />
+</vector>

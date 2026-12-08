@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="nova.xml" />
+    <exclude domain="database" path="nova_memory_v10.db" />
+    <exclude domain="file" path="nova_tv_adb_priv.der" />
+</full-backup-content>

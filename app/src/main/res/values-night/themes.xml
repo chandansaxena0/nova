@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Nova" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/nova_surface</item>
+        <item name="android:statusBarColor">@color/nova_surface</item>
+        <item name="android:navigationBarColor">@color/nova_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="colorPrimary">@color/nova_primary</item>
+        <item name="colorOnPrimary">@color/nova_on_primary</item>
+        <item name="colorPrimaryContainer">@color/nova_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/nova_on_primary_container</item>
+        <item name="colorSecondary">@color/nova_primary</item>
+        <item name="colorOnSecondary">@color/nova_on_primary</item>
+        <item name="colorSurface">@color/nova_surface</item>
+        <item name="colorSurfaceVariant">@color/nova_surface_low</item>
+        <item name="colorOnSurface">@color/nova_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/nova_on_surface_variant</item>
+        <item name="colorOutline">@color/nova_outline</item>
+        <item name="colorOutlineVariant">@color/nova_outline_variant</item>
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+        <item name="bottomSheetDialogTheme">@style/Theme.Nova.BottomSheet</item>
+    </style>
+</resources>

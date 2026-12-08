@@ -1,0 +1,2034 @@
+package com.nova.assistant
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.concurrent.thread
+
+class MainActivity : AppCompatActivity() {
+
+    enum class Screen {
+        SPLASH, HOME, VOICE, CONVERSATION, HISTORY, SETTINGS, MODELS, VOICE_WAKE, PERMISSIONS
+    }
+
+    private data class ConvoMsg(
+        val isUser: Boolean,
+        var text: String,
+        val modelTag: String = "",
+        val timestampMs: Long = System.currentTimeMillis(),
+        val isVoice: Boolean = false
+    )
+
+    private lateinit var index: AppIndex
+    private lateinit var parser: CommandParser
+    private var localTts: TextToSpeech? = null
+    private var inlineSr: SpeechRecognizer? = null
+    private var availableVoices: List<String> = emptyList()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var currentScreen: Screen = Screen.SPLASH
+    private var lastParentBeforeVoice: Screen = Screen.HOME
+    private var activeThread = mutableListOf<ConvoMsg>()
+    private var streamingBubbleView: TextView? = null
+    private var currentStreamUiToken: Long = 0L
+    private var isGeneratingReply = false
+    private var sttPaused = false
+    private var sttStartedAtMs = 0L
+    private var pendingVoiceTranscript = ""
+
+    private var askedPermissions = false
+    private var askedOverlay = false
+    private var askedBattery = false
+
+    // Screen root containers
+    private lateinit var screenSplash: LinearLayout
+    private lateinit var screenHome: LinearLayout
+    private lateinit var screenVoice: LinearLayout
+    private lateinit var screenConversation: LinearLayout
+    private lateinit var screenHistory: LinearLayout
+    private lateinit var screenSettings: LinearLayout
+    private lateinit var screenModels: LinearLayout
+    private lateinit var screenVoiceWake: LinearLayout
+    private lateinit var screenPermissions: LinearLayout
+    private lateinit var splashProgressFill: View
+
+    // Home views
+    private lateinit var homeDateLabel: TextView
+    private lateinit var homeGreetingText: TextView
+    private lateinit var homeVoiceStatusLabel: TextView
+    private lateinit var homeActiveModelPill: TextView
+    private lateinit var homeWaveform: VoiceWaveformView
+    private lateinit var homeCommandInput: EditText
+    private lateinit var btnHomeSend: ImageButton
+
+    // Voice listening screen views
+    private lateinit var voiceTimerText: TextView
+    private lateinit var listeningWaveform: VoiceWaveformView
+    private lateinit var listeningTitle: TextView
+    private lateinit var listeningTranscriptQuote: TextView
+    private lateinit var btnVoicePause: TextView
+
+    // Conversation screen views
+    private lateinit var chatThreadTitle: TextView
+    private lateinit var chatAgentStatusBar: LinearLayout
+    private lateinit var chatAgentStatusText: TextView
+    private lateinit var chatScrollView: ScrollView
+    private lateinit var chatMessagesContainer: LinearLayout
+    private lateinit var chatCommandInput: EditText
+    private lateinit var btnChatSend: ImageButton
+
+    // History screen views
+    private lateinit var historySearchInput: EditText
+    private lateinit var historyTodayHeader: TextView
+    private lateinit var historyTodayList: LinearLayout
+    private lateinit var historyYesterdayHeader: TextView
+    private lateinit var historyYesterdayList: LinearLayout
+    private lateinit var historyEmptyText: TextView
+
+    // Settings screen views
+    private lateinit var settingsAvatarInitials: TextView
+    private lateinit var settingsProfileName: TextView
+    private lateinit var settingsProfileSubtitle: TextView
+    private lateinit var settingsModelValue: TextView
+    private lateinit var settingsWakeValue: TextView
+    private lateinit var settingsPermCount: TextView
+    private lateinit var settingsOfflineValue: TextView
+    private lateinit var settingsThemeValue: TextView
+    private lateinit var settingsAgentStatusValue: TextView
+    private lateinit var settingsPowerValue: TextView
+    private lateinit var subtitleTactileHaptics: TextView
+
+    // Restored Direct RailRadar Settings Views
+    private lateinit var railRadarKeyInput: EditText
+    private lateinit var railRadarUrlInput: EditText
+    private lateinit var railRadarStatusText: TextView
+    private lateinit var railRadarTrainInput: EditText
+
+    // Editorial sliding switch tracks/thumbs
+    private lateinit var trackContextMemory: FrameLayout
+    private lateinit var thumbContextMemory: View
+    private lateinit var trackTactileHaptics: FrameLayout
+    private lateinit var thumbTactileHaptics: View
+    private lateinit var trackOfflineSync: FrameLayout
+    private lateinit var thumbOfflineSync: View
+    private lateinit var trackFloatingOrb: FrameLayout
+    private lateinit var thumbFloatingOrb: View
+    private lateinit var trackPrivacyMode: FrameLayout
+    private lateinit var thumbPrivacyMode: View
+    private lateinit var trackLowBattery: FrameLayout
+    private lateinit var thumbLowBattery: View
+    private lateinit var trackHeadsetMusic: FrameLayout
+    private lateinit var thumbHeadsetMusic: View
+    private lateinit var trackHeadsetNotifs: FrameLayout
+    private lateinit var thumbHeadsetNotifs: View
+    private lateinit var trackBargeIn: FrameLayout
+    private lateinit var thumbBargeIn: View
+    private lateinit var trackVolTrigger: FrameLayout
+    private lateinit var thumbVolTrigger: View
+
+    // AI Model Selection screen views
+    private lateinit var modelsRadioList: LinearLayout
+    private lateinit var modelConfigHeaderLabel: TextView
+    private lateinit var modelApiKeyInput: EditText
+    private lateinit var modelIdInput: EditText
+    private lateinit var modelBaseUrlWrap: LinearLayout
+    private lateinit var modelBaseUrlInput: EditText
+    private lateinit var modelTestResultText: TextView
+    private lateinit var secondaryProviderText: TextView
+    private lateinit var tertiaryProviderText: TextView
+    private lateinit var modelHealthSummaryText: TextView
+
+    // Voice & Wake-Word screen views
+    private lateinit var segWakeHeyNova: TextView
+    private lateinit var segWakeAll: TextView
+    private lateinit var segWakeOff: TextView
+    private lateinit var wakeSensPctText: TextView
+    private lateinit var wakeSensSeekBar: SeekBar
+    private lateinit var segCadenceMeasured: TextView
+    private lateinit var segCadenceNatural: TextView
+    private lateinit var segCadenceBrisk: TextView
+    private lateinit var segSession15: TextView
+    private lateinit var segSession30: TextView
+    private lateinit var segSession40: TextView
+    private lateinit var segListen6: TextView
+    private lateinit var segListen10: TextView
+    private lateinit var segListen15: TextView
+    private lateinit var segListen20: TextView
+    private lateinit var segLangHinglish: TextView
+    private lateinit var segLangEnglish: TextView
+    private lateinit var segLangHindi: TextView
+    private lateinit var trackContinuousMode: FrameLayout
+    private lateinit var thumbContinuousMode: View
+    private lateinit var trackStrictVerify: FrameLayout
+    private lateinit var thumbStrictVerify: View
+    private lateinit var trackWakeAck: FrameLayout
+    private lateinit var thumbWakeAck: View
+    private lateinit var voicePickerValue: TextView
+
+    // Permissions screen views
+    private lateinit var permStatusMic: FrameLayout
+    private lateinit var permStatusCalendar: FrameLayout
+    private lateinit var permStatusNotifs: FrameLayout
+    private lateinit var permStatusAccessibility: FrameLayout
+    private lateinit var permStatusCamera: FrameLayout
+    private lateinit var permStatusOverlay: FrameLayout
+    private lateinit var permStatusPhone: FrameLayout
+
+    private val stateListener: () -> Unit = { refreshLiveState() }
+
+    private val voiceTimerRunnable = object : Runnable {
+        override fun run() {
+            if (currentScreen != Screen.VOICE || sttPaused) return
+            val elapsedSec = ((SystemClock.elapsedRealtime() - sttStartedAtMs) / 1000L).coerceAtLeast(0L)
+            voiceTimerText.text = String.format(Locale.US, "%02d:%02d", elapsedSec / 60L, elapsedSec % 60L)
+            mainHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private val speechFallbackLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+            if (r.resultCode == Activity.RESULT_OK) {
+                val spoken = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                if (!spoken.isNullOrBlank()) {
+                    executeCommand(spoken, isVoice = true)
+                } else {
+                    navigateTo(lastParentBeforeVoice, forward = false)
+                }
+            } else {
+                navigateTo(lastParentBeforeVoice, forward = false)
+            }
+        }
+
+    private val filePickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            if (uri != null) handlePickedDocument(uri)
+        }
+
+    private val wakePermsLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            continueWakeSetup()
+            refreshPermissionsUi()
+        }
+
+    private val extraPermsLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            refreshPermissionsUi()
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        Prefs.applyThemeMode(this)
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        index = AppIndex(this)
+        parser = CommandParser(index)
+        initLocalTts()
+
+        bindAllViews()
+        setupEditorialMotionAndActions()
+        setupBackNavigation()
+        refreshAllUi()
+
+        if (intent.getBooleanExtra("autostart", false)) {
+            intent.removeExtra("autostart")
+            if (!Prefs.privacyPaused(this)) Prefs.setWake(this, true)
+            showScreenImmediate(Screen.HOME)
+        } else if (intent.getBooleanExtra("open_permissions", false)) {
+            intent.removeExtra("open_permissions")
+            showScreenImmediate(Screen.PERMISSIONS)
+        } else {
+            runSplashSequence()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("open_permissions", false)) {
+            intent.removeExtra("open_permissions")
+            navigateTo(Screen.PERMISSIONS, forward = true)
+        }
+    }
+
+    private fun runSplashSequence() {
+        showScreenImmediate(Screen.SPLASH)
+        splashProgressFill.scaleX = 0.25f
+        splashProgressFill.pivotX = 0f
+        splashProgressFill.animate().scaleX(1f).setDuration(680L).start()
+        mainHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (!Prefs.onboardingDone(this)) {
+                startActivity(Intent(this, OnboardingActivity::class.java))
+                @Suppress("DEPRECATION")
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                showScreenImmediate(Screen.HOME)
+            } else {
+                navigateTo(Screen.HOME, forward = true)
+            }
+        }, 720L)
+    }
+
+    private fun initLocalTts() {
+        localTts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                localTts?.language = if (Prefs.replyLanguage(this) == "english") Locale("en", "IN") else Locale("hi", "IN")
+                localTts?.setSpeechRate(Prefs.ttsSpeed(this))
+                availableVoices = localTts?.voices
+                    ?.filter { it.locale.language in setOf("en", "hi") && !it.isNetworkConnectionRequired }
+                    ?.map { it.name }
+                    ?.sorted()
+                    .orEmpty()
+                runOnUiThread { refreshVoiceWakeUi() }
+            }
+        }
+    }
+
+    private fun bindAllViews() {
+        screenSplash = findViewById(R.id.screenSplash)
+        screenHome = findViewById(R.id.screenHome)
+        screenVoice = findViewById(R.id.screenVoice)
+        screenConversation = findViewById(R.id.screenConversation)
+        screenHistory = findViewById(R.id.screenHistory)
+        screenSettings = findViewById(R.id.screenSettings)
+        screenModels = findViewById(R.id.screenModels)
+        screenVoiceWake = findViewById(R.id.screenVoiceWake)
+        screenPermissions = findViewById(R.id.screenPermissions)
+        splashProgressFill = findViewById(R.id.splashProgressFill)
+
+        homeDateLabel = findViewById(R.id.homeDateLabel)
+        homeGreetingText = findViewById(R.id.homeGreetingText)
+        homeVoiceStatusLabel = findViewById(R.id.homeVoiceStatusLabel)
+        homeActiveModelPill = findViewById(R.id.homeActiveModelPill)
+        homeWaveform = findViewById(R.id.homeWaveform)
+        homeCommandInput = findViewById(R.id.homeCommandInput)
+        btnHomeSend = findViewById(R.id.btnHomeSend)
+
+        voiceTimerText = findViewById(R.id.voiceTimerText)
+        listeningWaveform = findViewById(R.id.listeningWaveform)
+        listeningTitle = findViewById(R.id.listeningTitle)
+        listeningTranscriptQuote = findViewById(R.id.listeningTranscriptQuote)
+        btnVoicePause = findViewById(R.id.btnVoicePause)
+
+        chatThreadTitle = findViewById(R.id.chatThreadTitle)
+        chatAgentStatusBar = findViewById(R.id.chatAgentStatusBar)
+        chatAgentStatusText = findViewById(R.id.chatAgentStatusText)
+        chatScrollView = findViewById(R.id.chatScrollView)
+        chatMessagesContainer = findViewById(R.id.chatMessagesContainer)
+        chatCommandInput = findViewById(R.id.chatCommandInput)
+        btnChatSend = findViewById(R.id.btnChatSend)
+
+        historySearchInput = findViewById(R.id.historySearchInput)
+        historyTodayHeader = findViewById(R.id.historyTodayHeader)
+        historyTodayList = findViewById(R.id.historyTodayList)
+        historyYesterdayHeader = findViewById(R.id.historyYesterdayHeader)
+        historyYesterdayList = findViewById(R.id.historyYesterdayList)
+        historyEmptyText = findViewById(R.id.historyEmptyText)
+
+        settingsAvatarInitials = findViewById(R.id.settingsAvatarInitials)
+        settingsProfileName = findViewById(R.id.settingsProfileName)
+        settingsProfileSubtitle = findViewById(R.id.settingsProfileSubtitle)
+        settingsModelValue = findViewById(R.id.settingsModelValue)
+        settingsWakeValue = findViewById(R.id.settingsWakeValue)
+        settingsPermCount = findViewById(R.id.settingsPermCount)
+        settingsOfflineValue = findViewById(R.id.settingsOfflineValue)
+        settingsThemeValue = findViewById(R.id.settingsThemeValue)
+        settingsAgentStatusValue = findViewById(R.id.settingsAgentStatusValue)
+        settingsPowerValue = findViewById(R.id.settingsPowerValue)
+        subtitleTactileHaptics = findViewById(R.id.subtitleTactileHaptics)
+
+        railRadarKeyInput = findViewById(R.id.railRadarKeyInput)
+        railRadarUrlInput = findViewById(R.id.railRadarUrlInput)
+        railRadarStatusText = findViewById(R.id.railRadarStatusText)
+        railRadarTrainInput = findViewById(R.id.railRadarTrainInput)
+
+        trackContextMemory = findViewById(R.id.trackContextMemory)
+        thumbContextMemory = findViewById(R.id.thumbContextMemory)
+        trackTactileHaptics = findViewById(R.id.trackTactileHaptics)
+        thumbTactileHaptics = findViewById(R.id.thumbTactileHaptics)
+        trackOfflineSync = findViewById(R.id.trackOfflineSync)
+        thumbOfflineSync = findViewById(R.id.thumbOfflineSync)
+        trackFloatingOrb = findViewById(R.id.trackFloatingOrb)
+        thumbFloatingOrb = findViewById(R.id.thumbFloatingOrb)
+        trackPrivacyMode = findViewById(R.id.trackPrivacyMode)
+        thumbPrivacyMode = findViewById(R.id.thumbPrivacyMode)
+        trackLowBattery = findViewById(R.id.trackLowBattery)
+        thumbLowBattery = findViewById(R.id.thumbLowBattery)
+        trackHeadsetMusic = findViewById(R.id.trackHeadsetMusic)
+        thumbHeadsetMusic = findViewById(R.id.thumbHeadsetMusic)
+        trackHeadsetNotifs = findViewById(R.id.trackHeadsetNotifs)
+        thumbHeadsetNotifs = findViewById(R.id.thumbHeadsetNotifs)
+        trackBargeIn = findViewById(R.id.trackBargeIn)
+        thumbBargeIn = findViewById(R.id.thumbBargeIn)
+        trackVolTrigger = findViewById(R.id.trackVolTrigger)
+        thumbVolTrigger = findViewById(R.id.thumbVolTrigger)
+
+        modelsRadioList = findViewById(R.id.modelsRadioList)
+        modelConfigHeaderLabel = findViewById(R.id.modelConfigHeaderLabel)
+        modelApiKeyInput = findViewById(R.id.modelApiKeyInput)
+        modelIdInput = findViewById(R.id.modelIdInput)
+        modelBaseUrlWrap = findViewById(R.id.modelBaseUrlWrap)
+        modelBaseUrlInput = findViewById(R.id.modelBaseUrlInput)
+        modelTestResultText = findViewById(R.id.modelTestResultText)
+        secondaryProviderText = findViewById(R.id.secondaryProviderText)
+        tertiaryProviderText = findViewById(R.id.tertiaryProviderText)
+        modelHealthSummaryText = findViewById(R.id.modelHealthSummaryText)
+
+        segWakeHeyNova = findViewById(R.id.segWakeHeyNova)
+        segWakeAll = findViewById(R.id.segWakeAll)
+        segWakeOff = findViewById(R.id.segWakeOff)
+        wakeSensPctText = findViewById(R.id.wakeSensPctText)
+        wakeSensSeekBar = findViewById(R.id.wakeSensSeekBar)
+        segCadenceMeasured = findViewById(R.id.segCadenceMeasured)
+        segCadenceNatural = findViewById(R.id.segCadenceNatural)
+        segCadenceBrisk = findViewById(R.id.segCadenceBrisk)
+        segSession15 = findViewById(R.id.segSession15)
+        segSession30 = findViewById(R.id.segSession30)
+        segSession40 = findViewById(R.id.segSession40)
+        segListen6 = findViewById(R.id.segListen6)
+        segListen10 = findViewById(R.id.segListen10)
+        segListen15 = findViewById(R.id.segListen15)
+        segListen20 = findViewById(R.id.segListen20)
+        segLangHinglish = findViewById(R.id.segLangHinglish)
+        segLangEnglish = findViewById(R.id.segLangEnglish)
+        segLangHindi = findViewById(R.id.segLangHindi)
+        trackContinuousMode = findViewById(R.id.trackContinuousMode)
+        thumbContinuousMode = findViewById(R.id.thumbContinuousMode)
+        trackStrictVerify = findViewById(R.id.trackStrictVerify)
+        thumbStrictVerify = findViewById(R.id.thumbStrictVerify)
+        trackWakeAck = findViewById(R.id.trackWakeAck)
+        thumbWakeAck = findViewById(R.id.thumbWakeAck)
+        voicePickerValue = findViewById(R.id.voicePickerValue)
+
+        permStatusMic = findViewById(R.id.permStatusMic)
+        permStatusCalendar = findViewById(R.id.permStatusCalendar)
+        permStatusNotifs = findViewById(R.id.permStatusNotifs)
+        permStatusAccessibility = findViewById(R.id.permStatusAccessibility)
+        permStatusCamera = findViewById(R.id.permStatusCamera)
+        permStatusOverlay = findViewById(R.id.permStatusOverlay)
+        permStatusPhone = findViewById(R.id.permStatusPhone)
+
+        homeWaveform.displayMode = VoiceWaveformView.DisplayMode.HOME_BAR
+        homeWaveform.continuousIdleWave = true
+        listeningWaveform.displayMode = VoiceWaveformView.DisplayMode.RADIAL_LISTENING
+        listeningWaveform.continuousIdleWave = true
+    }
+
+    private fun screenView(s: Screen): View = when (s) {
+        Screen.SPLASH -> screenSplash
+        Screen.HOME -> screenHome
+        Screen.VOICE -> screenVoice
+        Screen.CONVERSATION -> screenConversation
+        Screen.HISTORY -> screenHistory
+        Screen.SETTINGS -> screenSettings
+        Screen.MODELS -> screenModels
+        Screen.VOICE_WAKE -> screenVoiceWake
+        Screen.PERMISSIONS -> screenPermissions
+    }
+
+    private fun showScreenImmediate(target: Screen) {
+        Screen.values().forEach { s ->
+            screenView(s).visibility = if (s == target) View.VISIBLE else View.GONE
+        }
+        currentScreen = target
+    }
+
+    private fun navigateTo(target: Screen, forward: Boolean = true) {
+        if (currentScreen == target) return
+        if (currentScreen == Screen.VOICE && target != Screen.VOICE) {
+            stopInlineListening()
+        }
+        val outView = screenView(currentScreen)
+        val inView = screenView(target)
+        currentScreen = target
+        EditorialMotion.transitionScreens(outView, inView, forward)
+
+        when (target) {
+            Screen.HOME -> refreshHomeUi()
+            Screen.HISTORY -> refreshHistoryUi()
+            Screen.SETTINGS -> refreshSettingsUi()
+            Screen.MODELS -> refreshModelsUi()
+            Screen.VOICE_WAKE -> refreshVoiceWakeUi()
+            Screen.PERMISSIONS -> refreshPermissionsUi()
+            Screen.CONVERSATION -> renderConversationThread()
+            else -> Unit
+        }
+    }
+
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when (currentScreen) {
+                    Screen.MODELS, Screen.VOICE_WAKE, Screen.PERMISSIONS -> navigateTo(Screen.SETTINGS, forward = false)
+                    Screen.VOICE -> navigateTo(lastParentBeforeVoice, forward = false)
+                    Screen.CONVERSATION, Screen.HISTORY, Screen.SETTINGS -> navigateTo(Screen.HOME, forward = false)
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
+    }
+
+    private fun setupEditorialMotionAndActions() {
+        // Attach 0.95x Spring Physics + subtle haptics to EVERY clickable button & hairline row across the UI
+        EditorialMotion.applySpringPressToTree(findViewById(R.id.mainRoot)) { Prefs.tactileHaptics(this) }
+
+        // --- Home Screen (03) ---
+        findViewById<View>(R.id.btnHomeHistory).setOnClickListener { navigateTo(Screen.HISTORY, forward = true) }
+        findViewById<View>(R.id.btnHomeSettings).setOnClickListener { navigateTo(Screen.SETTINGS, forward = true) }
+        homeActiveModelPill.setOnClickListener { navigateTo(Screen.MODELS, forward = true) }
+        homeVoiceStatusLabel.setOnClickListener { navigateTo(Screen.VOICE_WAKE, forward = true) }
+        homeWaveform.setOnClickListener { openVoiceListening(Screen.HOME) }
+        findViewById<View>(R.id.btnHomeMic).setOnClickListener { openVoiceListening(Screen.HOME) }
+
+        findViewById<View>(R.id.rowPrompt1).setOnClickListener {
+            executeCommand(findViewById<TextView>(R.id.homePrompt1Text).text.toString(), isVoice = false)
+        }
+        findViewById<View>(R.id.rowPrompt2).setOnClickListener {
+            executeCommand(findViewById<TextView>(R.id.homePrompt2Text).text.toString(), isVoice = false)
+        }
+        findViewById<View>(R.id.rowPromptHubs).setOnClickListener {
+            openHubDirectorySheet()
+        }
+        findViewById<View>(R.id.rowPromptStudios).setOnClickListener {
+            EditorialHubSheets.showStudiosSheet(this)
+        }
+
+        btnHomeSend.setOnClickListener { submitComposerInput(homeCommandInput) }
+        homeCommandInput.setOnEditorActionListener { _, act, _ ->
+            if (act == EditorInfo.IME_ACTION_SEND || act == EditorInfo.IME_ACTION_DONE) {
+                submitComposerInput(homeCommandInput)
+                true
+            } else false
+        }
+
+        // --- Voice Listening Screen (04) ---
+        findViewById<View>(R.id.btnVoiceClose).setOnClickListener {
+            stopInlineListening()
+            navigateTo(lastParentBeforeVoice, forward = false)
+        }
+        findViewById<View>(R.id.btnVoiceSettings).setOnClickListener {
+            stopInlineListening()
+            navigateTo(Screen.VOICE_WAKE, forward = true)
+        }
+        findViewById<View>(R.id.btnListeningMicCenter).setOnClickListener {
+            if (sttPaused) startInlineListeningSession() else stopAndSubmitVoice()
+        }
+        btnVoicePause.setOnClickListener {
+            if (sttPaused) {
+                sttPaused = false
+                btnVoicePause.text = "Pause"
+                listeningTitle.text = "Listening..."
+                startInlineListeningSession()
+            } else {
+                sttPaused = true
+                btnVoicePause.text = "Resume"
+                listeningTitle.text = "Paused"
+                stopInlineListening()
+            }
+        }
+        findViewById<View>(R.id.btnVoiceDone).setOnClickListener { stopAndSubmitVoice() }
+
+        // --- Conversation Screen (05) ---
+        findViewById<View>(R.id.btnChatBackHistory).setOnClickListener { navigateTo(Screen.HOME, forward = false) }
+        findViewById<View>(R.id.btnChatSettings).setOnClickListener { navigateTo(Screen.SETTINGS, forward = true) }
+        chatAgentStatusBar.setOnClickListener { EditorialHubSheets.showAgentActivitySheet(this) }
+        findViewById<View>(R.id.btnChatMic).setOnClickListener { openVoiceListening(Screen.CONVERSATION) }
+        btnChatSend.setOnClickListener {
+            if (isGeneratingReply) {
+                stopAllActiveAiAndSpeech()
+            } else {
+                submitComposerInput(chatCommandInput)
+            }
+        }
+        chatCommandInput.setOnEditorActionListener { _, act, _ ->
+            if (act == EditorInfo.IME_ACTION_SEND || act == EditorInfo.IME_ACTION_DONE) {
+                if (!isGeneratingReply) submitComposerInput(chatCommandInput)
+                true
+            } else false
+        }
+
+        // --- History Screen (06) ---
+        findViewById<View>(R.id.btnHistoryBack).setOnClickListener { navigateTo(Screen.HOME, forward = false) }
+        findViewById<View>(R.id.btnHistorySettings).setOnClickListener { navigateTo(Screen.SETTINGS, forward = true) }
+        historySearchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshHistoryUi() }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        // --- Settings Screen (07) ---
+        findViewById<View>(R.id.btnSettingsBack).setOnClickListener { navigateTo(Screen.HOME, forward = false) }
+        findViewById<View>(R.id.settingsProfileRow).setOnClickListener { showEditProfileDialog() }
+        findViewById<View>(R.id.rowAiModel).setOnClickListener { navigateTo(Screen.MODELS, forward = true) }
+        findViewById<View>(R.id.rowVoiceWake).setOnClickListener { navigateTo(Screen.VOICE_WAKE, forward = true) }
+        findViewById<View>(R.id.rowPermissions).setOnClickListener { navigateTo(Screen.PERMISSIONS, forward = true) }
+        findViewById<View>(R.id.rowHubTools).setOnClickListener { openHubDirectorySheet() }
+        findViewById<View>(R.id.rowOfflineLlm).setOnClickListener {
+            EditorialHubSheets.showDiagnosticsAndOfflineSheet(this) { navigateTo(Screen.PERMISSIONS, forward = true) }
+        }
+        findViewById<View>(R.id.rowThemeMode).setOnClickListener {
+            val order = listOf(Prefs.THEME_LIGHT, Prefs.THEME_DARK, Prefs.THEME_AUTO)
+            val cur = Prefs.themeMode(this)
+            val next = order[(order.indexOf(cur) + 1) % order.size]
+            Prefs.setThemeMode(this, next)
+            refreshSettingsUi()
+        }
+        findViewById<View>(R.id.rowOpenImageStudio).setOnClickListener {
+            startActivity(Intent(this, ImageStudioActivity::class.java))
+        }
+        findViewById<View>(R.id.rowOpenVideoStudio).setOnClickListener {
+            startActivity(Intent(this, VideoStudioActivity::class.java))
+        }
+        findViewById<View>(R.id.rowOpenWebAgent).setOnClickListener {
+            startActivity(Intent(this, WebAgentActivity::class.java))
+        }
+        findViewById<View>(R.id.rowOpenDocManager).setOnClickListener {
+            EditorialHubSheets.showDocumentStudioSheet(this)
+        }
+        findViewById<View>(R.id.rowOpenCodingGithub).setOnClickListener {
+            EditorialHubSheets.showCodingGithubSheet(this) { cmd -> executeCommand(cmd, isVoice = false) }
+        }
+        findViewById<View>(R.id.rowOpenAgentActivity).setOnClickListener {
+            EditorialHubSheets.showAgentActivitySheet(this)
+        }
+        findViewById<View>(R.id.btnSaveTestRailRadar).setOnClickListener {
+            val key = railRadarKeyInput.text?.toString()?.trim().orEmpty()
+            val url = railRadarUrlInput.text?.toString()?.trim().orEmpty().ifEmpty { RailRadarHelper.DEFAULT_BASE_URL }
+            Prefs.setRailRadar(this, key, url)
+            railRadarStatusText.text = "Testing RailRadar API connection..."
+            thread {
+                val res = RailRadarHelper.testConnection(key, url)
+                runOnUiThread {
+                    railRadarStatusText.text = res.message
+                    Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        findViewById<View>(R.id.btnAskRailRadarTrain).setOnClickListener {
+            val q = railRadarTrainInput.text?.toString()?.trim().orEmpty()
+            if (q.isNotBlank()) {
+                executeCommand("train $q live status", isVoice = false)
+            } else {
+                Toast.makeText(this, "Enter train number or name (e.g. 12951).", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        bindToggleRow(R.id.rowToggleContextMemory, { Prefs.saveHistoryRaw(this) }) { v ->
+            Prefs.setSaveHistory(this, v)
+            EditorialMotion.renderToggleVisual(this, trackContextMemory, thumbContextMemory, v, true)
+        }
+        bindToggleRow(R.id.rowToggleTactileHaptics, { Prefs.tactileHaptics(this) }) { v ->
+            Prefs.setTactileHaptics(this, v)
+            subtitleTactileHaptics.text = if (v) "Spring press response active" else "Muted"
+            EditorialMotion.renderToggleVisual(this, trackTactileHaptics, thumbTactileHaptics, v, true)
+        }
+        bindToggleRow(R.id.rowToggleOfflineSync, { Prefs.offlineDictationSync(this) }) { v ->
+            Prefs.setOfflineDictationSync(this, v)
+            EditorialMotion.renderToggleVisual(this, trackOfflineSync, thumbOfflineSync, v, true)
+            if (v && !ModelFiles.isReady(this) && PhoneInfoHelper.isOnline(this)) {
+                Toast.makeText(this, "Syncing offline Vosk Indian voice pack...", Toast.LENGTH_SHORT).show()
+                thread { runCatching { ModelFiles.ensure(this) } }
+            }
+        }
+        bindToggleRow(R.id.rowToggleFloatingOrb, { Prefs.floatingOrb(this) }) { v ->
+            if (v && !Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Allow Overlay access for the Floating Mini-Orb", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } else {
+                Prefs.setFloatingOrb(this, v)
+                FloatingOrbService.syncState(this)
+                EditorialMotion.renderToggleVisual(this, trackFloatingOrb, thumbFloatingOrb, v, true)
+            }
+        }
+        bindToggleRow(R.id.rowTogglePrivacyMode, { Prefs.privacyPaused(this) }) { v ->
+            if (v) ActionExecutor.pauseEverything(this) else ActionExecutor.resumeFromPrivacyPause(this)
+            FloatingOrbService.syncState(this)
+            EditorialMotion.renderToggleVisual(this, trackPrivacyMode, thumbPrivacyMode, Prefs.privacyPaused(this), true)
+            refreshHomeUi()
+        }
+        bindToggleRow(R.id.rowToggleLowBattery, { Prefs.lowBatteryAlert(this) }) { v ->
+            Prefs.setLowBatteryAlert(this, v)
+            EditorialMotion.renderToggleVisual(this, trackLowBattery, thumbLowBattery, v, true)
+        }
+        bindToggleRow(R.id.rowToggleHeadsetMusic, { Prefs.headsetAutoMusic(this) }) { v ->
+            Prefs.setHeadsetAutoMusic(this, v)
+            EditorialMotion.renderToggleVisual(this, trackHeadsetMusic, thumbHeadsetMusic, v, true)
+        }
+        bindToggleRow(R.id.rowToggleHeadsetNotifs, { Prefs.headsetReadNotifs(this) }) { v ->
+            Prefs.setHeadsetReadNotifs(this, v)
+            EditorialMotion.renderToggleVisual(this, trackHeadsetNotifs, thumbHeadsetNotifs, v, true)
+        }
+        bindToggleRow(R.id.rowToggleBargeIn, { Prefs.bargeInEnabled(this) }) { v ->
+            Prefs.setBargeInEnabled(this, v)
+            EditorialMotion.renderToggleVisual(this, trackBargeIn, thumbBargeIn, v, true)
+        }
+        bindToggleRow(R.id.rowToggleVolTrigger, { Prefs.volumeTriggerEnabled(this) }) { v ->
+            Prefs.setVolumeTriggerEnabled(this, v)
+            EditorialMotion.renderToggleVisual(this, trackVolTrigger, thumbVolTrigger, v, true)
+        }
+
+        findViewById<View>(R.id.rowPowerProfile).setOnClickListener {
+            val order = listOf(Prefs.POWER_BALANCED, Prefs.POWER_BATTERY_SAVER, Prefs.POWER_HIGH)
+            val cur = Prefs.powerMode(this)
+            val next = order[(order.indexOf(cur) + 1) % order.size]
+            Prefs.setPowerMode(this, next)
+            notifyServiceSettingsChanged()
+            refreshSettingsUi()
+        }
+        findViewById<View>(R.id.rowDiagnostics).setOnClickListener {
+            EditorialHubSheets.showDiagnosticsAndOfflineSheet(this) { navigateTo(Screen.PERMISSIONS, forward = true) }
+        }
+        findViewById<View>(R.id.rowBatterySetup).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Vivo / Xiaomi Background Guide")
+                .setMessage(NovaDiagnostics.vivoSetupInstructions())
+                .setPositiveButton("Open Settings") { _, _ ->
+                    Toast.makeText(this, NovaDiagnostics.openOemBackgroundSettings(this), Toast.LENGTH_LONG).show()
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+        findViewById<View>(R.id.rowReplayTour).setOnClickListener {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+        }
+        findViewById<View>(R.id.btnClearVoiceCache).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Clear Local Voice Cache")
+                .setMessage("Remove cached voice conversation turn memory? Saved API keys stay safe.")
+                .setPositiveButton("Clear Cache") { _, _ ->
+                    GeminiClient.clearChatHistory()
+                    activeThread.clear()
+                    SmartMemory.clearHistory(this)
+                    Toast.makeText(this, "Local voice & chat cache cleared.", Toast.LENGTH_SHORT).show()
+                    refreshHistoryUi()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        findViewById<View>(R.id.btnClearAllData).setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Clear All Stored Data & Keys")
+                .setMessage("Permanently remove all saved API keys, memories, chat history, expenses, and Vault docs?")
+                .setPositiveButton("Erase Everything") { _, _ ->
+                    Prefs.clearAllLocalData(this)
+                    activeThread.clear()
+                    refreshAllUi()
+                    Toast.makeText(this, "All local data and encrypted keys cleared.", Toast.LENGTH_LONG).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        // --- AI Model Selection Screen (08) ---
+        findViewById<View>(R.id.btnModelsBack).setOnClickListener { navigateTo(Screen.SETTINGS, forward = false) }
+        findViewById<View>(R.id.btnSaveTestModel).setOnClickListener { saveAndTestActiveModel() }
+        findViewById<View>(R.id.btnClearModelKey).setOnClickListener {
+            val p = Prefs.aiProvider(this)
+            Prefs.clearAiKey(this, p)
+            modelApiKeyInput.setText("")
+            modelTestResultText.visibility = View.VISIBLE
+            modelTestResultText.text = "${OpenAiCompat.label(p)} key cleared."
+            refreshModelsUi()
+        }
+        findViewById<View>(R.id.btnCycleSecondaryProvider).setOnClickListener { cycleFallbackProvider(isSecondary = true) }
+        findViewById<View>(R.id.btnCycleTertiaryProvider).setOnClickListener { cycleFallbackProvider(isSecondary = false) }
+        findViewById<View>(R.id.rowOpenOfflineLlmFromModels).setOnClickListener {
+            EditorialHubSheets.showDiagnosticsAndOfflineSheet(this) { navigateTo(Screen.PERMISSIONS, forward = true) }
+        }
+
+        // --- Voice & Wake-Word Screen (09) ---
+        findViewById<View>(R.id.btnWakeBack).setOnClickListener { navigateTo(Screen.SETTINGS, forward = false) }
+        segWakeHeyNova.setOnClickListener { setWakeTriggerMode("hey_nova") }
+        segWakeAll.setOnClickListener { setWakeTriggerMode("all") }
+        segWakeOff.setOnClickListener { setWakeTriggerMode("off") }
+
+        wakeSensSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                wakeSensPctText.text = "$progress%"
+                if (fromUser) {
+                    // Map 0..100 slider smoothly into threshold range 0.85f (strict) -> 0.45f (responsive)
+                    val thresh = 0.85f - (progress / 100f) * 0.40f
+                    Prefs.setWakeThreshold(this@MainActivity, thresh)
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) { notifyServiceSettingsChanged() }
+        })
+
+        segCadenceMeasured.setOnClickListener { updateCadence("measured") }
+        segCadenceNatural.setOnClickListener { updateCadence("natural") }
+        segCadenceBrisk.setOnClickListener { updateCadence("brisk") }
+
+        segSession15.setOnClickListener { Prefs.setSessionDurationSeconds(this, 15); refreshVoiceWakeUi() }
+        segSession30.setOnClickListener { Prefs.setSessionDurationSeconds(this, 30); refreshVoiceWakeUi() }
+        segSession40.setOnClickListener { Prefs.setSessionDurationSeconds(this, 40); refreshVoiceWakeUi() }
+
+        segListen6.setOnClickListener { Prefs.setListenTimeoutSeconds(this, 6); refreshVoiceWakeUi(); notifyServiceSettingsChanged() }
+        segListen10.setOnClickListener { Prefs.setListenTimeoutSeconds(this, 10); refreshVoiceWakeUi(); notifyServiceSettingsChanged() }
+        segListen15.setOnClickListener { Prefs.setListenTimeoutSeconds(this, 15); refreshVoiceWakeUi(); notifyServiceSettingsChanged() }
+        segListen20.setOnClickListener { Prefs.setListenTimeoutSeconds(this, 20); refreshVoiceWakeUi(); notifyServiceSettingsChanged() }
+
+        segLangHinglish.setOnClickListener { updateReplyLanguage("hinglish") }
+        segLangEnglish.setOnClickListener { updateReplyLanguage("english") }
+        segLangHindi.setOnClickListener { updateReplyLanguage("hindi") }
+
+        bindToggleRow(R.id.rowToggleContinuousMode, { Prefs.continuousMode(this) }) { v ->
+            Prefs.setContinuousMode(this, v)
+            EditorialMotion.renderToggleVisual(this, trackContinuousMode, thumbContinuousMode, v, true)
+            notifyServiceSettingsChanged()
+        }
+
+        bindToggleRow(R.id.rowToggleStrictVerify, { Prefs.strictWakeVerify(this) }) { v ->
+            Prefs.setStrictWakeVerify(this, v)
+            EditorialMotion.renderToggleVisual(this, trackStrictVerify, thumbStrictVerify, v, true)
+            notifyServiceSettingsChanged()
+        }
+        bindToggleRow(R.id.rowToggleWakeAck, { Prefs.wakeVoiceReply(this) }) { v ->
+            Prefs.setWakeVoiceReply(this, v)
+            Prefs.setSoundFeedback(this, v)
+            EditorialMotion.renderToggleVisual(this, trackWakeAck, thumbWakeAck, v, true)
+            notifyServiceSettingsChanged()
+        }
+        findViewById<View>(R.id.rowVoicePicker).setOnClickListener { showVoicePickerDialog() }
+
+        // --- Permissions Screen (10) ---
+        findViewById<View>(R.id.btnPermBack).setOnClickListener { navigateTo(Screen.SETTINGS, forward = false) }
+        findViewById<View>(R.id.permRowMic).setOnClickListener {
+            extraPermsLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+        }
+        findViewById<View>(R.id.permRowCalendar).setOnClickListener {
+            extraPermsLauncher.launch(arrayOf(Manifest.permission.READ_CALENDAR))
+        }
+        findViewById<View>(R.id.permRowNotifs).setOnClickListener {
+            if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+                extraPermsLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            } else {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+        findViewById<View>(R.id.permRowAccessibility).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        findViewById<View>(R.id.permRowCamera).setOnClickListener {
+            extraPermsLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+        }
+        findViewById<View>(R.id.permRowOverlay).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        findViewById<View>(R.id.permRowPhone).setOnClickListener {
+            val perms = mutableListOf(
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.CALL_PHONE,
+                Manifest.permission.SEND_SMS,
+                Manifest.permission.READ_PHONE_STATE
+            )
+            if (Build.VERSION.SDK_INT >= 26) perms += Manifest.permission.ANSWER_PHONE_CALLS
+            extraPermsLauncher.launch(perms.toTypedArray())
+        }
+        findViewById<View>(R.id.btnReviewPermissions).setOnClickListener {
+            val need = mutableListOf<String>()
+            listOf(
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.READ_CALENDAR,
+                Manifest.permission.CAMERA,
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.CALL_PHONE,
+                Manifest.permission.SEND_SMS
+            ).forEach { if (!granted(it)) need += it }
+            if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+                need += Manifest.permission.POST_NOTIFICATIONS
+            }
+            if (need.isNotEmpty()) {
+                extraPermsLauncher.launch(need.toTypedArray())
+            } else {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+        }
+    }
+
+    private fun bindToggleRow(rowId: Int, currentVal: () -> Boolean, onChange: (Boolean) -> Unit) {
+        findViewById<View>(rowId).setOnClickListener {
+            onChange(!currentVal())
+        }
+    }
+
+    private fun openHubDirectorySheet() {
+        EditorialHubSheets.showHubDirectory(
+            activity = this,
+            onRunCommand = { cmd -> executeCommand(cmd, isVoice = false) },
+            onPickDocument = { filePickerLauncher.launch(arrayOf("*/*")) },
+            onOpenPermissions = { navigateTo(Screen.PERMISSIONS, forward = true) }
+        )
+    }
+
+    // ------------------------------------------------------------------ Voice Listening Screen (04)
+    private fun openVoiceListening(from: Screen) {
+        lastParentBeforeVoice = from
+        if (ListenService.running && !Prefs.privacyPaused(this)) {
+            startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_INTERRUPT_AND_LISTEN))
+            sttPaused = false
+            sttStartedAtMs = SystemClock.elapsedRealtime()
+            voiceTimerText.text = "00:00"
+            listeningTitle.text = "Listening..."
+            listeningTranscriptQuote.text = "“Speak naturally — Nova service active...”"
+            btnVoicePause.text = "Pause"
+            navigateTo(Screen.VOICE, forward = true)
+            mainHandler.removeCallbacks(voiceTimerRunnable)
+            mainHandler.post(voiceTimerRunnable)
+            return
+        }
+
+        if (!granted(Manifest.permission.RECORD_AUDIO)) {
+            Toast.makeText(this, "Microphone permission required for voice listening.", Toast.LENGTH_SHORT).show()
+            extraPermsLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            return
+        }
+
+        sttPaused = false
+        pendingVoiceTranscript = ""
+        sttStartedAtMs = SystemClock.elapsedRealtime()
+        voiceTimerText.text = "00:00"
+        listeningTitle.text = "Listening..."
+        listeningTranscriptQuote.text = "“Speak naturally in Hinglish or English...”"
+        btnVoicePause.text = "Pause"
+        navigateTo(Screen.VOICE, forward = true)
+        mainHandler.removeCallbacks(voiceTimerRunnable)
+        mainHandler.post(voiceTimerRunnable)
+        startInlineListeningSession()
+    }
+
+    private fun startInlineListeningSession() {
+        stopInlineListening()
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            try {
+                speechFallbackLauncher.launch(
+                    Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                    }
+                )
+            } catch (_: Exception) {
+                listeningTitle.text = "Speech engine unavailable"
+                listeningTranscriptQuote.text = "“Type your request below on Home.”"
+            }
+            return
+        }
+
+        inlineSr = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    listeningTitle.text = "Listening..."
+                }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    NovaState.lastMicRms = ((rmsdB.coerceIn(0f, 12f) / 12f) * 1400f).toInt()
+                }
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {
+                    listeningTitle.text = "Processing..."
+                }
+                override fun onError(error: Int) {
+                    if (currentScreen == Screen.VOICE && !sttPaused) {
+                        val msg = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            "Didn't catch that — tap mic to retry"
+                        } else {
+                            "Mic interrupted — tap mic to retry"
+                        }
+                        listeningTitle.text = msg
+                    }
+                }
+                override fun onResults(results: Bundle?) {
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                    if (text.isNotEmpty()) {
+                        pendingVoiceTranscript = text
+                        listeningTranscriptQuote.text = "“$text”"
+                        executeCommand(text, isVoice = true)
+                    } else if (pendingVoiceTranscript.isNotBlank()) {
+                        executeCommand(pendingVoiceTranscript, isVoice = true)
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val part = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                    if (part.isNotEmpty()) {
+                        pendingVoiceTranscript = part
+                        listeningTranscriptQuote.text = "“$part”"
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+
+        val listenTimeoutMs = Prefs.listenTimeoutMs(this)
+        val endPauseMs = (listenTimeoutMs / 3L).coerceIn(1800L, 4500L)
+        val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, endPauseMs)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (endPauseMs - 400L).coerceAtLeast(1400L))
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, listenTimeoutMs.coerceIn(3000L, 20_000L))
+        }
+        runCatching { inlineSr?.startListening(recIntent) }
+    }
+
+    private fun stopInlineListening() {
+        mainHandler.removeCallbacks(voiceTimerRunnable)
+        runCatching { inlineSr?.stopListening() }
+        runCatching { inlineSr?.destroy() }
+        inlineSr = null
+        NovaState.lastMicRms = 0
+    }
+
+    private fun stopAndSubmitVoice() {
+        val candidate = pendingVoiceTranscript.trim()
+        stopInlineListening()
+        if (candidate.isNotBlank()) {
+            executeCommand(candidate, isVoice = true)
+        } else {
+            navigateTo(lastParentBeforeVoice, forward = false)
+        }
+    }
+
+    // ------------------------------------------------------------------ Command Execution & Conversation (05)
+    private fun submitComposerInput(input: EditText) {
+        val text = input.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) return
+        input.setText("")
+        executeCommand(text, isVoice = false)
+    }
+
+    private fun stopAllActiveAiAndSpeech() {
+        currentStreamUiToken++
+        isGeneratingReply = false
+        AiRouter.cancelActiveRequest()
+        MacroStore.cancelActiveWorkflow()
+        NovaOrchestrator.cancelAutonomousRun()
+        NovaOrchestrator.clearActiveTask()
+        ActionExecutor.clearPending()
+        VoiceFlashcardManager.stopSession()
+        InterviewVivaManager.stopSession()
+        localTts?.stop()
+        NovaAccessibility.instance?.stopAgent()
+        if (ListenService.running) {
+            startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_AGENT))
+        }
+        updateSendStopButtonVisual()
+    }
+
+    private fun updateSendStopButtonVisual() {
+        if (isGeneratingReply) {
+            btnChatSend.setBackgroundResource(R.drawable.bg_warning_pill)
+            btnChatSend.setImageResource(R.drawable.ic_stop_circle)
+        } else {
+            btnChatSend.setBackgroundResource(R.drawable.bg_segmented_active)
+            btnChatSend.setImageResource(R.drawable.ic_arrow_upward)
+        }
+        btnChatSend.imageTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.nova_on_primary))
+    }
+
+    private fun executeCommand(rawText: String, isVoice: Boolean) {
+        val hinglish = HinglishConverter.toHinglish(rawText)
+        if (hinglish.isBlank()) return
+
+        if (WakeStopDetector.isStopCommand(hinglish)) {
+            stopAllActiveAiAndSpeech()
+            appendAssistantReply("Stopped.", OpenAiCompat.label(Prefs.aiProvider(this)), speak = false)
+            return
+        }
+
+        activeThread.add(ConvoMsg(isUser = true, text = hinglish, isVoice = isVoice))
+        chatThreadTitle.text = hinglish.take(28).let { if (hinglish.length > 28) "$it..." else it }
+        if (currentScreen != Screen.CONVERSATION) {
+            navigateTo(Screen.CONVERSATION, forward = true)
+        } else {
+            renderConversationThread()
+        }
+
+        if (VoiceFlashcardManager.active) {
+            val fcReply = VoiceFlashcardManager.handleAnswer(hinglish)
+            if (fcReply.isNotEmpty()) {
+                appendAssistantReply(fcReply, "Study Coach", speak = isVoice)
+                return
+            }
+        }
+        if (InterviewVivaManager.active) {
+            val placeholder = addStreamingAssistantPlaceholder("Interview Coach")
+            thread {
+                val vivaReply = InterviewVivaManager.handleAnswer(this, hinglish)
+                runOnUiThread {
+                    if (vivaReply.isNotEmpty()) finalizeStreamingBubble(placeholder, vivaReply, speak = isVoice)
+                    else runResolverAndReply(hinglish, isVoice, placeholder)
+                }
+            }
+            return
+        }
+        if (NovaOrchestrator.hasActiveTask()) {
+            val placeholder = addStreamingAssistantPlaceholder("Travel Planner")
+            thread {
+                val taskReply = NovaOrchestrator.tryContinueActiveTask(this, hinglish)
+                runOnUiThread {
+                    if (taskReply != null) finalizeStreamingBubble(placeholder, taskReply, speak = isVoice)
+                    else runResolverAndReply(hinglish, isVoice, placeholder)
+                }
+            }
+            return
+        }
+        if (ActionExecutor.hasActivePending()) {
+            val placeholder = addStreamingAssistantPlaceholder("Nova Confirmation")
+            ActionExecutor.handleConfirmationInput(hinglish) { reply ->
+                if (reply.isNotEmpty()) {
+                    finalizeStreamingBubble(placeholder, reply, speak = isVoice)
+                } else {
+                    ActionExecutor.clearPending()
+                    runResolverAndReply(hinglish, isVoice, placeholder)
+                }
+            }
+            return
+        }
+
+        val modelLabel = "${OpenAiCompat.label(Prefs.aiProvider(this))} · ${Prefs.activeModel(this)}"
+        val placeholder = addStreamingAssistantPlaceholder(modelLabel)
+        runResolverAndReply(hinglish, isVoice, placeholder)
+    }
+
+    private fun runResolverAndReply(hinglish: String, speakOut: Boolean, placeholder: ConvoMsg) {
+        isGeneratingReply = true
+        updateSendStopButtonVisual()
+
+        val matchedMacro = MacroStore.findMatch(this, hinglish)
+        if (matchedMacro != null) {
+            ActionExecutor.runWorkflowAsync(this, index, parser, matchedMacro.trigger, matchedMacro.actions, hinglish) { reply ->
+                isGeneratingReply = false
+                updateSendStopButtonVisual()
+                finalizeStreamingBubble(placeholder, reply, speak = speakOut)
+            }
+            return
+        }
+        val multiSteps = NovaOrchestrator.detectMultiStepPlan(hinglish)
+        if (multiSteps.size >= 2) {
+            ActionExecutor.runAutonomousPipelineAsync(this, hinglish, multiSteps) { reply ->
+                isGeneratingReply = false
+                updateSendStopButtonVisual()
+                finalizeStreamingBubble(placeholder, reply, speak = speakOut)
+            }
+            return
+        }
+        val chained = UltimatePowerHelper.splitChainedCommands(hinglish)
+        if (chained.size >= 2) {
+            ActionExecutor.runChainedAsync(this, index, parser, chained, hinglish) { reply ->
+                isGeneratingReply = false
+                updateSendStopButtonVisual()
+                finalizeStreamingBubble(placeholder, reply, speak = speakOut)
+            }
+            return
+        }
+
+        Resolver.resolve(this, index, parser, hinglish) { cmd ->
+            if (MainAssistantAgent.supportsVoiceStreaming(this, cmd)) {
+                val myTok = ++currentStreamUiToken
+                var spokeFirst = false
+                var uttSeq = 0
+                ActionExecutor.runStreamingAsync(
+                    context = this,
+                    c = cmd,
+                    onPartial = { acc ->
+                        if (currentStreamUiToken == myTok) {
+                            placeholder.text = acc
+                            streamingBubbleView?.text = acc
+                            chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
+                        }
+                    },
+                    onSentence = { sent ->
+                        if (currentStreamUiToken == myTok && speakOut && !ListenService.running && sent.isNotBlank()) {
+                            val mode = if (!spokeFirst) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                            spokeFirst = true
+                            localTts?.speak(sent, mode, null, "ui-stream-$myTok-${uttSeq++}")
+                        }
+                    },
+                    onDone = { reply ->
+                        if (currentStreamUiToken != myTok) return@runStreamingAsync
+                        isGeneratingReply = false
+                        updateSendStopButtonVisual()
+                        finalizeStreamingBubble(placeholder, reply, speak = speakOut && !spokeFirst)
+                    }
+                )
+            } else {
+                ActionExecutor.runAsync(this, index, cmd) { reply ->
+                    isGeneratingReply = false
+                    updateSendStopButtonVisual()
+                    finalizeStreamingBubble(placeholder, reply, speak = speakOut)
+                }
+            }
+        }
+    }
+
+    private fun addStreamingAssistantPlaceholder(modelTag: String): ConvoMsg {
+        val m = ConvoMsg(isUser = false, text = "Thinking...", modelTag = modelTag)
+        activeThread.add(m)
+        renderConversationThread()
+        return m
+    }
+
+    private fun finalizeStreamingBubble(msg: ConvoMsg, finalReply: String, speak: Boolean) {
+        msg.text = finalReply
+        renderConversationThread()
+        NovaAppWidgetProvider.requestUpdate(this)
+        if (speak && !ListenService.running) {
+            localTts?.speak(finalReply, TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
+        }
+    }
+
+    private fun appendAssistantReply(reply: String, modelTag: String, speak: Boolean) {
+        activeThread.add(ConvoMsg(isUser = false, text = reply, modelTag = modelTag))
+        renderConversationThread()
+        NovaAppWidgetProvider.requestUpdate(this)
+        if (speak && !ListenService.running) {
+            localTts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
+        }
+    }
+
+    private fun renderConversationThread() {
+        chatMessagesContainer.removeAllViews()
+        streamingBubbleView = null
+        val density = resources.displayMetrics.density
+        val newsreaderFont = runCatching { ResourcesCompat.getFont(this, R.font.newsreader) }.getOrNull()
+        val interFont = runCatching { ResourcesCompat.getFont(this, R.font.inter) }.getOrNull()
+
+        val timeFmt = SimpleDateFormat("hh:mm a", Locale.US)
+        chatMessagesContainer.addView(TextView(this).apply {
+            text = "Today · ${timeFmt.format(Date(activeThread.firstOrNull()?.timestampMs ?: System.currentTimeMillis()))}"
+            textSize = 12f
+            typeface = interFont ?: Typeface.SANS_SERIF
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, (14 * density).toInt())
+        })
+
+        activeThread.forEachIndexed { idx, msg ->
+            if (msg.isUser) {
+                val outer = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.END
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = (14 * density).toInt()
+                    }
+                }
+                val bubble = TextView(this).apply {
+                    text = msg.text
+                    textSize = 14.5f
+                    typeface = interFont ?: Typeface.SANS_SERIF
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_charcoal))
+                    setBackgroundResource(R.drawable.bg_bubble_user)
+                    val p = (14 * density).toInt()
+                    setPadding(p, p, p, p)
+                    maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+                }
+                outer.addView(bubble)
+                chatMessagesContainer.addView(outer)
+                EditorialMotion.animateRowEntrance(outer, idx)
+            } else {
+                val outer = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(R.drawable.bg_bubble_nova)
+                    val p = (16 * density).toInt()
+                    setPadding(p, p, p, p)
+                    layoutParams = LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.88f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = (16 * density).toInt()
+                    }
+                }
+                // Header row inside Nova bubble: Nova | Model
+                val hdr = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, 0, 0, (8 * density).toInt())
+                }
+                hdr.addView(TextView(this).apply {
+                    text = "Nova"
+                    textSize = 12f
+                    setTypeface(interFont ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                hdr.addView(TextView(this).apply {
+                    text = msg.modelTag.ifEmpty { NovaState.activeAgent }
+                    textSize = 11.5f
+                    typeface = interFont ?: Typeface.SANS_SERIF
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                })
+                outer.addView(hdr)
+                outer.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                        bottomMargin = (10 * density).toInt()
+                    }
+                    setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.nova_outline_variant))
+                })
+
+                // Format numbered takeaways cleanly matching Stitch 05_ai_conversation
+                val lines = msg.text.lines()
+                val numbered = lines.filter { Regex("^\\d{1,2}[.)]\\s+.+").matches(it.trim()) }
+                val introLines = if (numbered.size >= 2) lines.takeWhile { !Regex("^\\d{1,2}[.)]\\s+.+").matches(it.trim()) }.joinToString("\n").trim() else msg.text
+
+                val bodyTv = TextView(this).apply {
+                    text = introLines.ifBlank { msg.text }
+                    textSize = 14.5f
+                    lineHeight = (21 * density).toInt()
+                    typeface = interFont ?: Typeface.SANS_SERIF
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface))
+                }
+                outer.addView(bodyTv)
+                if (idx == activeThread.lastIndex) streamingBubbleView = bodyTv
+
+                if (numbered.size >= 2) {
+                    numbered.forEachIndexed { nIdx, item ->
+                        outer.addView(View(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                                topMargin = (8 * density).toInt()
+                                bottomMargin = (8 * density).toInt()
+                            }
+                            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.nova_outline_variant))
+                        })
+                        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        row.addView(TextView(this).apply {
+                            text = String.format(Locale.US, "%02d", nIdx + 1)
+                            textSize = 12f
+                            setTypeface(interFont ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
+                            setPadding(0, 0, (10 * density).toInt(), 0)
+                        })
+                        row.addView(TextView(this).apply {
+                            text = item.trim().replaceFirst(Regex("^\\d{1,2}[.)]\\s+"), "")
+                            textSize = 13f
+                            typeface = interFont ?: Typeface.SANS_SERIF
+                            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface))
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                        outer.addView(row)
+                    }
+                }
+
+                // Compact Speak / Copy footer inside finished bubble
+                if (msg.text != "Thinking...") {
+                    val actionsRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END
+                        setPadding(0, (10 * density).toInt(), 0, 0)
+                    }
+                    val speakBtn = TextView(this).apply {
+                        text = "Listen"
+                        textSize = 11.5f
+                        setTypeface(interFont ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
+                        setPadding((8 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (2 * density).toInt())
+                        isClickable = true
+                    }
+                    EditorialMotion.attachSpringPress(speakBtn)
+                    speakBtn.setOnClickListener {
+                        localTts?.speak(msg.text, TextToSpeech.QUEUE_FLUSH, null, "replay-${System.currentTimeMillis()}")
+                    }
+                    val copyBtn = TextView(this).apply {
+                        text = "Copy"
+                        textSize = 11.5f
+                        setTypeface(interFont ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                        setPadding((8 * density).toInt(), (4 * density).toInt(), 0, (2 * density).toInt())
+                        isClickable = true
+                    }
+                    EditorialMotion.attachSpringPress(copyBtn)
+                    copyBtn.setOnClickListener {
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("nova_reply", msg.text))
+                        Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
+                    }
+                    actionsRow.addView(speakBtn)
+                    actionsRow.addView(copyBtn)
+                    outer.addView(actionsRow)
+                }
+
+                chatMessagesContainer.addView(outer)
+                EditorialMotion.animateRowEntrance(outer, idx)
+            }
+        }
+        chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun handlePickedDocument(uri: Uri) {
+        Toast.makeText(this, "Reading document...", Toast.LENGTH_SHORT).show()
+        activeThread.add(ConvoMsg(isUser = true, text = "Selected file for Document AI"))
+        navigateTo(Screen.CONVERSATION, forward = true)
+        val placeholder = addStreamingAssistantPlaceholder("Document AI & Vault")
+        thread {
+            val summary = FileAssistant.loadAndSummarize(this, uri)
+            runOnUiThread {
+                finalizeStreamingBubble(placeholder, "${FileAssistant.activeDocSummaryLabel()}\n\n$summary", speak = false)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Screen Refreshes
+    private fun refreshAllUi() {
+        refreshHomeUi()
+        refreshHistoryUi()
+        refreshSettingsUi()
+        refreshModelsUi()
+        refreshVoiceWakeUi()
+        refreshPermissionsUi()
+        refreshLiveState()
+    }
+
+    private fun refreshHomeUi() {
+        val dateStr = SimpleDateFormat("EEEE · MMM d", Locale.ENGLISH).format(Date())
+        homeDateLabel.text = dateStr
+
+        val hr = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val tod = when (hr) {
+            in 4..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            else -> "Good evening"
+        }
+        val name = Prefs.userName(this)
+        homeGreetingText.text = if (name.isNotEmpty()) "$tod, $name.\nWhat are we working on?" else "$tod.\nWhat are we working on?"
+
+        val p = Prefs.aiProvider(this)
+        homeActiveModelPill.text = if (!PhoneInfoHelper.isOnline(this)) "Offline Engine" else Prefs.aiModel(this, p).ifEmpty { OpenAiCompat.label(p) }
+    }
+
+    private fun refreshLiveState() {
+        val trulyRunning = NovaDiagnostics.isServiceTrulyActive()
+        val paused = Prefs.privacyPaused(this)
+        homeVoiceStatusLabel.text = when {
+            paused -> "Privacy paused"
+            trulyRunning && NovaState.mode == ListenMode.COMMAND_LISTENING -> "Listening..."
+            trulyRunning -> "Wake ready"
+            else -> "Voice ready"
+        }
+        homeWaveform.updateFromState(if (trulyRunning) NovaState.mode else ListenMode.WAKE_LISTENING)
+        listeningWaveform.updateFromState(if (currentScreen == Screen.VOICE) ListenMode.COMMAND_LISTENING else NovaState.mode)
+        if (trulyRunning && NovaState.lastHeard.isNotBlank() && currentScreen == Screen.VOICE) {
+            listeningTranscriptQuote.text = "“${NovaState.lastHeard}”"
+        }
+        val showTraceBar = NovaState.taskRunning || NovaState.agentTrace.isNotEmpty()
+        chatAgentStatusBar.visibility = if (showTraceBar) View.VISIBLE else View.GONE
+        if (showTraceBar) {
+            chatAgentStatusText.text = NovaState.taskProgressSummary.ifBlank { NovaState.activeAgent }
+        }
+        settingsAgentStatusValue.text = if (NovaState.taskRunning) "Running" else NovaState.taskProgressSummary.take(24)
+    }
+
+    private fun refreshHistoryUi() {
+        val q = historySearchInput.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val all = SmartMemory.getHistory(this)
+        val filtered = if (q.isEmpty()) all else all.filter {
+            it.heard.lowercase(Locale.ROOT).contains(q) || it.reply.lowercase(Locale.ROOT).contains(q)
+        }
+
+        historyTodayList.removeAllViews()
+        historyYesterdayList.removeAllViews()
+
+        if (filtered.isEmpty()) {
+            historyTodayHeader.visibility = View.GONE
+            historyYesterdayHeader.visibility = View.GONE
+            historyEmptyText.visibility = View.VISIBLE
+            return
+        }
+        historyEmptyText.visibility = View.GONE
+
+        val startToday = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val todayItems = filtered.filter { it.time >= startToday }
+        val earlierItems = filtered.filter { it.time < startToday }
+
+        historyTodayHeader.visibility = if (todayItems.isNotEmpty()) View.VISIBLE else View.GONE
+        historyYesterdayHeader.visibility = if (earlierItems.isNotEmpty()) View.VISIBLE else View.GONE
+
+        val density = resources.displayMetrics.density
+        val newsreader = runCatching { ResourcesCompat.getFont(this, R.font.newsreader) }.getOrNull()
+        val inter = runCatching { ResourcesCompat.getFont(this, R.font.inter) }.getOrNull()
+
+        fun populateGroup(container: LinearLayout, items: List<HistoryItem>, isToday: Boolean) {
+            val fmt = SimpleDateFormat(if (isToday) "HH:mm" else "MMM d", Locale.US)
+            container.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1))
+                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.nova_outline_variant))
+            })
+            items.forEachIndexed { idx, item ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                    isClickable = true
+                    isFocusable = true
+                    setPadding(0, (14 * density).toInt(), 0, (14 * density).toInt())
+                }
+                row.addView(ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
+                        topMargin = (3 * density).toInt()
+                        marginEnd = (14 * density).toInt()
+                    }
+                    val looksVoice = item.heard.lowercase(Locale.ROOT).contains("nova") || item.heard.split(" ").size <= 4
+                    setImageResource(if (looksVoice) R.drawable.ic_graphic_eq else R.drawable.ic_chat_bubble)
+                    setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                })
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                col.addView(TextView(this).apply {
+                    text = item.heard
+                    textSize = 17.5f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    typeface = newsreader ?: Typeface.SERIF
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface))
+                })
+                col.addView(TextView(this).apply {
+                    text = item.reply.replace("\n", " ").take(110)
+                    textSize = 13f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    typeface = inter ?: Typeface.SANS_SERIF
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                    setPadding(0, (2 * density).toInt(), 0, 0)
+                })
+                row.addView(col)
+                row.addView(TextView(this).apply {
+                    text = fmt.format(Date(item.time))
+                    textSize = 12f
+                    typeface = inter ?: Typeface.SANS_SERIF
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                    setPadding((10 * density).toInt(), 0, 0, 0)
+                })
+                EditorialMotion.attachSpringPress(row)
+                row.setOnClickListener {
+                    activeThread.clear()
+                    activeThread.add(ConvoMsg(isUser = true, text = item.heard, timestampMs = item.time))
+                    activeThread.add(ConvoMsg(isUser = false, text = item.reply, modelTag = "Saved Thread", timestampMs = item.time))
+                    chatThreadTitle.text = item.heard.take(28)
+                    navigateTo(Screen.CONVERSATION, forward = true)
+                }
+                container.addView(row)
+                EditorialMotion.animateRowEntrance(row, idx)
+                container.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1))
+                    setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.nova_outline_variant))
+                })
+            }
+        }
+
+        if (todayItems.isNotEmpty()) populateGroup(historyTodayList, todayItems, isToday = true)
+        if (earlierItems.isNotEmpty()) populateGroup(historyYesterdayList, earlierItems, isToday = false)
+    }
+
+    private fun refreshSettingsUi() {
+        val name = Prefs.userName(this).ifEmpty { "Nova Workspace" }
+        settingsProfileName.text = name
+        settingsProfileSubtitle.text = Prefs.userSubtitle(this)
+        val initials = name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercaseChar().toString() }.ifEmpty { "NV" }
+        settingsAvatarInitials.text = initials
+
+        val p = Prefs.aiProvider(this)
+        settingsModelValue.text = "${OpenAiCompat.label(p)} · ${Prefs.aiModel(this, p).take(20)}"
+        settingsWakeValue.text = when (Prefs.wakeTriggerPhrase(this)) {
+            "off" -> "Off"
+            "hey_nova" -> "Hey Nova"
+            else -> "Hey / Hi / Okay Nova"
+        }
+        val permGranted = countGrantedPermissions()
+        settingsPermCount.text = "$permGranted of 7"
+        val ggufCount = OfflineModelManager.installedModels(this).size
+        settingsOfflineValue.text = if (ggufCount > 0) "$ggufCount GGUF · FTS5" else "FTS5 + Loopback"
+
+        settingsPowerValue.text = when (Prefs.powerMode(this)) {
+            Prefs.POWER_BATTERY_SAVER -> "Battery Saver"
+            Prefs.POWER_HIGH -> "Performance"
+            else -> "Balanced"
+        }
+        settingsThemeValue.text = when (Prefs.themeMode(this)) {
+            Prefs.THEME_DARK -> "Dark"
+            Prefs.THEME_AUTO -> "System"
+            else -> "Light"
+        }
+        settingsAgentStatusValue.text = if (NovaState.taskRunning) "Running" else NovaState.taskProgressSummary.take(24)
+
+        val rrKey = Prefs.railRadarKey(this)
+        if (railRadarKeyInput.text?.toString() != rrKey) railRadarKeyInput.setText(rrKey)
+        val rrUrl = Prefs.railRadarBaseUrl(this)
+        if (railRadarUrlInput.text?.toString() != rrUrl) railRadarUrlInput.setText(rrUrl)
+        railRadarStatusText.text = if (rrKey.isNotEmpty()) {
+            "RailRadar API key encrypted & ready ($rrUrl)"
+        } else {
+            "Save RailRadar API key for voice-only Indian Railways live status"
+        }
+
+        subtitleTactileHaptics.text = if (Prefs.tactileHaptics(this)) "Spring press response active" else "Muted"
+        EditorialMotion.renderToggleVisual(this, trackContextMemory, thumbContextMemory, Prefs.saveHistoryRaw(this), false)
+        EditorialMotion.renderToggleVisual(this, trackTactileHaptics, thumbTactileHaptics, Prefs.tactileHaptics(this), false)
+        EditorialMotion.renderToggleVisual(this, trackOfflineSync, thumbOfflineSync, Prefs.offlineDictationSync(this), false)
+        EditorialMotion.renderToggleVisual(this, trackFloatingOrb, thumbFloatingOrb, Prefs.floatingOrb(this), false)
+        EditorialMotion.renderToggleVisual(this, trackPrivacyMode, thumbPrivacyMode, Prefs.privacyPaused(this), false)
+        EditorialMotion.renderToggleVisual(this, trackLowBattery, thumbLowBattery, Prefs.lowBatteryAlert(this), false)
+        EditorialMotion.renderToggleVisual(this, trackHeadsetMusic, thumbHeadsetMusic, Prefs.headsetAutoMusic(this), false)
+        EditorialMotion.renderToggleVisual(this, trackHeadsetNotifs, thumbHeadsetNotifs, Prefs.headsetReadNotifs(this), false)
+        EditorialMotion.renderToggleVisual(this, trackBargeIn, thumbBargeIn, Prefs.bargeInEnabled(this), false)
+        EditorialMotion.renderToggleVisual(this, trackVolTrigger, thumbVolTrigger, Prefs.volumeTriggerEnabled(this), false)
+    }
+
+    private fun showEditProfileDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, 0)
+        }
+        val etName = EditText(this).apply {
+            hint = "Display name"
+            setText(Prefs.userName(this@MainActivity))
+        }
+        val etSub = EditText(this).apply {
+            hint = "Subtitle / Role"
+            setText(Prefs.userSubtitle(this@MainActivity))
+        }
+        box.addView(etName)
+        box.addView(etSub)
+        AlertDialog.Builder(this)
+            .setTitle("Edit Editorial Profile")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                Prefs.setUserName(this, etName.text?.toString().orEmpty())
+                Prefs.setUserSubtitle(this, etSub.text?.toString().orEmpty())
+                refreshHomeUi()
+                refreshSettingsUi()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ Screen 08: AI Model Selection
+    private data class EngineSpec(val id: String, val title: String, val desc: String, val meta: String)
+
+    private val engineSpecs = listOf(
+        EngineSpec(OpenAiCompat.GEMINI, "Google Gemini", "Deep reasoning, Search Grounding & Vision", "1M context · Dual auth"),
+        EngineSpec(OpenAiCompat.OPENAI, "OpenAI GPT-4o Mini", "Balanced multimodal drafting & analysis", "128K context · Multimodal"),
+        EngineSpec(OpenAiCompat.GROQ, "Groq Llama 3.3 70B", "Ultra-low latency for real-time voice", "128K context · Fast"),
+        EngineSpec(OpenAiCompat.CLAUDE, "Claude 3.7 Sonnet", "Nuanced editorial writing & code review", "200K context · Anthropic"),
+        EngineSpec(OpenAiCompat.GROK, "Grok (xAI)", "Fast conversational intelligence & reasoning", "128K context · xAI"),
+        EngineSpec(OpenAiCompat.OPENROUTER, "OpenRouter", "Access free & multi-provider open models", "Multi-model gateway"),
+        EngineSpec(OpenAiCompat.CUSTOM, "Custom / Ollama", "Local Ollama / vLLM / self-hosted Base URL", "Configurable endpoint")
+    )
+
+    private fun refreshModelsUi() {
+        modelsRadioList.removeAllViews()
+        val selected = Prefs.aiProvider(this)
+        val density = resources.displayMetrics.density
+        val newsreader = runCatching { ResourcesCompat.getFont(this, R.font.newsreader) }.getOrNull()
+        val inter = runCatching { ResourcesCompat.getFont(this, R.font.inter) }.getOrNull()
+
+        engineSpecs.forEach { spec ->
+            val isSel = spec.id == selected
+            val hasKey = Prefs.aiKey(this, spec.id).isNotEmpty()
+            val health = AiRouter.providerHealthFor(spec.id)
+            val latencyStr = if (health != null && health.lastLatencyMs > 0L) " · ${health.lastLatencyMs}ms" else ""
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                isFocusable = true
+                setPadding(0, (15 * density).toInt(), 0, (15 * density).toInt())
+            }
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val titleLine = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            titleLine.addView(TextView(this).apply {
+                text = spec.title
+                textSize = 18f
+                typeface = newsreader ?: Typeface.SERIF
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface))
+            })
+            if (isSel) {
+                titleLine.addView(TextView(this).apply {
+                    text = "Active"
+                    textSize = 11.5f
+                    setTypeface(inter ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
+                    setPadding((8 * density).toInt(), 0, 0, 0)
+                })
+            } else if (hasKey) {
+                titleLine.addView(TextView(this).apply {
+                    text = "Key Ready"
+                    textSize = 11f
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                    setPadding((8 * density).toInt(), 0, 0, 0)
+                })
+            }
+            col.addView(titleLine)
+            col.addView(TextView(this).apply {
+                text = spec.desc
+                textSize = 12.5f
+                typeface = inter ?: Typeface.SANS_SERIF
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                setPadding(0, (2 * density).toInt(), 0, 0)
+            })
+            col.addView(TextView(this).apply {
+                text = "${spec.meta}$latencyStr"
+                textSize = 11.5f
+                typeface = inter ?: Typeface.SANS_SERIF
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                setPadding(0, (2 * density).toInt(), 0, 0)
+            })
+            row.addView(col)
+
+            // Editorial Radio Circle
+            val outerRing = FrameLayout(this).apply {
+                val sz = (20 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginStart = (12 * density).toInt() }
+                setBackgroundResource(if (isSel) R.drawable.bg_circle_outline else R.drawable.bg_circle_outline)
+                if (isSel) {
+                    addView(View(this@MainActivity).apply {
+                        val dotSz = (10 * density).toInt()
+                        layoutParams = FrameLayout.LayoutParams(dotSz, dotSz, Gravity.CENTER)
+                        setBackgroundResource(R.drawable.bg_circle_primary)
+                    })
+                }
+            }
+            row.addView(outerRing)
+            EditorialMotion.attachSpringPress(row)
+            row.setOnClickListener {
+                Prefs.setAiProvider(this, spec.id)
+                refreshModelsUi()
+                refreshHomeUi()
+                refreshSettingsUi()
+            }
+            modelsRadioList.addView(row)
+            modelsRadioList.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1))
+                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.nova_outline_variant))
+            })
+        }
+
+        modelConfigHeaderLabel.text = "Configure ${OpenAiCompat.label(selected)}"
+        modelApiKeyInput.setText(Prefs.aiKey(this, selected))
+        modelIdInput.setText(Prefs.aiModel(this, selected))
+        modelIdInput.hint = "Model (default: ${OpenAiCompat.defaultModel(selected)})"
+        modelBaseUrlWrap.visibility = if (selected == OpenAiCompat.CUSTOM) View.VISIBLE else View.GONE
+        modelBaseUrlInput.setText(Prefs.customAiBaseUrl(this))
+
+        val sec = Prefs.secondaryAiProvider(this)
+        val ter = Prefs.tertiaryAiProvider(this)
+        secondaryProviderText.text = if (sec == "none") "None" else OpenAiCompat.label(sec)
+        tertiaryProviderText.text = if (ter == "none") "None" else OpenAiCompat.label(ter)
+        modelHealthSummaryText.text = AiRouter.usageAndHealthSummary(this)
+    }
+
+    private fun saveAndTestActiveModel() {
+        val provider = Prefs.aiProvider(this)
+        val key = modelApiKeyInput.text?.toString()?.trim()?.replace("\\s+".toRegex(), "").orEmpty()
+        val model = modelIdInput.text?.toString()?.trim().orEmpty().ifEmpty { OpenAiCompat.defaultModel(provider) }
+        if (provider == OpenAiCompat.CUSTOM) {
+            Prefs.setCustomAiBaseUrl(this, modelBaseUrlInput.text?.toString().orEmpty())
+        }
+        Prefs.setAiKeyModel(this, provider, key, model)
+        modelTestResultText.visibility = View.VISIBLE
+        if (key.isEmpty()) {
+            modelTestResultText.text = "Key cleared/empty. Saved default model ($model)."
+            refreshModelsUi()
+            return
+        }
+        modelTestResultText.text = "Testing ${OpenAiCompat.label(provider)} connection..."
+        val customBase = Prefs.customAiBaseUrl(this)
+        thread {
+            val outcome = if (provider == OpenAiCompat.GEMINI) {
+                GeminiClient.testAndResolveModel(key, model)
+            } else {
+                OpenAiCompat.test(provider, key, model, customBase)
+            }
+            runOnUiThread {
+                if (outcome.ok && outcome.workingModel != model) {
+                    Prefs.setAiKeyModel(this, provider, key, outcome.workingModel)
+                }
+                modelTestResultText.text = outcome.message
+                refreshModelsUi()
+                refreshHomeUi()
+                refreshSettingsUi()
+            }
+        }
+    }
+
+    private fun cycleFallbackProvider(isSecondary: Boolean) {
+        val options = listOf(
+            "none",
+            OpenAiCompat.GEMINI,
+            OpenAiCompat.GROQ,
+            OpenAiCompat.OPENAI,
+            OpenAiCompat.CLAUDE,
+            OpenAiCompat.OPENROUTER,
+            OpenAiCompat.GROK,
+            OpenAiCompat.CUSTOM
+        )
+        val cur = if (isSecondary) Prefs.secondaryAiProvider(this) else Prefs.tertiaryAiProvider(this)
+        val next = options[(options.indexOf(cur) + 1) % options.size]
+        if (isSecondary) Prefs.setSecondaryAiProvider(this, next) else Prefs.setTertiaryAiProvider(this, next)
+        refreshModelsUi()
+    }
+
+    // ------------------------------------------------------------------ Screen 09: Voice & Wake-Word
+    private fun setWakeTriggerMode(mode: String) {
+        Prefs.setWakeTriggerPhrase(this, mode)
+        continueWakeSetup()
+        refreshVoiceWakeUi()
+        refreshSettingsUi()
+        refreshHomeUi()
+    }
+
+    private fun updateCadence(cadence: String) {
+        Prefs.setSpokenCadence(this, cadence)
+        localTts?.setSpeechRate(Prefs.ttsSpeed(this))
+        notifyServiceSettingsChanged()
+        refreshVoiceWakeUi()
+    }
+
+    private fun updateReplyLanguage(lang: String) {
+        Prefs.setReplyLanguage(this, lang)
+        localTts?.language = if (lang == "english") Locale("en", "IN") else Locale("hi", "IN")
+        notifyServiceSettingsChanged()
+        refreshVoiceWakeUi()
+    }
+
+    private fun styleSegment(view: TextView, active: Boolean) {
+        if (active) {
+            view.setBackgroundResource(R.drawable.bg_segmented_active)
+            view.setTextColor(ContextCompat.getColor(this, R.color.nova_on_primary))
+        } else {
+            view.background = null
+            view.setTextColor(ContextCompat.getColor(this, R.color.nova_on_surface_variant))
+        }
+    }
+
+    private fun refreshVoiceWakeUi() {
+        val trigger = Prefs.wakeTriggerPhrase(this)
+        styleSegment(segWakeHeyNova, trigger == "hey_nova")
+        styleSegment(segWakeAll, trigger == "all")
+        styleSegment(segWakeOff, trigger == "off")
+
+        val thresh = Prefs.wakeThreshold(this)
+        val pct = (((0.85f - thresh) / 0.40f) * 100f).toInt().coerceIn(0, 100)
+        wakeSensSeekBar.progress = pct
+        wakeSensPctText.text = "$pct%"
+
+        val cad = Prefs.spokenCadence(this)
+        styleSegment(segCadenceMeasured, cad == "measured")
+        styleSegment(segCadenceNatural, cad == "natural")
+        styleSegment(segCadenceBrisk, cad == "brisk")
+
+        val dur = Prefs.sessionDurationSeconds(this)
+        styleSegment(segSession15, dur == 15)
+        styleSegment(segSession30, dur == 30)
+        styleSegment(segSession40, dur == 40)
+
+        val lto = Prefs.listenTimeoutSeconds(this)
+        styleSegment(segListen6, lto == 6)
+        styleSegment(segListen10, lto == 10)
+        styleSegment(segListen15, lto == 15)
+        styleSegment(segListen20, lto == 20)
+
+        val lang = Prefs.replyLanguage(this)
+        styleSegment(segLangHinglish, lang == "hinglish")
+        styleSegment(segLangEnglish, lang == "english")
+        styleSegment(segLangHindi, lang == "hindi")
+
+        EditorialMotion.renderToggleVisual(this, trackContinuousMode, thumbContinuousMode, Prefs.continuousMode(this), false)
+        EditorialMotion.renderToggleVisual(this, trackStrictVerify, thumbStrictVerify, Prefs.strictWakeVerify(this), false)
+        EditorialMotion.renderToggleVisual(this, trackWakeAck, thumbWakeAck, Prefs.wakeVoiceReply(this), false)
+        val v = Prefs.ttsVoice(this)
+        voicePickerValue.text = if (v.isEmpty()) "Auto Indian" else v.take(20)
+    }
+
+    private fun showVoicePickerDialog() {
+        if (availableVoices.isEmpty()) {
+            Toast.makeText(this, "Using Auto Indian offline voice.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = (listOf("Auto (Best Indian Voice)") + availableVoices).toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Select Offline TTS Voice")
+            .setItems(items) { _, which ->
+                Prefs.setTtsVoice(this, if (which == 0) "" else availableVoices[which - 1])
+                refreshVoiceWakeUi()
+                notifyServiceSettingsChanged()
+            }
+            .show()
+    }
+
+    // ------------------------------------------------------------------ Screen 10: Permissions
+    private fun countGrantedPermissions(): Int {
+        var count = 0
+        if (granted(Manifest.permission.RECORD_AUDIO)) count++
+        if (granted(Manifest.permission.READ_CALENDAR)) count++
+        if (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)) count++
+        if (NovaAccessibility.instance != null) count++
+        if (granted(Manifest.permission.CAMERA)) count++
+        if (Settings.canDrawOverlays(this)) count++
+        if (granted(Manifest.permission.READ_CONTACTS) && granted(Manifest.permission.CALL_PHONE)) count++
+        return count
+    }
+
+    private fun renderPermBadge(container: FrameLayout, ok: Boolean, warningLabel: String = "Allow") {
+        container.removeAllViews()
+        val density = resources.displayMetrics.density
+        if (ok) {
+            container.addView(ImageView(this).apply {
+                val sz = (22 * density).toInt()
+                layoutParams = FrameLayout.LayoutParams(sz, sz)
+                setImageResource(R.drawable.ic_check_circle_filled)
+            })
+        } else {
+            container.addView(TextView(this).apply {
+                text = warningLabel
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_warning))
+                setBackgroundResource(R.drawable.bg_warning_pill)
+                setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+            })
+        }
+    }
+
+    private fun refreshPermissionsUi() {
+        renderPermBadge(permStatusMic, granted(Manifest.permission.RECORD_AUDIO), "Required")
+        renderPermBadge(permStatusCalendar, granted(Manifest.permission.READ_CALENDAR), "Allow")
+        val notifOk = (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)) && NovaNotificationListener.connected
+        renderPermBadge(permStatusNotifs, notifOk, "Paused")
+        renderPermBadge(permStatusAccessibility, NovaAccessibility.instance != null, "Enable")
+        renderPermBadge(permStatusCamera, granted(Manifest.permission.CAMERA), "Allow")
+        renderPermBadge(permStatusOverlay, Settings.canDrawOverlays(this), "Paused")
+        val phoneOk = granted(Manifest.permission.READ_CONTACTS) && granted(Manifest.permission.CALL_PHONE)
+        renderPermBadge(permStatusPhone, phoneOk, "Allow")
+    }
+
+    // ------------------------------------------------------------------ Service & Lifecycle Helpers
+    private fun continueWakeSetup() {
+        val wakeEnabled = Prefs.wake(this) && !Prefs.privacyPaused(this)
+        if (!wakeEnabled) {
+            if (ListenService.running) {
+                ListenService.running = false
+                stopService(Intent(this, ListenService::class.java))
+            }
+            return
+        }
+        val need = mutableListOf<String>()
+        if (!granted(Manifest.permission.RECORD_AUDIO)) need += Manifest.permission.RECORD_AUDIO
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            need += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (need.isNotEmpty() && !askedPermissions) {
+            askedPermissions = true
+            wakePermsLauncher.launch(need.toTypedArray())
+            return
+        }
+        if (!granted(Manifest.permission.RECORD_AUDIO)) {
+            Prefs.setWake(this, false)
+            Prefs.setLastServiceFailure(this, "Microphone permission denied")
+            return
+        }
+        if (!Settings.canDrawOverlays(this) && !askedOverlay) {
+            askedOverlay = true
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        if (!pm.isIgnoringBatteryOptimizations(packageName) && !askedBattery) {
+            askedBattery = true
+            runCatching {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                return
+            }
+        }
+        if (!ListenService.running) {
+            ContextCompat.startForegroundService(this, Intent(this, ListenService::class.java))
+        }
+    }
+
+    private fun notifyServiceSettingsChanged() {
+        if (ListenService.running) {
+            startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_APPLY_SETTINGS))
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        NovaState.addListener(stateListener)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        NovaState.removeListener(stateListener)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        index.refresh()
+        continueWakeSetup()
+        FloatingOrbService.syncState(this)
+        refreshAllUi()
+    }
+
+    override fun onDestroy() {
+        stopInlineListening()
+        runCatching { localTts?.stop(); localTts?.shutdown() }
+        super.onDestroy()
+    }
+
+    private fun granted(p: String): Boolean =
+        ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+}

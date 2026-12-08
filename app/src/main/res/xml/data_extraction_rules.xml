@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="nova.xml" />
+        <exclude domain="database" path="nova_memory_v10.db" />
+        <exclude domain="file" path="nova_tv_adb_priv.der" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="nova.xml" />
+        <exclude domain="file" path="nova_tv_adb_priv.der" />
+    </device-transfer>
+</data-extraction-rules>

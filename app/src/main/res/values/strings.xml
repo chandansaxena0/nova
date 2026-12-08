@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nova</string>
+    <string name="accessibility_description">Nova ko aapke kehne par screen par tap aur type karne deta hai, jaise YouTube ka pehla video chalana ya WhatsApp me confirmed message bhejna. Nova sirf aapke command par hi kaam karta hai.</string>
+</resources>

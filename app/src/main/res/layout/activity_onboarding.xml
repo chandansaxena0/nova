@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/onboardingRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/nova_surface"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingTop="18dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="24dp">
+
+    <!-- Top Progress Indicators & Skip -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="6dp"
+        android:paddingBottom="16dp">
+
+        <LinearLayout
+            android:id="@+id/onboardingStepIndicators"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:id="@+id/stepDot1"
+                android:layout_width="20dp"
+                android:layout_height="4dp"
+                android:background="@drawable/bg_segmented_active" />
+
+            <View
+                android:id="@+id/stepDot2"
+                android:layout_width="8dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="5dp"
+                android:background="@color/nova_surface_container" />
+
+            <View
+                android:id="@+id/stepDot3"
+                android:layout_width="8dp"
+                android:layout_height="4dp"
+                android:layout_marginStart="5dp"
+                android:background="@color/nova_surface_container" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btnOnboardingSkip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="@font/inter"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="4dp"
+            android:paddingBottom="6dp"
+            android:text="Skip"
+            android:textColor="@color/nova_on_surface_variant"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/nova_outline_variant" />
+
+    <!-- Minimalist Editorial Vector Illustration & Copy -->
+    <LinearLayout
+        android:id="@+id/onboardingContentGroup"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingTop="16dp"
+        android:paddingBottom="16dp">
+
+        <ImageView
+            android:id="@+id/onboardingHeroImage"
+            android:layout_width="240dp"
+            android:layout_height="200dp"
+            android:layout_gravity="center_horizontal"
+            android:contentDescription="Minimalist orbital editorial illustration"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_orbital_editorial" />
+
+        <TextView
+            android:id="@+id/onboardingHeadline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:fontFamily="@font/newsreader"
+            android:letterSpacing="-0.02"
+            android:lineSpacingExtra="4dp"
+            android:text="Meet Nova"
+            android:textColor="@color/nova_on_surface"
+            android:textSize="32sp" />
+
+        <TextView
+            android:id="@+id/onboardingBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:fontFamily="@font/inter"
+            android:lineSpacingExtra="6dp"
+            android:text="An editorial assistant built for clarity. Speak naturally, draft with precision, and keep your thoughts organized in one calm space."
+            android:textColor="@color/nova_on_surface_variant"
+            android:textSize="15.5sp" />
+
+        <LinearLayout
+            android:id="@+id/onboardingNameWrap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_bubble_nova"
+            android:orientation="vertical"
+            android:paddingStart="16dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter"
+                android:text="Your name (optional)"
+                android:textColor="@color/nova_on_surface_variant"
+                android:textSize="11.5sp" />
+
+            <EditText
+                android:id="@+id/onboardingNameInput"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:fontFamily="@font/inter"
+                android:hint="e.g. Elena or Aarav"
+                android:imeOptions="actionDone"
+                android:inputType="textPersonName"
+                android:maxLines="1"
+                android:textColor="@color/nova_on_surface"
+                android:textColorHint="@color/nova_outline"
+                android:textSize="15sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Primary CTA with Spring-Press Feedback -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingTop="12dp">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <!-- Subtle Forest Green spring-press motion echo -->
+            <View
+                android:id="@+id/onboardingCtaEcho"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="2dp"
+                android:alpha="0.16"
+                android:background="@drawable/bg_primary_btn"
+                android:scaleX="1.02"
+                android:scaleY="1.04" />
+
+            <LinearLayout
+                android:id="@+id/btnOnboardingContinue"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_primary_btn"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="22dp"
+                android:paddingEnd="22dp">
+
+                <TextView
+                    android:id="@+id/onboardingCtaLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="@font/inter"
+                    android:text="Get Started"
+                    android:textColor="@color/nova_on_primary"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Continue"
+                    android:src="@drawable/ic_arrow_forward"
+                    app:tint="@color/nova_on_primary" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="@font/inter"
+            android:gravity="center"
+            android:text="Private by design · Local wake-word processing"
+            android:textColor="@color/nova_on_surface_variant"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

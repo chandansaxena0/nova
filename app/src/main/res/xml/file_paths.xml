@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="nova_lens" path="nova_lens/" />
+    <cache-path name="nova_cache_all" path="." />
+    <files-path name="nova_docs" path="nova_docs/" />
+    <files-path name="nova_images" path="nova_images/" />
+    <files-path name="nova_videos" path="nova_videos/" />
+    <files-path name="nova_downloads" path="nova_downloads/" />
+    <files-path name="nova_files_all" path="." />
+</paths>
