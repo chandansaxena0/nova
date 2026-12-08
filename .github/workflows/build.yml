@@ -87,25 +87,43 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Build Signed Release APK (when signing secrets are configured)
+      - name: Build Signed Release APK
         id: sign_release
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
           RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/release.keystore
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${RELEASE_KEYSTORE_PASSWORD:-}" ] && [ -n "${RELEASE_KEY_ALIAS:-}" ] && [ -n "${RELEASE_KEY_PASSWORD:-}" ]; then
-            echo "$KEYSTORE_BASE64" | tr -d '\r' | base64 --decode > "$RELEASE_KEYSTORE_PATH"
-            gradle --no-daemon :app:assembleRelease
-            rm -f "$RELEASE_KEYSTORE_PATH"
-            echo "has_release_apk=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Signing secrets not configured — skipping signed release APK (Debug APK already built above)."
-            echo "has_release_apk=false" >> "$GITHUB_OUTPUT"
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::error::SIGNING_KEY secret missing ya empty hai."
+            exit 1
           fi
+          if [ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ]; then
+            echo "::error::KEY_STORE_PASSWORD secret missing ya empty hai."
+            exit 1
+          fi
+          if [ -z "${RELEASE_KEY_ALIAS:-}" ]; then
+            echo "::error::ALIAS secret missing ya empty hai."
+            exit 1
+          fi
+          if [ -z "${RELEASE_KEY_PASSWORD:-}" ]; then
+            echo "::error::KEY_PASSWORD secret missing ya empty hai."
+            exit 1
+          fi
+
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RELEASE_KEYSTORE_PATH"
+          if [ ! -s "$RELEASE_KEYSTORE_PATH" ]; then
+            echo "::error::Keystore decode khali nikla — SIGNING_KEY check karo."
+            exit 1
+          fi
+
+          gradle --no-daemon :app:assembleRelease
+          rm -f "$RELEASE_KEYSTORE_PATH"
+          ls -lh app/build/outputs/apk/release/
+          echo "has_release_apk=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload Signed Release APK Artifact
         if: steps.sign_release.outputs.has_release_apk == 'true'
