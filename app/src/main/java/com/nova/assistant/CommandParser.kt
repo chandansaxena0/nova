@@ -953,6 +953,9 @@ class CommandParser(private val index: AppIndex) {
     }
 
     private fun parseVoiceNotes(raw: String, lower: String): Command? {
+        if (lower.contains("pdf") || lower.contains("docx") || lower.contains("xlsx") || lower.contains("pptx") || lower.contains("markdown")) {
+            return null
+        }
         if (lower.contains("notes clear") || lower.contains("notes delete")) {
             return Command(Kind.NOTE, query = "clear", heard = raw)
         }
