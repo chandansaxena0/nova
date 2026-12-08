@@ -47,20 +47,30 @@ class EdgeGlowView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
 
-    // Graduated layers: (strokeWidthDp, alphaMultiplier)
+    // Graduated neon layers: (strokeWidthDp, alphaMultiplier)
     private val glowPasses = arrayOf(
-        26f to 0.12f,
-        16f to 0.22f,
-        9f to 0.38f,
-        4.5f to 0.65f,
-        2.0f to 0.96f
+        30f to 0.16f,
+        18f to 0.30f,
+        10f to 0.54f,
+        4.5f to 0.85f,
+        2.2f to 1.0f
     )
 
     fun setGlowActive(enable: Boolean) {
-        if (active == enable) return
+        if (active == enable) {
+            if (enable && visibility != VISIBLE) {
+                visibility = VISIBLE
+                postInvalidateOnAnimation()
+            }
+            return
+        }
         active = enable
-        visibility = VISIBLE
+        if (enable) {
+            if (alphaLevel < 0.14f) alphaLevel = 0.14f
+            visibility = VISIBLE
+        }
         lastFrameMs = SystemClock.uptimeMillis()
+        invalidate()
         postInvalidateOnAnimation()
     }
 
@@ -74,42 +84,46 @@ class EdgeGlowView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
-        val dtSec = if (lastFrameMs == 0L) 0.016f else ((now - lastFrameMs).coerceIn(1L, 64L)) / 1000f
+        val dtSec = if (lastFrameMs == 0L) 0.016f else ((now - lastFrameMs).coerceIn(8L, 64L)) / 1000f
         lastFrameMs = now
 
         val target = if (active) 1f else 0f
-        if (abs(target - alphaLevel) > 0.005f) {
-            val speed = if (active) 3.8f else 2.8f
+        if (abs(target - alphaLevel) > 0.01f) {
+            val speed = if (active) 5.0f else 3.2f
             alphaLevel = if (active) minOf(1f, alphaLevel + speed * dtSec) else maxOf(0f, alphaLevel - speed * dtSec)
         } else {
             alphaLevel = target
         }
 
-        if (alphaLevel <= 0.005f) {
-            if (!active) visibility = GONE
+        if (!active && alphaLevel <= 0.01f) {
+            alphaLevel = 0f
+            visibility = INVISIBLE
             return
         }
 
         val w = width.toFloat()
         val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
+        if (w <= 0f || h <= 0f) {
+            if (active) postInvalidateOnAnimation()
+            return
+        }
 
         val grad = gradient ?: SweepGradient(w / 2f, h / 2f, colors, null).also {
             gradient = it
             strokePaint.shader = it
         }
 
-        val angle = ((now % 4200L) / 4200f) * 360f
+        val angle = ((now % 3600L) / 3600f) * 360f
         shaderMatrix.setRotate(angle, w / 2f, h / 2f)
         grad.setLocalMatrix(shaderMatrix)
 
-        val pulse = 0.88f + 0.12f * sin((now % 2400L) / 2400.0 * Math.PI * 2.0).toFloat()
+        val pulse = 0.88f + 0.12f * sin((now % 2200L) / 2200.0 * Math.PI * 2.0).toFloat()
         val density = resources.displayMetrics.density
         val cornerRadius = 26f * density
 
         for ((widthDp, layerAlpha) in glowPasses) {
             val sw = widthDp * density
-            val inset = sw * 0.35f
+            val inset = sw * 0.32f
             rect.set(inset, inset, w - inset, h - inset)
             strokePaint.strokeWidth = sw
             strokePaint.alpha = (255f * layerAlpha * alphaLevel * pulse).toInt().coerceIn(0, 255)

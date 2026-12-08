@@ -1181,7 +1181,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val multiSteps = NovaOrchestrator.detectMultiStepPlan(hinglish)
-        if (multiSteps.size >= 2) {
+        if (multiSteps.isNotEmpty()) {
             ActionExecutor.runAutonomousPipelineAsync(this, hinglish, multiSteps) { reply ->
                 isGeneratingReply = false
                 updateSendStopButtonVisual()

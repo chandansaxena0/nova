@@ -237,24 +237,34 @@ class NovaAccessibility : AccessibilityService() {
             }.trim()
 
             try {
+                var delegatedToWeb = false
                 if (initialAppHint.isNotBlank()) {
                     val launched = openAppByName(appIndex, initialAppHint)
                     if (launched != null) {
                         FloatingOrbService.postBubble(appCtx, "${launched.label} khol diya!", goal.take(80), 8000L)
                         history.add("step 0: opened initial app ${launched.label}")
-                        Thread.sleep(1500)
+                        Thread.sleep(1350)
+                    } else {
+                        val fallbackUrl = guessWebUrlForService(initialAppHint)
+                        if (fallbackUrl != null) {
+                            WebAgentActivity.launchAutonomous(appCtx, fallbackUrl, "$goal\n$extraContext".trim())
+                            succeeded = true
+                            outcome = "$initialAppHint app phone me nahi mila, Web Agent me $fallbackUrl khol diya hai."
+                            delegatedToWeb = true
+                        }
                     }
                 }
 
                 var prevFingerprint = 0
                 var unchangedStreak = 0
 
-                loop@ for (step in 1..26) {
+                loop@ for (step in 1..32) {
+                    if (delegatedToWeb) break@loop
                     if (agentStop) {
                         outcome = "Agent rok diya."
                         break@loop
                     }
-                    Thread.sleep(if (step == 1) 1100L else 1450L)
+                    Thread.sleep(if (step == 1) 950L else 1150L)
                     if (agentStop) {
                         outcome = "Agent rok diya."
                         break@loop
@@ -273,7 +283,7 @@ class NovaAccessibility : AccessibilityService() {
                         FloatingOrbService.postBubble(appCtx, "Ad skip kar diya ✨", "Main kaam par wapas aa raha hoon...", 6000L)
                         NovaState.recordAgentStep("CrossAppAgent", "step $step: auto skip_ad", "ok", snap.pkg)
                         history.add("step $step: auto_skip_ad clicked")
-                        Thread.sleep(900)
+                        Thread.sleep(800)
                         continue@loop
                     }
 
@@ -294,11 +304,11 @@ class NovaAccessibility : AccessibilityService() {
                         history = history,
                         screen = snap.text,
                         provider = provider,
-                        customBaseUrl = customBaseUrl,
+                        customBaseUrl = customUrl,
                         resolvedContext = contextBlock,
                         autoSend = autoSend,
                         stepNum = step,
-                        maxSteps = 26
+                        maxSteps = 32
                     ) ?: continue@loop
 
                     val action = answer.optString("action").lowercase().trim()
@@ -633,20 +643,27 @@ class NovaAccessibility : AccessibilityService() {
 
     private fun openAppByName(index: AppIndex, query: String): AppInfo? {
         val clean = query.trim().lowercase()
-        val resolved = index.bestMatch(clean)?.takeIf { it.second >= 0.55 }?.first
-            ?: when {
-                clean.contains("meta ai") -> index.bestMatch("meta ai")?.takeIf { it.second >= 0.65 }?.first
-                    ?: index.byPackage("com.whatsapp")
-                clean.contains("outlook") -> index.byPackage("com.microsoft.office.outlook")
-                clean.contains("gmail") -> index.byPackage("com.google.android.gm")
-                clean.contains("whatsapp") -> index.byPackage("com.whatsapp") ?: index.byPackage("com.whatsapp.w4b")
-                clean.contains("instagram") -> index.byPackage("com.instagram.android")
-                clean.contains("telegram") -> index.byPackage("org.telegram.messenger")
-                clean.contains("spotify") -> index.byPackage("com.spotify.music")
-                clean.contains("youtube music") -> index.byPackage("com.google.android.apps.youtube.music")
-                clean.contains("youtube") -> index.byPackage("com.google.android.youtube")
-                else -> null
-            } ?: return null
+        val resolved = when {
+            clean.contains("gemini") -> index.byPackage("com.google.android.apps.bard")
+                ?: index.bestMatch("gemini")?.takeIf { it.second >= 0.68 }?.first
+            clean.contains("meta ai") -> index.byPackage("com.facebook.stella")
+                ?: index.bestMatch("meta ai")?.takeIf { it.second >= 0.72 }?.first
+                ?: index.byPackage("com.whatsapp")
+            clean.contains("chatgpt") -> index.byPackage("com.openai.chatgpt")
+                ?: index.bestMatch("chatgpt")?.takeIf { it.second >= 0.68 }?.first
+            clean.contains("grok") -> index.byPackage("ai.x.grok")
+                ?: index.bestMatch("grok")?.takeIf { it.second >= 0.68 }?.first
+            clean.contains("outlook") -> index.byPackage("com.microsoft.office.outlook")
+            clean.contains("gmail") -> index.byPackage("com.google.android.gm")
+            clean.contains("whatsapp") -> index.byPackage("com.whatsapp") ?: index.byPackage("com.whatsapp.w4b")
+            clean.contains("instagram") -> index.byPackage("com.instagram.android")
+            clean.contains("telegram") -> index.byPackage("org.telegram.messenger")
+            clean.contains("spotify") -> index.byPackage("com.spotify.music")
+            clean.contains("youtube music") -> index.byPackage("com.google.android.apps.youtube.music")
+            clean.contains("youtube") -> index.byPackage("com.google.android.youtube")
+            else -> null
+        } ?: index.bestMatch(clean)?.takeIf { it.second >= 0.62 }?.first
+            ?: return null
         val launch = packageManager.getLaunchIntentForPackage(resolved.pkg) ?: return null
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return if (runCatching { startActivity(launch) }.isSuccess) resolved else null
@@ -658,6 +675,7 @@ class NovaAccessibility : AccessibilityService() {
             k.contains("chatgpt") -> "https://chatgpt.com"
             k.contains("meta ai") -> "https://www.meta.ai"
             k.contains("gemini") -> "https://gemini.google.com"
+            k.contains("grok") -> "https://grok.com"
             k.contains("claude") -> "https://claude.ai"
             k.contains("perplexity") -> "https://www.perplexity.ai"
             k.contains("canva") -> "https://www.canva.com"

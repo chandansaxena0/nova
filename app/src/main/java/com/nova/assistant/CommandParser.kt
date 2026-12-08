@@ -234,6 +234,21 @@ class CommandParser(private val index: AppIndex) {
             kind = Kind.UNKNOWN
         }
 
+        val isAiCreationInExternalApp = NovaOrchestrator.detectPlatformMention(
+            NovaOrchestrator.normalizeCreationSpeech(hinglish),
+            listOf("meta ai" to "Meta AI", "chatgpt" to "ChatGPT", "gemini" to "Gemini", "grok" to "Grok", "canva" to "Canva", "perplexity" to "Perplexity")
+        ) != null && Regex("\\b(photo|image|pic|picture|logo|poster|banner|banao|bnao|banane|bnane|generate|create|draw|prompt|likho)\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(lower)
+        if (isAiCreationInExternalApp) {
+            return Command(
+                kind = Kind.AGENT,
+                app = resolvedApp,
+                query = hinglish,
+                body = hinglish,
+                heard = hinglish
+            )
+        }
+
         if (kind == Kind.UNKNOWN) {
             kind = when {
                 resolvedApp != null && query.isEmpty() -> Kind.OPEN
@@ -775,6 +790,9 @@ class CommandParser(private val index: AppIndex) {
         var bestScore = 0.0
         var bestRange: IntRange = IntRange.EMPTY
         var bestCandidates: List<AppInfo> = emptyList()
+        val hasCreateOrSendIntent = tokens.any {
+            it.m in setOf("banao", "bnao", "banane", "bnane", "banwao", "generate", "create", "draw", "bhejo", "bhej", "send")
+        }
 
         for (start in tokens.indices) {
             if (tokens[start].m in stopWords || tokens[start].m in skip) continue
@@ -782,9 +800,15 @@ class CommandParser(private val index: AppIndex) {
             for (end in start until minOf(tokens.size, start + 3)) {
                 if (tokens[end].m in stopWords || tokens[end].m in skip) break
                 joined += tokens[end].m
+                if (hasCreateOrSendIntent && joined in setOf("photo", "photos", "gallery", "image", "images", "pic", "picture")) {
+                    continue
+                }
                 val top = index.topMatches(Normalizer.key(joined), minScore = 0.80, limit = 3)
                 if (top.isEmpty()) continue
                 val match = top.first()
+                if (hasCreateOrSendIntent && match.first.pkg == "com.google.android.apps.photos") {
+                    continue
+                }
                 var s = match.second + 0.002 * (end - start)
                 if (start > 0 && tokens[start - 1].m in preps) s += 0.05
                 if (end + 1 < tokens.size && tokens[end + 1].m in preps) s += 0.05
@@ -1320,12 +1344,18 @@ class CommandParser(private val index: AppIndex) {
     }
 
     private fun parseImageStudio(raw: String, lower: String): Command? {
+        val norm = NovaOrchestrator.normalizeCreationSpeech(lower).lowercase(Locale.ROOT)
+        val externalCreationApp = NovaOrchestrator.detectPlatformMention(
+            norm,
+            listOf("meta ai" to "Meta AI", "chatgpt" to "ChatGPT", "gemini" to "Gemini", "grok" to "Grok", "canva" to "Canva", "perplexity" to "Perplexity")
+        )
+        if (externalCreationApp != null) return null
         val imgNouns = listOf("image", "photo", "picture", "logo", "thumbnail", "poster", "banner", "tasveer", "wallpaper")
-        val genVerbs = listOf("generate", "create", "banao", "draw", "design", "make", "studio", "edit", "remove background", "enhance")
-        val mentionsImg = imgNouns.any { Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(lower) } || lower.contains("image studio")
-        val wantsGen = genVerbs.any { lower.contains(it) } || lower.contains("image studio")
+        val genVerbs = listOf("generate", "create", "banao", "bnao", "banane", "bnane", "banwao", "banwane", "draw", "design", "make", "studio", "edit", "remove background", "enhance")
+        val mentionsImg = imgNouns.any { Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(norm) } || norm.contains("image studio")
+        val wantsGen = genVerbs.any { norm.contains(it) } || norm.contains("image studio")
         if (!mentionsImg || !wantsGen) return null
-        if (lower.contains("camera") || lower.contains("photo me kya likha") || lower.contains("summarize")) return null
+        if (norm.contains("camera") || norm.contains("photo me kya likha") || norm.contains("summarize")) return null
         return Command(Kind.IMAGE_GEN, query = raw, heard = raw)
     }
 

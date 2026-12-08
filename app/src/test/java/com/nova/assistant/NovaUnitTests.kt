@@ -828,5 +828,46 @@ class NovaUnitTests {
         assertTrue(Contacts.scoreNameMatch("adarsh", "Adarsh Agnihotri") >= 0.85)
         assertTrue(Contacts.scoreNameMatch("adarsh agnihotri", "Adarsh Agnihotri") >= 0.99)
         assertTrue(Contacts.scoreNameMatch("rahul", "Adarsh Agnihotri") < 0.50)
+
+        // 8) v16.2 Phone Screen-Recording Fixes: Single-Step Cross-App Creation, Phonetic Normalization & Google Photos Guard
+        val geminiBanane = NovaOrchestrator.detectMultiStepPlan("Gemini ko photo banane lie to")
+        assertEquals(1, geminiBanane.size)
+        assertEquals("cross_app_ui", geminiBanane[0].action)
+        assertTrue(geminiBanane[0].input.startsWith("app=Gemini||goal="))
+
+        val geminiCar = NovaOrchestrator.detectMultiStepPlan("Gemini se ek car ke photo bnao")
+        assertEquals(1, geminiCar.size)
+        assertEquals("cross_app_ui", geminiCar[0].action)
+        assertTrue(geminiCar[0].input.startsWith("app=Gemini||goal="))
+
+        val metaPhonetic = NovaOrchestrator.detectMultiStepPlan("main aise kar ke photo bnao")
+        assertEquals(1, metaPhonetic.size)
+        assertEquals("cross_app_ui", metaPhonetic[0].action)
+        assertTrue(metaPhonetic[0].input.startsWith("app=Meta AI||goal="))
+
+        val fallbackPrompt = NovaOrchestrator.buildFallbackVisualPrompt("Gemini se ek car ke photo banao")
+        assertTrue(fallbackPrompt.startsWith("Generate"))
+        assertTrue(fallbackPrompt.contains("car", ignoreCase = true))
+
+        val deviceIdx = AppIndex(null).apply {
+            setAppsForTest(
+                listOf(
+                    AppInfo("Gemini", "com.google.android.apps.bard"),
+                    AppInfo("Photos", "com.google.android.apps.photos"),
+                    AppInfo("WhatsApp", "com.whatsapp")
+                )
+            )
+        }
+        val deviceParser = CommandParser(deviceIdx)
+        val geminiAgentCmd = deviceParser.parse("Gemini se ek car ke photo bnao")
+        assertEquals(Kind.AGENT, geminiAgentCmd.kind)
+        assertNotEquals(Kind.SEARCH, geminiAgentCmd.kind)
+
+        val studioCmd = deviceParser.parse("ek car ki photo bnao")
+        assertEquals(Kind.IMAGE_GEN, studioCmd.kind)
+
+        val openPhotosCmd = deviceParser.parse("Photos kholo")
+        assertEquals(Kind.OPEN, openPhotosCmd.kind)
+        assertEquals("com.google.android.apps.photos", openPhotosCmd.app?.pkg)
     }
 }

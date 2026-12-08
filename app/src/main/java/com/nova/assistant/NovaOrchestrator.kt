@@ -96,6 +96,41 @@ object NovaOrchestrator {
         }
     }
 
+    /** Pure-JVM fallback prompt builder when AI prompt polishing is skipped/offline. */
+    fun buildFallbackVisualPrompt(goal: String): String {
+        val stripped = normalizeCreationSpeech(goal)
+            .replace(Regex("\\b(gemini|meta ai|chatgpt|grok|canva|whatsapp|telegram|instagram|outlook|gmail|aur|and|then|se|par|pe|me|mein|ko|ke|ki|ka|ek|photo|image|pic|picture|logo|banao|banane|banwane|banwa|bhej\\s*do|bhejo|send|share|forward|kaho|liye|please)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return if (stripped.isNotBlank()) {
+            "Generate a high-detail photorealistic image of $stripped"
+        } else {
+            "Generate a detailed high-quality creative image based on: $goal"
+        }
+    }
+
+    private fun polishVisualPrompt(context: Context, goal: String, appHint: String): String {
+        val fallback = buildFallbackVisualPrompt(goal)
+        if (!PhoneInfoHelper.isOnline(context) || !Prefs.hasAi(context)) return fallback
+        return runCatching {
+            val sys = "You convert a casual Hindi/Hinglish/English command into ONE vivid, detailed prompt ready to type into ${appHint.ifEmpty { "an AI image app" }}. Reply ONLY with one concise English prompt starting with 'Generate an image of ...' (max 38 words, zero markdown, zero quotes)."
+            val ans = GeminiClient.askWithAgentPrompt(
+                context = context,
+                systemPrompt = sys,
+                userPrompt = "Command: $goal",
+                keepContext = false,
+                maxTokens = 110,
+                task = AiTaskType.GENERAL_CHAT
+            ).trim().trim('"', '\'')
+            val low = ans.lowercase(Locale.ROOT)
+            if (ans.length >= 12 && !low.contains("api key") && !low.contains("error") && !low.contains("quota")) {
+                ans
+            } else {
+                fallback
+            }
+        }.getOrDefault(fallback)
+    }
+
     fun extractWebsiteTarget(raw: String): String {
         val urlMatch = Regex("https?://[^\\s)]+", RegexOption.IGNORE_CASE).find(raw)
         if (urlMatch != null) return urlMatch.value
@@ -107,10 +142,13 @@ object NovaOrchestrator {
         "meta ai" to "Meta AI",
         "chatgpt" to "ChatGPT",
         "gemini" to "Gemini",
+        "grok" to "Grok",
         "canva" to "Canva",
         "copilot" to "Copilot",
         "perplexity" to "Perplexity",
-        "midjourney" to "Midjourney"
+        "midjourney" to "Midjourney",
+        "bing" to "Bing",
+        "firefly" to "Firefly"
     )
 
     private val sendPlatforms = listOf(
@@ -126,6 +164,31 @@ object NovaOrchestrator {
         "snapchat" to "Snapchat",
         "twitter" to "X"
     )
+
+    private val mediaNounRegex = Regex(
+        "\\b(image|images|photo|photos|pic|pics|picture|logo|poster|banner|thumbnail|illustration|tasveer|art|wallpaper)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val createVerbRegex = Regex(
+        "\\b(generate|create|banao|bnao|banane|bnane|banwane|banwa|banvao|banwao|make|draw|design|nikalo|likho|likhne)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Repairs common Hindi/Hinglish speech-recognition phonetic slips before intent planning:
+     * e.g. "bnao" -> "banao", "main aise ... photo" -> "Meta AI se ... photo", "jemini/jamini" -> "Gemini".
+     */
+    fun normalizeCreationSpeech(raw: String): String {
+        var s = HinglishConverter.toHinglish(raw).trim()
+        s = s.replace(Regex("\\bbnao\\b", RegexOption.IGNORE_CASE), "banao")
+            .replace(Regex("\\bbnane\\b", RegexOption.IGNORE_CASE), "banane")
+            .replace(Regex("\\b(?:jemini|jamini|gem\\s+in\\s+i)\\b", RegexOption.IGNORE_CASE), "Gemini")
+            .replace(Regex("\\b(?:meta\\s+eye|meta\\s+a\\s+i|mate\\s+ai|mehta\\s+ai)\\b", RegexOption.IGNORE_CASE), "Meta AI")
+        if (mediaNounRegex.containsMatchIn(s) || createVerbRegex.containsMatchIn(s)) {
+            s = s.replace(Regex("\\b(?:main|mai|mein)\\s+(?:aise|aese)\\b", RegexOption.IGNORE_CASE), "Meta AI se")
+        }
+        return s.replace(Regex("\\s+"), " ").trim()
+    }
 
     fun detectPlatformMention(text: String, platforms: List<Pair<String, String>> = sendPlatforms + creationPlatforms): String? {
         val low = text.lowercase(Locale.ROOT)
@@ -191,13 +254,16 @@ object NovaOrchestrator {
      * 3) Rich single email/creation/web UI tasks requiring screen or DOM navigation
      */
     fun decomposeNaturalMultiTask(rawInput: String): List<PlanStep> {
-        val clean = HinglishConverter.toHinglish(rawInput).trim()
+        val clean = normalizeCreationSpeech(rawInput)
         val l = clean.lowercase(Locale.ROOT)
         if (clean.length < 6) return emptyList()
+        // Never route financial/password/UPI goals through autonomous screen loops
+        if (Regex("\\b(upi|paytm|phonepe|gpay|google pay|bank|payment|transfer|recharge|password|otp)\\b").containsMatchIn(l)) {
+            return emptyList()
+        }
 
         // 1. Creation + Share/Send cross-app or cross-site workflow
-        val wantsCreateMedia = Regex("\\b(image|photo|pic|picture|logo|poster|banner|thumbnail|illustration|tasveer|art)\\b").containsMatchIn(l) &&
-            Regex("\\b(generate|create|banao|banakar|banake|make|draw|nikalo)\\b").containsMatchIn(l)
+        val wantsCreateMedia = mediaNounRegex.containsMatchIn(l) && createVerbRegex.containsMatchIn(l)
         val wantsShareSend = Regex("\\b(send|bhejo|bhej\\s*do|bhejna|forward|share|post|dal\\s*do|daal\\s*do)\\b").containsMatchIn(l) &&
             (detectPlatformMention(l, sendPlatforms) != null || Regex("\\b[a-z]{2,20}\\s+ko\\b", RegexOption.IGNORE_CASE).containsMatchIn(l))
 
@@ -213,7 +279,7 @@ object NovaOrchestrator {
                     PlanStep(
                         AgentType.SCREEN_UI,
                         "cross_app_ui",
-                        "app=$creationApp||goal=Step 1: Open $creationApp (if Meta AI isn't standalone, open WhatsApp Meta AI), fulfill the creation part of: '$clean', and `wait` until rendering finishes completely. Step 2: Save/forward/share the generated result to $destApp for the recipient mentioned in '$clean', follow AUTO_SEND rule before final Send, and verify delivery."
+                        "app=$creationApp||goal=Step 1: Open $creationApp (if Meta AI isn't standalone, open WhatsApp Meta AI), type the generated visual prompt for '$clean', submit it, and `wait` until rendering finishes completely. Step 2: Save/download/forward/share the generated result to $destApp for the recipient mentioned in '$clean', follow AUTO_SEND rule before final Send, and verify delivery."
                     )
                 )
                 else -> listOf(
@@ -259,7 +325,7 @@ object NovaOrchestrator {
         }
 
         val namedCreationApp = detectPlatformMention(l, creationPlatforms)
-        if (namedCreationApp != null && Regex("\\b(banao|generate|create|likho|poem|essay|image|photo|pic|draw|search|ask)\\b").containsMatchIn(l)) {
+        if (namedCreationApp != null && (createVerbRegex.containsMatchIn(l) || mediaNounRegex.containsMatchIn(l))) {
             val site = extractWebsiteTarget(clean)
             return if (site.isNotEmpty()) {
                 listOf(PlanStep(AgentType.WEB, "autonomous_web_task", "url=$site||goal=$clean"))
@@ -269,7 +335,7 @@ object NovaOrchestrator {
         }
 
         val siteUrl = extractWebsiteTarget(clean)
-        if (siteUrl.isNotEmpty() && Regex("\\b(create|banao|generate|fill|form|submit|upload|post|book|download)\\b").containsMatchIn(l)) {
+        if (siteUrl.isNotEmpty() && Regex("\\b(create|banao|banane|generate|fill|form|submit|upload|post|book|download)\\b").containsMatchIn(l)) {
             return listOf(PlanStep(AgentType.WEB, "autonomous_web_task", "url=$siteUrl||goal=$clean"))
         }
 
@@ -280,14 +346,13 @@ object NovaOrchestrator {
      * Pure-JVM testable multi-step workflow planner for cross-agent requests.
      */
     fun detectMultiStepPlan(rawInput: String): List<PlanStep> {
-        val clean = HinglishConverter.toHinglish(rawInput).trim()
+        val clean = normalizeCreationSpeech(rawInput)
         val l = clean.lowercase(Locale.ROOT)
 
         // Pipeline 1: Image generation + Website upload + preview confirmation
-        val hasNamedCreationTool = creationPlatforms.any { l.contains(it.first) } ||
+        val hasNamedCreationTool = creationPlatforms.any { Regex("\\b${Regex.escape(it.first)}\\b").containsMatchIn(l) } ||
             detectPlatformMention(l, listOf("whatsapp" to "WhatsApp", "telegram" to "Telegram", "instagram" to "Instagram")) != null
-        val wantsImage = (l.contains("image") || l.contains("photo") || l.contains("logo") || l.contains("banner") || l.contains("poster") || l.contains("thumbnail")) &&
-            (l.contains("generate") || l.contains("create") || l.contains("banao") || l.contains("draw"))
+        val wantsImage = mediaNounRegex.containsMatchIn(l) && createVerbRegex.containsMatchIn(l)
         val wantsWebUpload = l.contains("upload") || l.contains("website") || (!hasNamedCreationTool && extractWebsiteTarget(clean).isNotEmpty())
         if (wantsImage && wantsWebUpload && !hasNamedCreationTool) {
             return listOf(
@@ -382,14 +447,23 @@ object NovaOrchestrator {
                     val goal = step.input.substringAfter("||goal=", step.input).trim()
                     val acc = NovaAccessibility.instance
                     if (acc == null) {
-                        val openApp = if (appHint.isNotBlank()) appIdx.bestMatch(appHint)?.first else null
-                        if (openApp != null) {
-                            context.packageManager.getLaunchIntentForPackage(openApp.pkg)?.let { li ->
-                                li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                runCatching { context.startActivity(li) }
-                            }
-                        }
-                        val msg = "${appHint.ifEmpty { "App" }} open kar diya, auto-control ke liye Settings me Accessibility enable karein."
+                        val msg = "${appHint.ifEmpty { "App" }} ke andar automatic type aur photo generate karne ke liye Android Settings -> Accessibility -> Nova ko ON karna zaroori hai."
+                        FloatingOrbService.postConfirm(
+                            context = context,
+                            title = "Accessibility Permission ON Karein",
+                            detail = msg,
+                            confirmLabel = "Open Accessibility",
+                            cancelLabel = "Dismiss",
+                            onConfirm = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            },
+                            onCancel = {}
+                        )
                         outputs.add("${outputs.size + 1}. $msg")
                         NovaState.recordAgentStep(step.agent.displayName, step.action, "NEEDS_PERMISSION", msg)
                     } else if (!Prefs.hasAi(context)) {
@@ -397,6 +471,15 @@ object NovaOrchestrator {
                         outputs.add("${outputs.size + 1}. $msg")
                         NovaState.recordAgentStep(step.agent.displayName, step.action, "FAILED", msg)
                     } else {
+                        val wantsVisual = mediaNounRegex.containsMatchIn(goal) && createVerbRegex.containsMatchIn(goal)
+                        val extraPromptContext = if (wantsVisual) {
+                            FloatingOrbService.postBubble(context, "Smart prompt bana raha hoon ✨", goal.take(70), 8_000L)
+                            val polished = polishVisualPrompt(context, goal, appHint)
+                            if (polished.isNotBlank()) {
+                                "AUTO-GENERATED PROMPT TO TYPE INTO $appHint:\n$polished\n\nInstructions: Focus the prompt box in $appHint, type or paste the exact prompt above, submit/send immediately, wait patiently (`wait`) while the image renders, and if a recipient app/contact is named in Goal, save/share/forward it there."
+                            } else ""
+                        } else ""
+
                         val provider = AiRouter.resolveProviderChain(context, AiTaskType.REASONING).firstOrNull()
                             ?: Prefs.aiProvider(context)
                         val key = Prefs.aiKey(context, provider).ifEmpty { Prefs.activeKey(context) }
@@ -412,13 +495,14 @@ object NovaOrchestrator {
                             provider = provider,
                             customBaseUrl = customUrl,
                             initialAppHint = appHint,
+                            extraContext = extraPromptContext,
                             onComplete = { ok, msg ->
                                 uiOk = ok
                                 uiMsg = msg
                                 latch.countDown()
                             }
                         )
-                        val deadline = System.currentTimeMillis() + 165_000L
+                        val deadline = System.currentTimeMillis() + 185_000L
                         while (latch.count > 0 && System.currentTimeMillis() < deadline) {
                             if (cancelRequested.get() || AiRouter.isCancelled()) {
                                 acc.stopAgent()

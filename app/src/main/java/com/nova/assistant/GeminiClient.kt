@@ -109,7 +109,11 @@ Core Rules:
    - NEVER enter passwords, PINs, OTPs, CVVs, or interact with banking/UPI/payment/purchase/delete confirmations -> return `fail`.
    - When `AUTO_SEND=false` and all fields/recipients/attachments are verified ready, DO NOT tap the final Send/Post/Publish button yourself: return `ask_confirm` with `index` pointing to the Send button and a clear `bubble` ("Adarsh ko mail ready hai, Send kar doon?").
    - When `AUTO_SEND=true`, tap the final non-payment Send button, verify delivery on the next screen, and then return `done`.
-7. PROOF BEFORE DONE: Only return `done` when the latest screen clearly confirms completion, and fill `proof` + `bubble` in friendly Hinglish/English.
+7. AI IMAGE / CONTENT APPS (Gemini, Meta AI, WhatsApp Meta AI, ChatGPT, Grok, Canva):
+   - Focus the chat/prompt field (`Ask Gemini`, `Ask Meta AI`, `Message ChatGPT`, `Ask anything`), type the exact `AUTO-GENERATED PROMPT` from Pre-resolved Context with `submit:true` (or tap Send/Arrow button immediately after typing). Submitting a generation prompt is NOT sending to a person, so do NOT ask confirmation just to generate the image!
+   - Wait patiently with `wait` (`waitMs`: 3000-4000) while `"Generating"`, `"Creating"`, spinner, or loading is visible.
+   - If the goal also asks to send to a contact (e.g. WhatsApp/Telegram/Instagram), save/download the generated image (`Download`/`Save`) or `long_press` it to Share/Forward, or use `share_last_image` with `text` = destination app, select recipient, and follow Rule 6 (`AUTO_SEND`) before final Send!
+8. PROOF BEFORE DONE: Only return `done` when the latest screen clearly confirms completion, and fill `proof` + `bubble` in friendly Hinglish/English.
 Output ONLY JSON, zero markdown fences.
 """.trimIndent()
 

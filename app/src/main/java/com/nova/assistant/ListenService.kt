@@ -815,16 +815,17 @@ class ListenService : Service(), VoskListener {
             })
 
             val listenTimeoutMs = Prefs.listenTimeoutMs(this)
-            val endPauseMs = (listenTimeoutMs / 3L).coerceIn(1800L, 4500L)
+            val endPauseMs = (listenTimeoutMs / 2L).coerceIn(2800L, 5200L)
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
+                putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("hi-IN"))
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, endPauseMs)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (endPauseMs - 400L).coerceAtLeast(1400L))
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, listenTimeoutMs.coerceIn(3000L, 20_000L))
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (endPauseMs - 500L).coerceIn(2200L, 4600L))
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, listenTimeoutMs.coerceIn(5500L, 20_000L))
             }
             sr.startListening(intent)
         } catch (_: Exception) {
@@ -955,7 +956,7 @@ class ListenService : Service(), VoskListener {
             return
         }
         val multiSteps = NovaOrchestrator.detectMultiStepPlan(text)
-        if (multiSteps.size >= 2) {
+        if (multiSteps.isNotEmpty()) {
             ActionExecutor.runAutonomousPipelineAsync(this, text, multiSteps) { reply ->
                 finishCommandReply(text, reply, appPkg = null)
             }
@@ -1149,8 +1150,14 @@ class ListenService : Service(), VoskListener {
     private fun showOverlayPill(text: String) {
         if (!Settings.canDrawOverlays(this)) return
         FloatingOrbService.setGlow(this, true)
-        if (Prefs.liveBubbleEnabled(this)) {
+        if (Prefs.liveBubbleEnabled(this) || Prefs.edgeGlowEnabled(this)) {
             FloatingOrbService.postBubble(this, text, "", 9_000L)
+            main.post {
+                val old = pillView ?: return@post
+                pillView = null
+                pillText = null
+                runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(old) }
+            }
             return
         }
         main.post {
@@ -1211,7 +1218,7 @@ class ListenService : Service(), VoskListener {
     }
 
     private fun updateOverlayPill(text: String) {
-        if (Settings.canDrawOverlays(this) && Prefs.liveBubbleEnabled(this)) {
+        if (Settings.canDrawOverlays(this) && (Prefs.liveBubbleEnabled(this) || Prefs.edgeGlowEnabled(this))) {
             if (!NovaAccessibility.agentRunning) {
                 FloatingOrbService.postBubble(this, text, "", 9_000L)
             }

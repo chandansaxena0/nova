@@ -1,4 +1,4 @@
-name: Nova v16.1 Ultra Android APK
+name: Nova v16.2 Ultra Android APK
 
 on:
   push:
@@ -70,7 +70,7 @@ jobs:
       - name: Run Automated Unit Tests
         run: gradle --no-daemon :app:testDebugUnitTest
 
-      - name: Build Nova v16.1 Ultra Debug APK
+      - name: Build Nova v16.2 Ultra Debug APK
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload Debug APK Artifact
@@ -116,9 +116,9 @@ jobs:
       - name: Prepare APKs for GitHub Release
         run: |
           mkdir -p release_assets
-          cp app/build/outputs/apk/debug/app-debug.apk release_assets/Nova-v16.1-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release_assets/Nova-v16.2-debug.apk
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk release_assets/Nova-v16.1-release.apk
+            cp app/build/outputs/apk/release/app-release.apk release_assets/Nova-v16.2-release.apk
           fi
           ls -lh release_assets/
 
@@ -126,10 +126,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Nova v16.1 Ultra — Latest APK
+          name: Nova v16.2 Ultra — Latest APK
           body: |
             Automated build #${{ github.run_number }} (`${{ github.sha }}`).
-            Includes `Nova-v16.1-release.apk` (when signing secrets are configured) and `Nova-v16.1-debug.apk`.
+            Includes `Nova-v16.2-release.apk` (when signing secrets are configured) and `Nova-v16.2-debug.apk`.
             Download directly below and install on your Android phone.
           files: release_assets/*.apk
           make_latest: true
@@ -140,8 +140,8 @@ jobs:
       - name: Publish Versioned Build Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v16.1-build.${{ github.run_number }}
-          name: Nova v16.1 Build #${{ github.run_number }}
+          tag_name: v16.2-build.${{ github.run_number }}
+          name: Nova v16.2 Build #${{ github.run_number }}
           body: |
             Versioned CI build #${{ github.run_number }} from `main` (`${{ github.sha }}`).
           files: release_assets/*.apk

@@ -130,8 +130,8 @@ class FloatingOrbService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        // 1. Full-screen non-touchable animated Edge Glow Aura
-        val glow = EdgeGlowView(this).apply { visibility = View.GONE }
+        // 1. Full-screen non-touchable animated Edge Glow Aura (INVISIBLE initially so WindowManager lays out bounds)
+        val glow = EdgeGlowView(this).apply { visibility = View.INVISIBLE }
         val glowParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -141,7 +141,11 @@ class FloatingOrbService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        )
+        ).apply {
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         runCatching {
             windowManager.addView(glow, glowParams)
             glowView = glow
@@ -402,7 +406,7 @@ class FloatingOrbService : Service() {
                 else -> "Nova"
             }
 
-            val showBubble = Prefs.liveBubbleEnabled(this) &&
+            val showBubble = (Prefs.liveBubbleEnabled(this) || Prefs.edgeGlowEnabled(this) || NovaState.onBubbleConfirm != null) &&
                 NovaState.liveBubbleTitle.isNotBlank() &&
                 System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs
             val card = bubbleCard ?: return@post

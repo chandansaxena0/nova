@@ -183,15 +183,17 @@ object ActionExecutor {
             } catch (e: Exception) {
                 ActionResult(ActionStatus.FAILED, "Pipeline error: ${e.message?.take(100)}")
             }
-            if (!NovaAccessibility.agentRunning) {
+            if (!NovaAccessibility.agentRunning && NovaState.onBubbleConfirm == null) {
                 FloatingOrbService.setGlow(context, false)
             }
-            FloatingOrbService.postBubble(
-                context,
-                if (res.status == ActionStatus.COMPLETED) "Kaam poora ho gaya ✅" else "Task Update",
-                res.message,
-                12_000L
-            )
+            if (NovaState.onBubbleConfirm == null) {
+                FloatingOrbService.postBubble(
+                    context,
+                    if (res.status == ActionStatus.COMPLETED) "Kaam poora ho gaya ✅" else "Task Update",
+                    res.message,
+                    12_000L
+                )
+            }
             SmartMemory.recordCommand(context, rawHeard, res.message)
             main.post { onResult(res.message) }
         }
@@ -268,7 +270,7 @@ object ActionExecutor {
         Kind.DATE_TIME -> currentDateTime()
         Kind.CLIPBOARD -> handleClipboard(context, c.query)
         Kind.EMERGENCY -> handleEmergency(context, c.query)
-        Kind.AGENT -> startAgent(context, c.body)
+        Kind.AGENT -> startAgent(context, c.body, c.app?.label.orEmpty())
         else -> "Sorry, I did not understand that command."
     }
 
@@ -763,7 +765,26 @@ object ActionExecutor {
         return when {
             goal.isBlank() -> "I did not understand what to do."
             key.isEmpty() -> "Save an AI key (Gemini, OpenAI, Groq, Claude, Grok or OpenRouter) in Settings for screen automation."
-            acc == null -> "Turn on Accessibility for screen automation."
+            acc == null -> {
+                val msg = "Is app ke andar automatic type aur generate karne ke liye Android Settings -> Accessibility -> Nova ko ON karein."
+                FloatingOrbService.postConfirm(
+                    context = context,
+                    title = "Accessibility Permission ON Karein",
+                    detail = msg,
+                    confirmLabel = "Enable Now",
+                    cancelLabel = "Dismiss",
+                    onConfirm = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    onCancel = {}
+                )
+                msg
+            }
             else -> {
                 acc.startAgent(
                     goal = goal,
