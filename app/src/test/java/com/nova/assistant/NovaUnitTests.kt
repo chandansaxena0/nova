@@ -537,8 +537,8 @@ class NovaUnitTests {
 
     @Test
     fun testNovaV15TwelveAgentsSevenProvidersStreamingAndRedaction() {
-        // 1) All 12 Specialist Agents orchestration
-        assertEquals(12, AgentType.values().size)
+        // 1) All 16 Specialist Agents orchestration (12 core + Web, Image, Video, Coding)
+        assertEquals(16, AgentType.values().size)
         assertEquals(AgentType.MAIN_ASSISTANT, MainAssistantAgent.selectAgent(parser.parse("kahani sunao")))
         assertEquals(AgentType.PHONE, MainAssistantAgent.selectAgent(parser.parse("battery kitni hai")))
         assertEquals(AgentType.SCREEN_UI, MainAssistantAgent.selectAgent(parser.parse("is search box mein MrBeast search karo")))

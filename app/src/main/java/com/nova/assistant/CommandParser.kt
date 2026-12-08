@@ -904,9 +904,15 @@ class CommandParser(private val index: AppIndex) {
             val subj = raw.replace(Regex("(?i)email bhejo|send email|nova"), "").trim()
             return Command(Kind.DEVICE_ACTION, query = "compose_email", body = subj, heard = raw)
         }
-        Regex("\\b([a-z0-9-]+\\.(?:com|in|org|net|ai|io))\\b").find(lower)?.let {
-            if (lower.contains("open") || lower.contains("kholo") || lower.contains("website")) {
-                return Command(Kind.DEVICE_ACTION, query = "open_website", body = it.groupValues[1], heard = raw)
+        val isAutonomousWebTask = lower.contains("web agent") || lower.contains("browser agent") ||
+            lower.contains("upload") || lower.contains("fill") || lower.contains("click") ||
+            lower.contains("scroll") || lower.contains("read") || lower.contains("screenshot") ||
+            lower.contains("summar") || lower.contains("form") || lower.contains("login")
+        if (!isAutonomousWebTask) {
+            Regex("\\b([a-z0-9-]+\\.(?:com|in|org|net|ai|io))\\b").find(lower)?.let {
+                if (lower.contains("open") || lower.contains("kholo") || lower.contains("website")) {
+                    return Command(Kind.DEVICE_ACTION, query = "open_website", body = it.groupValues[1], heard = raw)
+                }
             }
         }
         return null
