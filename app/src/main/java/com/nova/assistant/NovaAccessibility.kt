@@ -575,40 +575,53 @@ class NovaAccessibility : AccessibilityService() {
     private fun typeIntoTarget(node: AccessibilityNodeInfo, text: String, submit: Boolean): Boolean {
         if (node.isPassword) return false
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        Thread.sleep(120)
+        Thread.sleep(140)
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        Thread.sleep(100)
+        Thread.sleep(120)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         var ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        Thread.sleep(160)
+        Thread.sleep(180)
         node.refresh()
         val after = node.text?.toString().orEmpty()
         if (!ok || (text.isNotEmpty() && after.isBlank())) {
+            // Compose / WebView fields often require an actual coordinate tap before accepting focus/paste
+            val r = Rect()
+            node.getBoundsInScreen(r)
+            if (r.width() > 0 && r.height() > 0) {
+                tap(r.exactCenterX(), r.exactCenterY())
+                Thread.sleep(280)
+            }
             val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("nova_type", text))
-            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            ok = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-            Thread.sleep(160)
+            val focusedTarget = rootInActiveWindow?.let { root ->
+                findNode(root) { it.isEditable && it.isFocused && !it.isPassword }
+                    ?: findNode(root) { it.isEditable && !it.isPassword }
+            } ?: node
+            focusedTarget.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            ok = focusedTarget.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            Thread.sleep(200)
         }
         if (ok && submit) {
-            Thread.sleep(220)
+            Thread.sleep(260)
             var sent = false
-            if (Build.VERSION.SDK_INT >= 30) {
-                sent = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-            }
-            if (!sent) {
-                val root = rootInActiveWindow
-                if (root != null) {
-                    val btn = findNode(root) { n ->
-                        if (!n.isVisibleToUser || !n.isClickable || n.isPassword) return@findNode false
-                        val d = n.contentDescription?.toString()?.lowercase().orEmpty()
-                        val t = n.text?.toString()?.lowercase().orEmpty()
-                        d in setOf("send", "search", "go", "submit") || t in setOf("send", "search", "go", "submit")
-                    }
-                    if (btn != null) click(btn)
+            val root = rootInActiveWindow
+            if (root != null) {
+                val btn = findNode(root) { n ->
+                    if (!n.isVisibleToUser || !n.isClickable || n.isPassword) return@findNode false
+                    val d = n.contentDescription?.toString()?.lowercase().orEmpty()
+                    val t = n.text?.toString()?.lowercase().orEmpty()
+                    d.contains("send") || d.contains("generate") || d.contains("submit") ||
+                        t in setOf("send", "search", "go", "submit", "generate", "create") ||
+                        d in setOf("search", "go", "create")
                 }
+                if (btn != null) {
+                    sent = click(btn)
+                }
+            }
+            if (!sent && Build.VERSION.SDK_INT >= 30) {
+                node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
             }
         }
         return ok

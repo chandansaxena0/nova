@@ -754,9 +754,11 @@ class ListenService : Service(), VoskListener {
         try {
             val sr = SpeechRecognizer.createSpeechRecognizer(this)
             androidSr = sr
+            var bestPartial = ""
             sr.setRecognitionListener(object : AndroidRecListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     userSpeaking = false
+                    bestPartial = ""
                     updateOverlayPill("Listening...")
                     NovaState.update(
                         mode = ListenMode.COMMAND_LISTENING,
@@ -777,16 +779,25 @@ class ListenService : Service(), VoskListener {
                         ?.firstOrNull().orEmpty()
                     if (partial.isNotBlank()) {
                         val h = HinglishConverter.toHinglish(partial)
-                        updateOverlayPill(h)
+                        if (h.length >= bestPartial.length ||
+                            NovaOrchestrator.detectPlatformMention(NovaOrchestrator.normalizeCreationSpeech(h)) != null &&
+                            NovaOrchestrator.detectPlatformMention(NovaOrchestrator.normalizeCreationSpeech(bestPartial)) == null
+                        ) {
+                            bestPartial = h
+                        }
+                        val merged = NovaOrchestrator.mergePartialAppPrefix(bestPartial, h)
+                        updateOverlayPill(merged)
                         if (WakeStopDetector.isStopCommand(h)) handlePriorityStop()
                     }
                 }
 
                 override fun onResults(results: Bundle?) {
                     userSpeaking = false
-                    val spoken = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
+                    val candidates = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val best = candidates.firstOrNull { cand ->
+                        NovaOrchestrator.detectPlatformMention(NovaOrchestrator.normalizeCreationSpeech(cand)) != null
+                    } ?: candidates.firstOrNull().orEmpty()
+                    val spoken = NovaOrchestrator.mergePartialAppPrefix(bestPartial, best)
                     destroyAndroidSr()
                     if (isSpeakingReply || isProcessingCommand) return
                     if (spoken.isBlank()) continueSessionOrSleep()
@@ -947,6 +958,7 @@ class ListenService : Service(), VoskListener {
     }
 
     private fun dispatchToResolver(text: String) {
+        AiRouter.resetCancellation()
         index.refresh()
         val matchedMacro = MacroStore.findMatch(this, text)
         if (matchedMacro != null) {
@@ -955,7 +967,7 @@ class ListenService : Service(), VoskListener {
             }
             return
         }
-        val multiSteps = NovaOrchestrator.detectMultiStepPlan(text)
+        val multiSteps = NovaOrchestrator.detectMultiStepPlan(text, index.apps)
         if (multiSteps.isNotEmpty()) {
             ActionExecutor.runAutonomousPipelineAsync(this, text, multiSteps) { reply ->
                 finishCommandReply(text, reply, appPkg = null)

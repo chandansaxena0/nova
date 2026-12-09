@@ -124,6 +124,7 @@ object ActionExecutor {
         rawHeard: String,
         onResult: (String) -> Unit
     ) {
+        AiRouter.resetCancellation()
         if (MacroStore.hasSensitiveStep(actions)) {
             val prompt = "Workflow '$name' me sensitive action hai ($actions). Chalau? Haan ya Nahi bolo."
             pending = PendingConfirmation(
@@ -149,6 +150,7 @@ object ActionExecutor {
 
     /** Runs multi-step chained commands (e.g. "flashlight on karo aur volume 80 percent karo") sequentially. */
     fun runChainedAsync(context: Context, index: AppIndex, parser: CommandParser, parts: List<String>, rawHeard: String, onResult: (String) -> Unit) {
+        AiRouter.resetCancellation()
         val main = Handler(Looper.getMainLooper())
         thread {
             val replies = ArrayList<String>(parts.size)
@@ -174,6 +176,7 @@ object ActionExecutor {
         steps: List<PlanStep>,
         onResult: (String) -> Unit
     ) {
+        AiRouter.resetCancellation()
         val main = Handler(Looper.getMainLooper())
         FloatingOrbService.setGlow(context, true)
         FloatingOrbService.postBubble(context, "Multi-task plan ban raha hai...", rawHeard.take(80), 8_000L)
@@ -211,6 +214,7 @@ object ActionExecutor {
 
     /** Executes [c] off the UI thread so network/location/AI work never freezes the app. */
     fun runAsync(context: Context, index: AppIndex, c: Command, onResult: (String) -> Unit) {
+        AiRouter.resetCancellation()
         val main = Handler(Looper.getMainLooper())
         thread {
             val reply = try {
@@ -231,6 +235,7 @@ object ActionExecutor {
         onSentence: (String) -> Unit,
         onDone: (String) -> Unit
     ) {
+        AiRouter.resetCancellation()
         val main = Handler(Looper.getMainLooper())
         thread {
             val reply = try {

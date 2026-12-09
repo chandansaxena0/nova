@@ -384,6 +384,7 @@ class WebAgentActivity : AppCompatActivity() {
             Toast.makeText(this, "Save an AI key in Settings to run autonomous Web Agent steps.", Toast.LENGTH_LONG).show()
             return
         }
+        AiRouter.resetCancellation()
         agentRunning.set(true)
         agentCancelled.set(false)
         btnRunGoal.text = "Stop"

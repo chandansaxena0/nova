@@ -145,6 +145,7 @@ class ImageStudioActivity : AppCompatActivity() {
             Toast.makeText(this, "Enter an image description first.", Toast.LENGTH_SHORT).show()
             return
         }
+        AiRouter.resetCancellation()
         btnGenerate.isEnabled = false
         btnGenerate.text = "Generating..."
         statusText.text = "Generating ${selectedPreset.label} ($variationCount variation)..."

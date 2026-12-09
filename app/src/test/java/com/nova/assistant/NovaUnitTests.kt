@@ -869,5 +869,43 @@ class NovaUnitTests {
         val openPhotosCmd = deviceParser.parse("Photos kholo")
         assertEquals(Kind.OPEN, openPhotosCmd.kind)
         assertEquals("com.google.android.apps.photos", openPhotosCmd.app?.pkg)
+
+        // 9) v16.3 Sticky Cancellation Reset, Partial Prefix Merge, "kar"->"car", & Universal Installed App Tasking
+        AiRouter.cancelActiveRequest()
+        assertTrue(AiRouter.isCancelled())
+        AiRouter.resetCancellation()
+        assertFalse(AiRouter.isCancelled())
+
+        val mergedSpeech = NovaOrchestrator.mergePartialAppPrefix("Gemini", "Ek kar ki photo bnao")
+        assertTrue(mergedSpeech.startsWith("Gemini par"))
+        val mergedPlan = NovaOrchestrator.detectMultiStepPlan(mergedSpeech)
+        assertEquals(1, mergedPlan.size)
+        assertTrue(mergedPlan[0].input.startsWith("app=Gemini||goal="))
+
+        val normCar = NovaOrchestrator.normalizeCreationSpeech("Gemini per Ek kar ki photo bnao")
+        assertTrue(normCar.contains("car ki photo", ignoreCase = true))
+        val normHindiVerb = NovaOrchestrator.normalizeCreationSpeech("Instagram par comment kar ke post share karo")
+        assertFalse(normHindiVerb.contains("car", ignoreCase = true))
+
+        val customApps = listOf(
+            AppInfo("Picsart", "com.picsart.studio"),
+            AppInfo("WhatsApp", "com.whatsapp"),
+            AppInfo("Photos", "com.google.android.apps.photos")
+        )
+        val picsartPlan = NovaOrchestrator.detectMultiStepPlan(
+            "Picsart par neon sports bike ki photo banao aur WhatsApp par Adarsh ko bhej do",
+            customApps
+        )
+        assertEquals(1, picsartPlan.size)
+        assertEquals("cross_app_ui", picsartPlan[0].action)
+        assertTrue(picsartPlan[0].input.startsWith("app=Picsart||goal="))
+
+        val igDmPlan = NovaOrchestrator.detectMultiStepPlan(
+            "Instagram par Rahul ko message bhejo ki main 5 min me aa raha hoon",
+            customApps
+        )
+        assertEquals(1, igDmPlan.size)
+        assertEquals("cross_app_ui", igDmPlan[0].action)
+        assertTrue(igDmPlan[0].input.startsWith("app=Instagram||goal="))
     }
 }

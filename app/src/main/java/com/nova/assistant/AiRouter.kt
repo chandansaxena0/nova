@@ -66,6 +66,10 @@ object AiRouter {
         runCatching { activeConnRef.getAndSet(null)?.disconnect() }
     }
 
+    fun resetCancellation() {
+        cancelRequested.set(false)
+    }
+
     fun isCancelled(): Boolean = cancelRequested.get()
 
     fun backoffDelayMs(attempt: Int): Long = (1200L * (1L shl attempt.coerceIn(0, 3))).coerceAtMost(8000L)

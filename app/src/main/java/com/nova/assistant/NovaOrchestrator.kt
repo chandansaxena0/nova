@@ -184,10 +184,69 @@ object NovaOrchestrator {
             .replace(Regex("\\bbnane\\b", RegexOption.IGNORE_CASE), "banane")
             .replace(Regex("\\b(?:jemini|jamini|gem\\s+in\\s+i)\\b", RegexOption.IGNORE_CASE), "Gemini")
             .replace(Regex("\\b(?:meta\\s+eye|meta\\s+a\\s+i|mate\\s+ai|mehta\\s+ai)\\b", RegexOption.IGNORE_CASE), "Meta AI")
+            .replace(Regex("\\b(gemini|meta ai|chatgpt|outlook|gmail|whatsapp|telegram|instagram|grok|youtube|chrome)\\s+per\\b", RegexOption.IGNORE_CASE), "$1 par")
         if (mediaNounRegex.containsMatchIn(s) || createVerbRegex.containsMatchIn(s)) {
             s = s.replace(Regex("\\b(?:main|mai|mein)\\s+(?:aise|aese)\\b", RegexOption.IGNORE_CASE), "Meta AI se")
+            // Android SR frequently writes English "car" as Hindi "kar" before "ki photo / ka photo / image"
+            s = s.replace(Regex("\\b(?:ek\\s+)?kar\\s+(?=ki\\b|ka\\b|ke\\b|photo\\b|image\\b|pic\\b|picture\\b|logo\\b|wallpaper\\b|drawing\\b)", RegexOption.IGNORE_CASE)) { m ->
+                m.value.replace(Regex("\\bkar\\b", RegexOption.IGNORE_CASE), "car")
+            }
         }
         return s.replace(Regex("\\s+"), " ").trim()
+    }
+
+    /**
+     * Preserves an app/platform prefix heard in partial STT if Android SpeechRecognizer drops it
+     * on final commit (e.g. partial="Gemini" + final="Ek kar ki photo bnao" -> "Gemini par Ek kar ki photo bnao").
+     */
+    fun mergePartialAppPrefix(partial: String, finalResult: String): String {
+        val f = finalResult.trim()
+        val p = partial.trim()
+        if (f.isEmpty()) return p
+        if (p.isEmpty()) return f
+        val normP = normalizeCreationSpeech(p)
+        val normF = normalizeCreationSpeech(f)
+        val appMention = detectPlatformMention(normP) ?: return f
+        if (detectPlatformMention(normF) != null) return f
+        val m = Regex(
+            "^.*?\\b(${Regex.escape(appMention)})(?:\\s+(par|pe|per|se|me|mein|ko))?\\b",
+            RegexOption.IGNORE_CASE
+        ).find(normP) ?: return f
+        val prep = m.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() } ?: "par"
+        return "$appMention $prep $f"
+    }
+
+    private fun detectInstalledAppMention(text: String, installedApps: List<AppInfo>): AppInfo? {
+        if (installedApps.isEmpty()) return null
+        val stop = setOf(
+            "par", "pe", "per", "se", "me", "mein", "ko", "ki", "ka", "ke", "ek", "aur", "and",
+            "photo", "photos", "gallery", "camera", "image", "pic", "picture", "banao", "banane",
+            "bhejo", "send", "karo", "kar", "kholo", "open", "kaho", "liye", "video", "song"
+        )
+        val tokens = text.lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 3 && it !in stop }
+        var bestApp: AppInfo? = null
+        var bestScore = 0.0
+        for (i in tokens.indices) {
+            for (span in 1..2) {
+                if (i + span > tokens.size) break
+                val phrase = tokens.subList(i, i + span).joinToString("")
+                if (phrase in setOf("photo", "photos", "gallery", "camera", "video", "music")) continue
+                val key = Normalizer.key(phrase)
+                if (key.length < 3) continue
+                for (app in installedApps) {
+                    if (app.pkg == "com.google.android.apps.photos" || app.pkg.contains("gallery")) continue
+                    val score = Normalizer.similarity(key, app.key)
+                    if (score >= 0.86 && score > bestScore) {
+                        bestScore = score
+                        bestApp = app
+                    }
+                }
+            }
+        }
+        return bestApp
     }
 
     fun detectPlatformMention(text: String, platforms: List<Pair<String, String>> = sendPlatforms + creationPlatforms): String? {
@@ -253,7 +312,7 @@ object NovaOrchestrator {
      * 2) Background media/device tasks + foreground Outlook/Gmail/WhatsApp/Web UI goals
      * 3) Rich single email/creation/web UI tasks requiring screen or DOM navigation
      */
-    fun decomposeNaturalMultiTask(rawInput: String): List<PlanStep> {
+    fun decomposeNaturalMultiTask(rawInput: String, installedApps: List<AppInfo> = emptyList()): List<PlanStep> {
         val clean = normalizeCreationSpeech(rawInput)
         val l = clean.lowercase(Locale.ROOT)
         if (clean.length < 6) return emptyList()
@@ -269,8 +328,9 @@ object NovaOrchestrator {
 
         if (wantsCreateMedia && wantsShareSend) {
             val creationSite = extractWebsiteTarget(clean)
-            val creationApp = detectPlatformMention(clean, creationPlatforms)
             val destApp = detectPlatformMention(clean, sendPlatforms) ?: "WhatsApp"
+            val creationApp = detectPlatformMention(clean, creationPlatforms)
+                ?: detectInstalledAppMention(clean, installedApps)?.takeIf { !it.label.equals(destApp, true) }?.label
             return when {
                 creationSite.isNotEmpty() -> listOf(
                     PlanStep(AgentType.WEB, "autonomous_web_task", "url=$creationSite||goal=$clean")
@@ -302,13 +362,15 @@ object NovaOrchestrator {
                     isDeviceControlClause(c) -> mediaOrSysSteps.add(
                         PlanStep(AgentType.MAIN_ASSISTANT, "run_sub_command", c)
                     )
-                    looksLikeUiTaskClause(c) || uiClauses.isNotEmpty() -> uiClauses.add(c)
+                    looksLikeUiTaskClause(c) || detectInstalledAppMention(c, installedApps) != null || uiClauses.isNotEmpty() ->
+                        uiClauses.add(c)
                 }
             }
             if (mediaOrSysSteps.isNotEmpty() && uiClauses.isNotEmpty()) {
                 val mergedUiGoal = uiClauses.joinToString(", ")
                 val webTarget = extractWebsiteTarget(mergedUiGoal)
-                val appHint = detectPlatformMention(mergedUiGoal).orEmpty()
+                val appHint = detectPlatformMention(mergedUiGoal)
+                    ?: detectInstalledAppMention(mergedUiGoal, installedApps)?.label.orEmpty()
                 val uiStep = if (webTarget.isNotEmpty()) {
                     PlanStep(AgentType.WEB, "autonomous_web_task", "url=$webTarget||goal=$mergedUiGoal")
                 } else {
@@ -318,14 +380,21 @@ object NovaOrchestrator {
             }
         }
 
-        // 3. Single rich cross-app email / AI-app / website workflow
-        val mailApp = detectPlatformMention(l, listOf("outlook" to "Outlook", "gmail" to "Gmail"))
-        if (mailApp != null && Regex("\\b(email|mail|bhejo|send|likho|compose|leave|sick)\\b").containsMatchIn(l)) {
-            return listOf(PlanStep(AgentType.SCREEN_UI, "cross_app_ui", "app=$mailApp||goal=$clean"))
+        // 3. Single rich cross-app email / social DM / AI-app / website / installed-app workflow
+        val mailOrSocialApp = detectPlatformMention(
+            l,
+            listOf(
+                "outlook" to "Outlook", "gmail" to "Gmail", "instagram" to "Instagram",
+                "telegram" to "Telegram", "linkedin" to "LinkedIn", "slack" to "Slack",
+                "discord" to "Discord", "teams" to "Teams", "snapchat" to "Snapchat", "twitter" to "X"
+            )
+        )
+        if (mailOrSocialApp != null && Regex("\\b(email|mail|bhejo|send|likho|compose|leave|sick|dm|post|reply|message|msg)\\b").containsMatchIn(l)) {
+            return listOf(PlanStep(AgentType.SCREEN_UI, "cross_app_ui", "app=$mailOrSocialApp||goal=$clean"))
         }
 
         val namedCreationApp = detectPlatformMention(l, creationPlatforms)
-        if (namedCreationApp != null && (createVerbRegex.containsMatchIn(l) || mediaNounRegex.containsMatchIn(l))) {
+        if (namedCreationApp != null && (createVerbRegex.containsMatchIn(l) || mediaNounRegex.containsMatchIn(l) || l.contains("prompt"))) {
             val site = extractWebsiteTarget(clean)
             return if (site.isNotEmpty()) {
                 listOf(PlanStep(AgentType.WEB, "autonomous_web_task", "url=$site||goal=$clean"))
@@ -339,13 +408,21 @@ object NovaOrchestrator {
             return listOf(PlanStep(AgentType.WEB, "autonomous_web_task", "url=$siteUrl||goal=$clean"))
         }
 
+        // 4. Universal Installed App Interactive Task (e.g. "Zomato me...", "Picsart me...", "Threads par...")
+        val anyInstalledApp = detectInstalledAppMention(clean, installedApps)
+        if (anyInstalledApp != null &&
+            Regex("\\b(prompt|generate|create|banao|banane|banwao|fill|form|order|book|cart|download|upload|post|comment|forward|dm)\\b").containsMatchIn(l)
+        ) {
+            return listOf(PlanStep(AgentType.SCREEN_UI, "cross_app_ui", "app=${anyInstalledApp.label}||goal=$clean"))
+        }
+
         return emptyList()
     }
 
     /**
      * Pure-JVM testable multi-step workflow planner for cross-agent requests.
      */
-    fun detectMultiStepPlan(rawInput: String): List<PlanStep> {
+    fun detectMultiStepPlan(rawInput: String, installedApps: List<AppInfo> = emptyList()): List<PlanStep> {
         val clean = normalizeCreationSpeech(rawInput)
         val l = clean.lowercase(Locale.ROOT)
 
@@ -381,11 +458,12 @@ object NovaOrchestrator {
             )
         }
 
-        // Pipeline 4: Natural Multi-Task & Cross-App / Cross-Website Orchestration
-        return decomposeNaturalMultiTask(clean)
+        // Pipeline 4: Natural Multi-Task & Universal Cross-App / Cross-Website Orchestration
+        return decomposeNaturalMultiTask(clean, installedApps)
     }
 
     fun executeAutonomousPipeline(context: Context, rawRequest: String, steps: List<PlanStep>): ActionResult {
+        AiRouter.resetCancellation()
         cancelRequested.set(false)
         NovaState.setTaskProgress(true, rawRequest.take(64), "Running ${steps.size}-step workflow")
         val seenSignatures = HashSet<String>()

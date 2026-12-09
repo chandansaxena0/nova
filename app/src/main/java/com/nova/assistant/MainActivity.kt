@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
     private var sttPaused = false
     private var sttStartedAtMs = 0L
     private var pendingVoiceTranscript = ""
+    private var inlineBestPartial = ""
 
     private var askedPermissions = false
     private var askedOverlay = false
@@ -974,6 +975,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun startInlineListeningSession() {
         stopInlineListening()
+        AiRouter.resetCancellation()
+        inlineBestPartial = ""
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             try {
                 speechFallbackLauncher.launch(
@@ -1013,20 +1016,31 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 override fun onResults(results: Bundle?) {
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
-                    if (text.isNotEmpty()) {
-                        pendingVoiceTranscript = text
-                        listeningTranscriptQuote.text = "“$text”"
-                        executeCommand(text, isVoice = true)
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    val bestFromResults = list.firstOrNull { cand ->
+                        NovaOrchestrator.detectPlatformMention(NovaOrchestrator.normalizeCreationSpeech(cand)) != null
+                    } ?: list.firstOrNull().orEmpty().trim()
+                    val merged = NovaOrchestrator.mergePartialAppPrefix(inlineBestPartial, bestFromResults)
+                    if (merged.isNotBlank()) {
+                        pendingVoiceTranscript = merged
+                        listeningTranscriptQuote.text = "“$merged”"
+                        executeCommand(merged, isVoice = true)
                     } else if (pendingVoiceTranscript.isNotBlank()) {
-                        executeCommand(pendingVoiceTranscript, isVoice = true)
+                        val fallbackMerged = NovaOrchestrator.mergePartialAppPrefix(inlineBestPartial, pendingVoiceTranscript)
+                        executeCommand(fallbackMerged, isVoice = true)
                     }
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     val part = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
                     if (part.isNotEmpty()) {
-                        pendingVoiceTranscript = part
-                        listeningTranscriptQuote.text = "“$part”"
+                        if (part.length >= inlineBestPartial.length ||
+                            NovaOrchestrator.detectPlatformMention(NovaOrchestrator.normalizeCreationSpeech(part)) != null &&
+                            NovaOrchestrator.detectPlatformMention(NovaOrchestrator.normalizeCreationSpeech(inlineBestPartial)) == null
+                        ) {
+                            inlineBestPartial = part
+                        }
+                        pendingVoiceTranscript = NovaOrchestrator.mergePartialAppPrefix(inlineBestPartial, part)
+                        listeningTranscriptQuote.text = "“$pendingVoiceTranscript”"
                     }
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -1034,15 +1048,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         val listenTimeoutMs = Prefs.listenTimeoutMs(this)
-        val endPauseMs = (listenTimeoutMs / 3L).coerceIn(1800L, 4500L)
+        val endPauseMs = (listenTimeoutMs / 2L).coerceIn(3200L, 5200L)
         val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
+            putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("hi-IN"))
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, endPauseMs)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (endPauseMs - 400L).coerceAtLeast(1400L))
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, listenTimeoutMs.coerceIn(3000L, 20_000L))
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (endPauseMs - 500L).coerceIn(2500L, 4600L))
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, listenTimeoutMs.coerceIn(5500L, 20_000L))
         }
         runCatching { inlineSr?.startListening(recIntent) }
     }
@@ -1056,7 +1072,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopAndSubmitVoice() {
-        val candidate = pendingVoiceTranscript.trim()
+        val rawCandidate = pendingVoiceTranscript.trim()
+        val candidate = NovaOrchestrator.mergePartialAppPrefix(inlineBestPartial, rawCandidate)
         stopInlineListening()
         if (candidate.isNotBlank()) {
             executeCommand(candidate, isVoice = true)
@@ -1111,6 +1128,7 @@ class MainActivity : AppCompatActivity() {
             appendAssistantReply("Stopped.", OpenAiCompat.label(Prefs.aiProvider(this)), speak = false)
             return
         }
+        AiRouter.resetCancellation()
 
         activeThread.add(ConvoMsg(isUser = true, text = hinglish, isVoice = isVoice))
         chatThreadTitle.text = hinglish.take(28).let { if (hinglish.length > 28) "$it..." else it }
@@ -1180,7 +1198,8 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        val multiSteps = NovaOrchestrator.detectMultiStepPlan(hinglish)
+        index.refresh()
+        val multiSteps = NovaOrchestrator.detectMultiStepPlan(hinglish, index.apps)
         if (multiSteps.isNotEmpty()) {
             ActionExecutor.runAutonomousPipelineAsync(this, hinglish, multiSteps) { reply ->
                 isGeneratingReply = false

@@ -47,13 +47,13 @@ class EdgeGlowView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
 
-    // Graduated neon layers: (strokeWidthDp, alphaMultiplier)
+    // Graduated lush neon layers like Siri / Gemini edge aura: (strokeWidthDp, alphaMultiplier)
     private val glowPasses = arrayOf(
-        30f to 0.16f,
-        18f to 0.30f,
-        10f to 0.54f,
-        4.5f to 0.85f,
-        2.2f to 1.0f
+        46f to 0.10f,
+        30f to 0.18f,
+        18f to 0.34f,
+        9f to 0.62f,
+        3.5f to 1.0f
     )
 
     fun setGlowActive(enable: Boolean) {
@@ -119,11 +119,11 @@ class EdgeGlowView @JvmOverloads constructor(
 
         val pulse = 0.88f + 0.12f * sin((now % 2200L) / 2200.0 * Math.PI * 2.0).toFloat()
         val density = resources.displayMetrics.density
-        val cornerRadius = 26f * density
+        val cornerRadius = 32f * density
 
         for ((widthDp, layerAlpha) in glowPasses) {
             val sw = widthDp * density
-            val inset = sw * 0.32f
+            val inset = sw * 0.25f
             rect.set(inset, inset, w - inset, h - inset)
             strokePaint.strokeWidth = sw
             strokePaint.alpha = (255f * layerAlpha * alphaLevel * pulse).toInt().coerceIn(0, 255)

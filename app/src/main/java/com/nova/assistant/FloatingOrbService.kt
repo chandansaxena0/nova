@@ -96,6 +96,8 @@ class FloatingOrbService : Service() {
     private var btnStop: TextView? = null
     private var lp: WindowManager.LayoutParams? = null
     private var detailExpanded: Boolean = false
+    private var idleOrbY: Int = 0
+    private var dockedAtTopForBubble: Boolean = false
 
     private val expireRunnable = Runnable {
         val expired = NovaState.liveBubbleTitle.isNotBlank() &&
@@ -274,7 +276,7 @@ class FloatingOrbService : Service() {
             val cardLp = LinearLayout.LayoutParams(
                 maxCardWidth.coerceAtLeast((180 * density).toInt()),
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = (6 * density).toInt() }
+            ).apply { topMargin = (6 * density).toInt() }
             layoutParams = cardLp
             setOnClickListener {
                 if (NovaState.liveBubbleDetail.isNotBlank()) {
@@ -310,9 +312,11 @@ class FloatingOrbService : Service() {
             addView(lbl)
         }
 
-        root.addView(card)
         root.addView(pill)
+        root.addView(card)
 
+        val defaultY = (dm.heightPixels * 0.62f).toInt()
+        idleOrbY = defaultY
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -322,7 +326,7 @@ class FloatingOrbService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.END
             x = (14 * density).toInt()
-            y = (dm.heightPixels * 0.62f).toInt()
+            y = defaultY
         }
 
         var startX = 0
@@ -347,6 +351,7 @@ class FloatingOrbService : Service() {
                     if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) moved = true
                     params.x = (startX - dx).coerceIn(0, dm.widthPixels - 80)
                     params.y = (startY + dy).coerceIn(60, dm.heightPixels - 120)
+                    if (!dockedAtTopForBubble) idleOrbY = params.y
                     runCatching { windowManager.updateViewLayout(root, params) }
                     true
                 }
@@ -437,6 +442,15 @@ class FloatingOrbService : Service() {
                     bubbleActionsRow?.visibility = View.GONE
                 }
 
+                val topSafeY = (resources.displayMetrics.heightPixels * 0.12f).toInt()
+                val params = lp
+                val rv = rootView
+                if (params != null && rv != null && params.y > resources.displayMetrics.heightPixels * 0.34f) {
+                    dockedAtTopForBubble = true
+                    params.y = topSafeY
+                    runCatching { wm?.updateViewLayout(rv, params) }
+                }
+
                 mainHandler.removeCallbacks(expireRunnable)
                 val remaining = (NovaState.liveBubbleExpiresAtMs - System.currentTimeMillis()).coerceIn(500L, 120_000L)
                 if (NovaState.liveBubbleExpiresAtMs != Long.MAX_VALUE) {
@@ -445,6 +459,15 @@ class FloatingOrbService : Service() {
             } else {
                 card.visibility = View.GONE
                 detailExpanded = false
+                if (dockedAtTopForBubble) {
+                    dockedAtTopForBubble = false
+                    val params = lp
+                    val rv = rootView
+                    if (params != null && rv != null) {
+                        params.y = idleOrbY
+                        runCatching { wm?.updateViewLayout(rv, params) }
+                    }
+                }
             }
         }
     }

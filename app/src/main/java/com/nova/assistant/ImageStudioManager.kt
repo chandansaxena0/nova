@@ -23,6 +23,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -136,6 +137,7 @@ object ImageStudioManager {
                             label = "Custom Endpoint"
                         )
                         "huggingface" -> generateWithHuggingFace(Prefs.huggingFaceKey(context), prompt)
+                        "pollinations" -> if (sourceImageForEdit == null) generateWithPollinations(prompt) else null
                         else -> null
                     }
                     if (bmpAndLabel != null) {
@@ -178,6 +180,7 @@ object ImageStudioManager {
         if (Prefs.aiKey(context, OpenAiCompat.GEMINI).isNotEmpty()) available.add(OpenAiCompat.GEMINI)
         if (Prefs.huggingFaceKey(context).isNotEmpty()) available.add("huggingface")
         if (Prefs.aiKey(context, OpenAiCompat.CUSTOM).isNotEmpty()) available.add(OpenAiCompat.CUSTOM)
+        available.add("pollinations")
 
         if (preferred != "auto" && preferred in available) {
             return listOf(preferred) + available.filter { it != preferred }
@@ -185,12 +188,24 @@ object ImageStudioManager {
         return available
     }
 
+    private fun generateWithPollinations(prompt: String): Pair<Bitmap, String>? {
+        val encoded = URLEncoder.encode(prompt.take(360), "UTF-8")
+        val seed = (System.currentTimeMillis() % 999999L).coerceAtLeast(1L)
+        val url = "https://image.pollinations.ai/prompt/$encoded?width=1024&height=1024&nologo=true&seed=$seed"
+        val bmp = downloadBitmap(url) ?: throw RuntimeException("Pollinations endpoint unavailable")
+        return bmp to "Pollinations Free AI"
+    }
+
     private fun generateWithGemini(context: Context, prompt: String, editSource: File?): Pair<Bitmap, String>? {
         val key = Prefs.aiKey(context, OpenAiCompat.GEMINI)
         if (key.isEmpty()) return null
 
         // 1) Gemini native multimodal image generation / editing models
-        val genModels = listOf("gemini-2.0-flash-exp-image-generation", "gemini-2.5-flash-image-preview")
+        val genModels = listOf(
+            "gemini-2.0-flash-exp-image-generation",
+            "gemini-2.0-flash-preview-image-generation",
+            "gemini-2.5-flash-image-preview"
+        )
         var lastErr: Exception? = null
         for (model in genModels) {
             try {
