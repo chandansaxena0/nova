@@ -1810,7 +1810,7 @@
                     android:layout_height="1dp"
                     android:background="@color/nova_outline_variant" />
 
-                <!-- 4b. Screen-Edge Glow & Live Step Bubbles -->
+                <!-- 4b. Screen Edge Glow (Independent Toggle) -->
                 <LinearLayout
                     android:id="@+id/rowToggleEdgeGlow"
                     android:layout_width="match_parent"
@@ -1832,7 +1832,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="@font/inter"
-                            android:text="Screen-Edge Glow &amp; Live Bubbles"
+                            android:text="Screen Edge Glow"
                             android:textColor="@color/nova_on_surface"
                             android:textSize="14.5sp" />
 
@@ -1840,7 +1840,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Animated edge aura &amp; step cards while Nova works"
+                            android:text="Animated neon aura along screen edges while Nova works"
                             android:textColor="@color/nova_on_surface_variant"
                             android:textSize="11.5sp" />
                     </LinearLayout>
@@ -1854,6 +1854,61 @@
 
                         <View
                             android:id="@+id/thumbEdgeGlow"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:background="@drawable/bg_pill_input_composer" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/nova_outline_variant" />
+
+                <!-- 4c. Live Bubble (Independent Toggle) -->
+                <LinearLayout
+                    android:id="@+id/rowToggleLiveBubble"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:text="Live Bubble"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Floating live step &amp; confirmation cards above active apps"
+                            android:textColor="@color/nova_on_surface_variant"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:id="@+id/trackLiveBubble"
+                        android:layout_width="48dp"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_segmented_track"
+                        android:padding="4dp">
+
+                        <View
+                            android:id="@+id/thumbLiveBubble"
                             android:layout_width="20dp"
                             android:layout_height="20dp"
                             android:background="@drawable/bg_pill_input_composer" />
@@ -2504,18 +2559,45 @@
                     android:orientation="vertical"
                     android:padding="14dp">
 
-                    <EditText
-                        android:id="@+id/modelApiKeyInput"
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:background="@android:color/transparent"
-                        android:fontFamily="@font/inter"
-                        android:hint="Paste API key (encrypted via Keystore)"
-                        android:inputType="textPassword"
-                        android:maxLines="1"
-                        android:textColor="@color/nova_on_surface"
-                        android:textColorHint="@color/nova_outline"
-                        android:textSize="14sp" />
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <EditText
+                            android:id="@+id/modelApiKeyInput"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_weight="1"
+                            android:background="@android:color/transparent"
+                            android:fontFamily="@font/inter"
+                            android:hint="Paste API key (encrypted via Keystore)"
+                            android:inputType="textPassword"
+                            android:maxLines="1"
+                            android:textColor="@color/nova_on_surface"
+                            android:textColorHint="@color/nova_outline"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/btnGetProviderApiKey"
+                            android:layout_width="wrap_content"
+                            android:layout_height="34dp"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_online_pill"
+                            android:clickable="true"
+                            android:contentDescription="Generate API key in browser"
+                            android:focusable="true"
+                            android:fontFamily="@font/inter"
+                            android:gravity="center_vertical"
+                            android:paddingStart="11dp"
+                            android:paddingEnd="11dp"
+                            android:text="Get API Key ↗"
+                            android:textColor="@color/nova_on_primary_container"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <View
                         android:layout_width="match_parent"

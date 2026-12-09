@@ -907,5 +907,15 @@ class NovaUnitTests {
         assertEquals(1, igDmPlan.size)
         assertEquals("cross_app_ui", igDmPlan[0].action)
         assertTrue(igDmPlan[0].input.startsWith("app=Instagram||goal="))
+
+        // 10) v16.4 Get API Key developer URLs & state independence
+        assertEquals("https://aistudio.google.com/app/apikey", OpenAiCompat.apiKeyPageUrl(OpenAiCompat.GEMINI))
+        assertEquals("https://openrouter.ai/keys", OpenAiCompat.apiKeyPageUrl(OpenAiCompat.OPENROUTER))
+        assertNull(OpenAiCompat.apiKeyPageUrl(OpenAiCompat.CUSTOM))
+
+        NovaState.setOverlayGlow(false)
+        NovaState.postConfirmBubble("Test Confirm", "Detail", onConfirm = {}, onCancel = {})
+        assertFalse(NovaState.overlayGlowActive)
+        NovaState.clearBubble()
     }
 }

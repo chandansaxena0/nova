@@ -34,15 +34,18 @@ class FloatingOrbService : Service() {
             val appCtx = context.applicationContext
             mainHandler.post {
                 val canDraw = Settings.canDrawOverlays(appCtx)
-                val hasBubble = NovaState.liveBubbleTitle.isNotBlank() &&
+                val hasBubble = Prefs.liveBubbleEnabled(appCtx) &&
+                    NovaState.liveBubbleTitle.isNotBlank() &&
                     System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs
-                val activeWork = NovaState.overlayGlowActive ||
-                    NovaState.taskRunning ||
-                    NovaAccessibility.agentRunning ||
-                    NovaState.mode == ListenMode.COMMAND_LISTENING ||
-                    NovaState.mode == ListenMode.PROCESSING ||
-                    NovaState.mode == ListenMode.SPEAKING
-                val want = canDraw && (Prefs.floatingOrb(appCtx) || activeWork || hasBubble)
+                val wantGlow = Prefs.edgeGlowEnabled(appCtx) && (
+                    NovaState.overlayGlowActive ||
+                        NovaState.taskRunning ||
+                        NovaAccessibility.agentRunning ||
+                        NovaState.mode == ListenMode.COMMAND_LISTENING ||
+                        NovaState.mode == ListenMode.PROCESSING ||
+                        NovaState.mode == ListenMode.SPEAKING
+                    )
+                val want = canDraw && (Prefs.floatingOrb(appCtx) || wantGlow || hasBubble)
                 val i = Intent(appCtx, FloatingOrbService::class.java)
                 if (want) {
                     runCatching { appCtx.startService(i) }
@@ -53,7 +56,7 @@ class FloatingOrbService : Service() {
         }
 
         fun setGlow(context: Context, active: Boolean) {
-            NovaState.setOverlayGlow(active)
+            NovaState.setOverlayGlow(active && Prefs.edgeGlowEnabled(context))
             syncState(context)
         }
 
@@ -63,7 +66,11 @@ class FloatingOrbService : Service() {
             detail: String = "",
             durationMs: Long = 10_000L
         ) {
-            NovaState.postBubble(title, detail, durationMs)
+            if (Prefs.liveBubbleEnabled(context)) {
+                NovaState.postBubble(title, detail, durationMs)
+            } else {
+                NovaState.clearBubble()
+            }
             syncState(context)
         }
 
@@ -76,7 +83,14 @@ class FloatingOrbService : Service() {
             onConfirm: () -> Unit,
             onCancel: () -> Unit
         ) {
-            NovaState.postConfirmBubble(title, detail, confirmLabel, cancelLabel, onConfirm, onCancel)
+            if (Prefs.liveBubbleEnabled(context)) {
+                NovaState.postConfirmBubble(title, detail, confirmLabel, cancelLabel, onConfirm, onCancel)
+            } else {
+                NovaState.clearBubble()
+            }
+            if (Prefs.edgeGlowEnabled(context)) {
+                NovaState.setOverlayGlow(true)
+            }
             syncState(context)
         }
     }
@@ -411,9 +425,10 @@ class FloatingOrbService : Service() {
                 else -> "Nova"
             }
 
-            val showBubble = (Prefs.liveBubbleEnabled(this) || Prefs.edgeGlowEnabled(this) || NovaState.onBubbleConfirm != null) &&
+            val showBubble = Prefs.liveBubbleEnabled(this) &&
                 NovaState.liveBubbleTitle.isNotBlank() &&
                 System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs
+            orbPill?.visibility = if (Prefs.floatingOrb(this) || showBubble) View.VISIBLE else View.GONE
             val card = bubbleCard ?: return@post
             if (showBubble) {
                 card.visibility = View.VISIBLE

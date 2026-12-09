@@ -158,6 +158,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var thumbFloatingOrb: View
     private lateinit var trackEdgeGlow: FrameLayout
     private lateinit var thumbEdgeGlow: View
+    private lateinit var trackLiveBubble: FrameLayout
+    private lateinit var thumbLiveBubble: View
     private lateinit var trackAutoSendCrossApp: FrameLayout
     private lateinit var thumbAutoSendCrossApp: View
     private lateinit var subtitleAutoSendCrossApp: TextView
@@ -178,6 +180,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modelsRadioList: LinearLayout
     private lateinit var modelConfigHeaderLabel: TextView
     private lateinit var modelApiKeyInput: EditText
+    private lateinit var btnGetProviderApiKey: TextView
     private lateinit var modelIdInput: EditText
     private lateinit var modelBaseUrlWrap: LinearLayout
     private lateinit var modelBaseUrlInput: EditText
@@ -400,6 +403,8 @@ class MainActivity : AppCompatActivity() {
         thumbFloatingOrb = findViewById(R.id.thumbFloatingOrb)
         trackEdgeGlow = findViewById(R.id.trackEdgeGlow)
         thumbEdgeGlow = findViewById(R.id.thumbEdgeGlow)
+        trackLiveBubble = findViewById(R.id.trackLiveBubble)
+        thumbLiveBubble = findViewById(R.id.thumbLiveBubble)
         trackAutoSendCrossApp = findViewById(R.id.trackAutoSendCrossApp)
         thumbAutoSendCrossApp = findViewById(R.id.thumbAutoSendCrossApp)
         subtitleAutoSendCrossApp = findViewById(R.id.subtitleAutoSendCrossApp)
@@ -419,6 +424,7 @@ class MainActivity : AppCompatActivity() {
         modelsRadioList = findViewById(R.id.modelsRadioList)
         modelConfigHeaderLabel = findViewById(R.id.modelConfigHeaderLabel)
         modelApiKeyInput = findViewById(R.id.modelApiKeyInput)
+        btnGetProviderApiKey = findViewById(R.id.btnGetProviderApiKey)
         modelIdInput = findViewById(R.id.modelIdInput)
         modelBaseUrlWrap = findViewById(R.id.modelBaseUrlWrap)
         modelBaseUrlInput = findViewById(R.id.modelBaseUrlInput)
@@ -698,13 +704,24 @@ class MainActivity : AppCompatActivity() {
         }
         bindToggleRow(R.id.rowToggleEdgeGlow, { Prefs.edgeGlowEnabled(this) }) { v ->
             if (v && !Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Allow Overlay permission for Screen-Edge Glow & Live Bubbles", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Allow Overlay permission for Screen Edge Glow", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             } else {
                 Prefs.setEdgeGlowEnabled(this, v)
-                Prefs.setLiveBubbleEnabled(this, v)
+                if (!v) NovaState.setOverlayGlow(false)
                 FloatingOrbService.syncState(this)
                 EditorialMotion.renderToggleVisual(this, trackEdgeGlow, thumbEdgeGlow, v, true)
+            }
+        }
+        bindToggleRow(R.id.rowToggleLiveBubble, { Prefs.liveBubbleEnabled(this) }) { v ->
+            if (v && !Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Allow Overlay permission for Live Bubble", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            } else {
+                Prefs.setLiveBubbleEnabled(this, v)
+                if (!v) NovaState.clearBubble()
+                FloatingOrbService.syncState(this)
+                EditorialMotion.renderToggleVisual(this, trackLiveBubble, thumbLiveBubble, v, true)
             }
         }
         bindToggleRow(R.id.rowToggleAutoSendCrossApp, { Prefs.autoSendCrossApp(this) }) { v ->
@@ -1661,6 +1678,7 @@ class MainActivity : AppCompatActivity() {
         EditorialMotion.renderToggleVisual(this, trackOfflineSync, thumbOfflineSync, Prefs.offlineDictationSync(this), false)
         EditorialMotion.renderToggleVisual(this, trackFloatingOrb, thumbFloatingOrb, Prefs.floatingOrb(this), false)
         EditorialMotion.renderToggleVisual(this, trackEdgeGlow, thumbEdgeGlow, Prefs.edgeGlowEnabled(this), false)
+        EditorialMotion.renderToggleVisual(this, trackLiveBubble, thumbLiveBubble, Prefs.liveBubbleEnabled(this), false)
         val autoSendOn = Prefs.autoSendCrossApp(this)
         EditorialMotion.renderToggleVisual(this, trackAutoSendCrossApp, thumbAutoSendCrossApp, autoSendOn, false)
         subtitleAutoSendCrossApp.text = if (autoSendOn) {
@@ -1708,6 +1726,37 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ Screen 08: AI Model Selection
     private data class EngineSpec(val id: String, val title: String, val desc: String, val meta: String)
+    private data class ApiKeyShortcut(val label: String, val url: String, val a11yHint: String, val tooltip: String)
+
+    private fun apiKeyShortcutFor(providerId: String): ApiKeyShortcut? {
+        val url = OpenAiCompat.apiKeyPageUrl(providerId) ?: return null
+        return when (providerId) {
+            OpenAiCompat.GEMINI -> ApiKeyShortcut(
+                label = "Get API Key ↗",
+                url = url,
+                a11yHint = "Open Google AI Studio to generate API key",
+                tooltip = "Generate your Google AI Studio API key"
+            )
+            OpenAiCompat.OPENROUTER -> ApiKeyShortcut(
+                label = "Get Free API Key ↗",
+                url = url,
+                a11yHint = "Open OpenRouter to generate API key",
+                tooltip = "Generate your OpenRouter API key"
+            )
+            else -> null
+        }
+    }
+
+    private fun openExternalApiKeyPage(url: String) {
+        runCatching {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure {
+            Toast.makeText(this, "Could not open browser for: $url", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private val engineSpecs = listOf(
         EngineSpec(OpenAiCompat.GEMINI, "Google Gemini", "Deep reasoning, Search Grounding & Vision", "1M context · Dual auth"),
@@ -1784,6 +1833,26 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
                 setPadding(0, (2 * density).toInt(), 0, 0)
             })
+            val shortcut = apiKeyShortcutFor(spec.id)
+            if (shortcut != null) {
+                col.addView(TextView(this).apply {
+                    text = shortcut.label
+                    textSize = 11f
+                    setTypeface(inter ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_primary_container))
+                    setBackgroundResource(R.drawable.bg_online_pill)
+                    contentDescription = shortcut.a11yHint
+                    tooltipText = shortcut.tooltip
+                    isClickable = true
+                    isFocusable = true
+                    setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (6 * density).toInt() }
+                    setOnClickListener { openExternalApiKeyPage(shortcut.url) }
+                })
+            }
             row.addView(col)
 
             // Editorial Radio Circle
@@ -1816,6 +1885,17 @@ class MainActivity : AppCompatActivity() {
 
         modelConfigHeaderLabel.text = "Configure ${OpenAiCompat.label(selected)}"
         modelApiKeyInput.setText(Prefs.aiKey(this, selected))
+        val selectedShortcut = apiKeyShortcutFor(selected)
+        if (selectedShortcut != null) {
+            btnGetProviderApiKey.visibility = View.VISIBLE
+            btnGetProviderApiKey.text = selectedShortcut.label
+            btnGetProviderApiKey.contentDescription = selectedShortcut.a11yHint
+            btnGetProviderApiKey.tooltipText = selectedShortcut.tooltip
+            btnGetProviderApiKey.setOnClickListener { openExternalApiKeyPage(selectedShortcut.url) }
+        } else {
+            btnGetProviderApiKey.visibility = View.GONE
+            btnGetProviderApiKey.setOnClickListener(null)
+        }
         modelIdInput.setText(Prefs.aiModel(this, selected))
         modelIdInput.hint = "Model (default: ${OpenAiCompat.defaultModel(selected)})"
         modelBaseUrlWrap.visibility = if (selected == OpenAiCompat.CUSTOM) View.VISIBLE else View.GONE

@@ -41,6 +41,13 @@ object OpenAiCompat {
         else -> "Gemini"
     }
 
+    /** Official developer console URL where users can generate their own API key (no auto-fill). */
+    fun apiKeyPageUrl(providerId: String): String? = when (providerId) {
+        GEMINI -> "https://aistudio.google.com/app/apikey"
+        OPENROUTER -> "https://openrouter.ai/keys"
+        else -> null
+    }
+
     fun defaultModel(p: String) = when (p) {
         GROK -> GROK_DEFAULT_MODEL
         OPENROUTER -> OPENROUTER_DEFAULT_MODEL

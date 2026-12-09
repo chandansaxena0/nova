@@ -218,7 +218,7 @@ class NovaAccessibility : AccessibilityService() {
         agentRunning = true
         agentStop = false
         pendingConfirmSignal = null
-        NovaState.setOverlayGlow(true)
+        FloatingOrbService.setGlow(this, true)
         FloatingOrbService.postBubble(this, "Nova kaam shuru kar raha hai...", goal.take(90), 12000L)
 
         thread {
@@ -440,6 +440,9 @@ class NovaAccessibility : AccessibilityService() {
                                 onConfirm = { pendingConfirmSignal = true },
                                 onCancel = { pendingConfirmSignal = false }
                             )
+                            if (!Prefs.liveBubbleEnabled(appCtx)) {
+                                say("$confirmPrompt — Haan ya Cancel bolo.")
+                            }
 
                             val deadline = System.currentTimeMillis() + 65_000L
                             while (pendingConfirmSignal == null && !agentStop && System.currentTimeMillis() < deadline) {

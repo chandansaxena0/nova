@@ -1161,81 +1161,26 @@ class ListenService : Service(), VoskListener {
 
     private fun showOverlayPill(text: String) {
         if (!Settings.canDrawOverlays(this)) return
-        FloatingOrbService.setGlow(this, true)
-        if (Prefs.liveBubbleEnabled(this) || Prefs.edgeGlowEnabled(this)) {
+        if (Prefs.edgeGlowEnabled(this)) {
+            FloatingOrbService.setGlow(this, true)
+        }
+        if (Prefs.liveBubbleEnabled(this)) {
             FloatingOrbService.postBubble(this, text, "", 9_000L)
-            main.post {
-                val old = pillView ?: return@post
-                pillView = null
-                pillText = null
-                runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(old) }
-            }
-            return
         }
         main.post {
-            if (pillView != null) {
-                pillText?.text = text
-                return@post
-            }
-            try {
-                val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-                val bgCol = ContextCompat.getColor(this, R.color.nova_surface_high)
-                val accentCol = ContextCompat.getColor(this, R.color.nova_primary)
-                val borderCol = ContextCompat.getColor(this, R.color.nova_outline_variant)
-                val textCol = ContextCompat.getColor(this, R.color.nova_on_surface)
-                val container = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(42, 22, 42, 22)
-                    background = GradientDrawable().apply {
-                        setColor((bgCol and 0x00FFFFFF) or 0xFA000000.toInt())
-                        cornerRadius = 64f
-                        setStroke(2, borderCol)
-                    }
-                }
-                val dot = View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(20, 20).apply { marginEnd = 18 }
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(accentCol)
-                    }
-                }
-                val tv = TextView(this).apply {
-                    this.text = text
-                    setTextColor(textCol)
-                    textSize = 14f
-                    maxLines = 2
-                }
-                container.addView(dot)
-                container.addView(tv)
-
-                val lp = WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    y = 88
-                }
-                wm.addView(container, lp)
-                pillView = container
-                pillText = tv
-            } catch (_: Exception) {
-                pillView = null
-                pillText = null
-            }
+            val old = pillView ?: return@post
+            pillView = null
+            pillText = null
+            runCatching { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(old) }
         }
     }
 
     private fun updateOverlayPill(text: String) {
-        if (Settings.canDrawOverlays(this) && (Prefs.liveBubbleEnabled(this) || Prefs.edgeGlowEnabled(this))) {
+        if (Settings.canDrawOverlays(this) && Prefs.liveBubbleEnabled(this)) {
             if (!NovaAccessibility.agentRunning) {
                 FloatingOrbService.postBubble(this, text, "", 9_000L)
             }
         }
-        main.post { if (pillView != null) pillText?.text = text }
     }
 
     private fun hideOverlayPill() {

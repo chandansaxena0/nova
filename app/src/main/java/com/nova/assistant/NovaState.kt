@@ -63,7 +63,9 @@ object NovaState {
 
     val agentTrace = CopyOnWriteArrayList<AgentStepEntry>()
 
-    private val main = Handler(Looper.getMainLooper())
+    private val main: Handler? by lazy {
+        runCatching { Looper.getMainLooper()?.let { Handler(it) } }.getOrNull()
+    }
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun recordAgentStep(agent: String, step: String, status: String, detail: String) {
@@ -72,18 +74,14 @@ object NovaState {
             runCatching { agentTrace.removeAt(agentTrace.lastIndex) }
         }
         taskProgressSummary = "$agent · $step ($status)"
-        main.post {
-            listeners.forEach { try { it() } catch (_: Exception) {} }
-        }
+        notifyListeners()
     }
 
     fun setTaskProgress(running: Boolean, goal: String, summary: String) {
         taskRunning = running
         taskGoal = goal
         taskProgressSummary = summary
-        main.post {
-            listeners.forEach { try { it() } catch (_: Exception) {} }
-        }
+        notifyListeners()
     }
 
     fun addListener(l: () -> Unit) {
@@ -156,7 +154,6 @@ object NovaState {
         this.onBubbleConfirm = onConfirm
         this.onBubbleCancel = onCancel
         this.liveBubbleExpiresAtMs = System.currentTimeMillis() + 90_000L
-        this.overlayGlowActive = true
         notifyListeners()
     }
 
@@ -172,7 +169,7 @@ object NovaState {
     }
 
     fun notifyListeners() {
-        main.post {
+        main?.post {
             listeners.forEach {
                 try { it() } catch (_: Exception) {}
             }
