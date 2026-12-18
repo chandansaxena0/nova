@@ -1,7 +1,17 @@
-# Changelog — Nova v18.0 Ultra Autopilot
+# Changelog — Nova v18.1 Ultra Autopilot
 
-**Version:** `18.0` (`versionCode = 27`)  
+**Version:** `18.1` (`versionCode = 28`)  
 **Package:** `com.nova.assistant`
+
+## v18.1 Reliability & Live Model Auto-Discovery Fix
+- **`GeminiClient.kt` & `Prefs.kt` (Gemini 3.x + Live `ListModels` Auto-Discovery):**
+  - Updated `DEFAULT_MODEL` to `"gemini-3.5-flash-lite"` and prioritized `"gemini-3.5-flash-lite"`, `"gemini-3.8-flash"`, `"gemini-3.6-flash"`, `"gemini-3.1-flash-lite"` ahead of legacy `2.5` fallbacks in `FALLBACK_MODELS`.
+  - Removed `gemini-3.5-flash-lite`, `gemini-3.6-flash`, `gemini-3.8-flash` from `Prefs.deprecated` so 3.x models work cleanly.
+  - Added shared `executeWithModelFallback`, `adaptBodyForModel`, `parseAvailableGenerateModels`, `discoverLiveModels` (`GET /v1beta/models`), and `syncResolvedGeminiModel` so any `HTTP 404` automatically discovers active `generateContent` models for your key, caches & saves the working model, and retries without failing.
+- **`UiScreenMapper.kt` & `NovaAccessibility.kt` (Transient Overlay Immunity & Multi-Provider Fallback):**
+  - Added `selectBestWindowIndex` to keep active `TYPE_APPLICATION` windows (`Play Store`, etc.) above transient OEM system toasts (`Entered Audio booster`, volume overlays) while preserving real Android permission dialogs.
+  - Added a brief settle check on early Autopilot steps before Vision Fallback and upgraded `NovaAccessibility` to fall back across configured `AiRouter` providers (`thinkNextStepAcrossProviders`) with clean error reporting.
+- **`HinglishConverter.kt`:** Repaired `"Google play install ..."` STT slips to `"Google Pay install ..."` without altering `"Google Play Store"`.
 
 ## What's New in v18.0 Ultra Autopilot
 
@@ -39,5 +49,5 @@
 
 ### Module 7 & 8: v17+ Foundation Integrity, CI & Verification
 - Preserved OkHttp 4.12.0 `HttpClient.kt`, `AiRouter.kt` 5-min circuit breaker, `GeminiClient.kt` 2.5 models, `ChatThreadAdapter.kt` + `MarkdownFormatter.kt`, R8 release shrinking (`app/proguard-rules.pro`), and `SecureVault.kt`.
-- Updated `app/build.gradle.kts` to `versionCode = 27`, `versionName = "18.0"` and updated `.github/workflows/build.yml` for v18.0 builds & releases.
-- Added `NovaV18AutopilotTests.kt` (29 pure-JVM unit tests); full unit test suite passes (85/85 tests across `NovaUnitTests`, `NovaV17UnitTests`, and `NovaV18AutopilotTests`) and debug APK compiles cleanly.
+- Updated `app/build.gradle.kts` to `versionCode = 28`, `versionName = "18.1"` and updated `.github/workflows/build.yml` for v18.1 builds & releases.
+- Added `NovaV18AutopilotTests.kt` (33 pure-JVM unit tests); full unit test suite passes (89/89 tests across `NovaUnitTests`, `NovaV17UnitTests`, and `NovaV18AutopilotTests`) and debug APK compiles cleanly.

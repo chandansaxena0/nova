@@ -102,10 +102,11 @@ class NovaV17UnitTests {
     // --- 2. GeminiClient Models & Persistent Context Restore ---
 
     @Test
-    fun testGeminiDefaultModelIsVerified25FlashLite() {
-        assertEquals("gemini-2.5-flash-lite", GeminiClient.DEFAULT_MODEL)
+    fun testGeminiDefaultModelUsesLatestFlashLiteWithMultiGenerationFallbacks() {
+        assertEquals("gemini-3.5-flash-lite", GeminiClient.DEFAULT_MODEL)
+        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.5-flash-lite"))
+        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.8-flash"))
         assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-2.5-flash"))
-        assertFalse(GeminiClient.FALLBACK_MODELS.any { it.contains("3.5") || it.contains("3.8") })
     }
 
     @Test

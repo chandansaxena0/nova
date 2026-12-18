@@ -427,10 +427,18 @@ class NovaAccessibility : AccessibilityService() {
                     }
 
                     // --- 1. OBSERVE ---
-                    val live = UiScreenMapper.captureLiveScreen(this)
-                    if (live == null) {
+                    val initialLive = UiScreenMapper.captureLiveScreen(this)
+                    if (initialLive == null) {
                         Thread.sleep(600)
                         continue@loop
+                    }
+                    // Give freshly launched native apps (e.g. Play Store/Spotify) one brief settle window
+                    // before firing Vision Fallback on an in-flight render frame.
+                    val live = if (step <= 2 && sameScreenStreak == 0 && (initialLive.graph.interactiveCount < 4 || initialLive.graph.isLoading)) {
+                        Thread.sleep(550)
+                        UiScreenMapper.captureLiveScreen(this) ?: initialLive
+                    } else {
+                        initialLive
                     }
                     val graph = live.graph
 
@@ -527,18 +535,18 @@ class NovaAccessibility : AccessibilityService() {
                         }
                     }
                     if (answer == null) {
-                        answer = GeminiClient.agentStep(
-                            key = key,
-                            model = model,
+                        answer = thinkNextStepAcrossProviders(
+                            appCtx = appCtx,
+                            primaryProvider = provider,
+                            primaryKey = key,
+                            primaryModel = model,
+                            primaryCustomUrl = customBaseUrl,
                             goal = goal,
                             history = history,
                             screen = graph.promptText,
-                            provider = provider,
-                            customBaseUrl = customBaseUrl,
                             resolvedContext = effectiveContext,
                             autoSend = autoSend,
-                            stepNum = step,
-                            maxSteps = MAX_AGENT_STEPS,
+                            step = step,
                             subGoals = subGoals
                         )
                     }
@@ -884,7 +892,7 @@ class NovaAccessibility : AccessibilityService() {
                     }
                 }
             } catch (e: Exception) {
-                outcome = "Error: ${e.message}"
+                outcome = e.message?.takeIf { it.isNotBlank() } ?: "Autopilot mein network ya AI error aaya."
             } finally {
                 agentRunning = false
                 agentPaused = false
@@ -912,6 +920,71 @@ class NovaAccessibility : AccessibilityService() {
                 }
             }
         }
+    }
+
+    private fun thinkNextStepAcrossProviders(
+        appCtx: Context,
+        primaryProvider: String,
+        primaryKey: String,
+        primaryModel: String,
+        primaryCustomUrl: String,
+        goal: String,
+        history: List<String>,
+        screen: String,
+        resolvedContext: String,
+        autoSend: Boolean,
+        step: Int,
+        subGoals: List<String>
+    ): JSONObject? {
+        val routed = AiRouter.resolveProviderChain(appCtx, AiTaskType.REASONING)
+        val chain = (listOf(primaryProvider) + routed).distinct()
+        var lastErr: Exception? = null
+
+        for (p in chain) {
+            if (agentStop || AiRouter.isCancelled()) return null
+            val key = if (p == primaryProvider && primaryKey.isNotBlank()) primaryKey else Prefs.aiKey(appCtx, p)
+            if (key.isBlank()) continue
+            val rawModel = if (p == primaryProvider && primaryModel.isNotBlank()) primaryModel else Prefs.aiModel(appCtx, p)
+            val model = AiRouter.resolveModelForTask(p, rawModel, AiTaskType.REASONING)
+            val customUrl = if (p == OpenAiCompat.CUSTOM) primaryCustomUrl else Prefs.customAiBaseUrl(appCtx)
+            val t0 = System.currentTimeMillis()
+            try {
+                val res = GeminiClient.agentStep(
+                    key = key,
+                    model = model,
+                    goal = goal,
+                    history = history,
+                    screen = screen,
+                    provider = p,
+                    customBaseUrl = customUrl,
+                    resolvedContext = resolvedContext,
+                    autoSend = autoSend,
+                    stepNum = step,
+                    maxSteps = MAX_AGENT_STEPS,
+                    subGoals = subGoals
+                )
+                if (res != null) {
+                    AiRouter.recordSuccess(appCtx, p, model, System.currentTimeMillis() - t0, screen.length + goal.length, res.toString().length)
+                    if (p == OpenAiCompat.GEMINI) {
+                        GeminiClient.syncResolvedGeminiModel(appCtx, key)
+                    }
+                    return res
+                }
+            } catch (e: Exception) {
+                lastErr = e
+                AiRouter.recordError(p, e.message ?: "autopilot think error")
+            }
+        }
+
+        if (lastErr != null) {
+            val friendly = if (primaryProvider == OpenAiCompat.GEMINI) {
+                GeminiClient.friendlyError(lastErr.message)
+            } else {
+                OpenAiCompat.friendly(primaryProvider, lastErr.message)
+            }
+            throw RuntimeException(friendly)
+        }
+        return null
     }
 
     private fun normalizeActionName(raw: String): String = when (raw) {

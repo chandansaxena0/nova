@@ -1,6 +1,6 @@
-# Nova Assistant — Feature Status (v18.0 Ultra Autopilot)
+# Nova Assistant — Feature Status (v18.1 Ultra Autopilot)
 
-**Package:** `com.nova.assistant` | **Version:** `18.0` (`versionCode = 27`)
+**Package:** `com.nova.assistant` | **Version:** `18.1` (`versionCode = 28`)
 
 | Module | Feature Area | Status | Key Files |
 | :--- | :--- | :--- | :--- |
@@ -10,5 +10,5 @@
 | **4** | Live Overlay (Glow, Top Pill, Highlight Box, Summary) | **Implemented & Built** | `FloatingOrbService.kt`, `EdgeGlowView.kt`, `TargetHighlightOverlay.kt` |
 | **5** | Security Hard-Stops & `ask_user` OTP Pause/Resume | **Implemented & Tested** | `SensitiveActionGuard.kt`, `NovaAccessibility.kt`, `FloatingOrbService.kt` |
 | **6** | WhatsApp Remote Trigger & Away Auto-Reply Mode | **Implemented & Tested** | `NovaNotificationListener.kt`, `Prefs.kt`, `EditorialHubSheets.kt`, `CommandIntentRegistry.kt` |
-| **7** | v17+ Foundation (OkHttp, Circuit Breaker, R8, CI) | **Preserved & Verified** | `HttpClient.kt`, `AiRouter.kt`, `ChatThreadAdapter.kt`, `SecureVault.kt`, `.github/workflows/build.yml` |
-| **8** | Pure-JVM Unit Tests & Debug APK Build | **Verified (85/85 Pass)** | `NovaUnitTests.kt` (18), `NovaV17UnitTests.kt` (38), `NovaV18AutopilotTests.kt` (29) |
+| **7** | v17+ Foundation & Live `ListModels` Auto-Discovery | **Preserved & Verified** | `GeminiClient.kt`, `HttpClient.kt`, `AiRouter.kt`, `SecureVault.kt`, `.github/workflows/build.yml` |
+| **8** | Pure-JVM Unit Tests & Debug APK Build | **Verified (89/89 Pass)** | `NovaUnitTests.kt` (18), `NovaV17UnitTests.kt` (38), `NovaV18AutopilotTests.kt` (33) |

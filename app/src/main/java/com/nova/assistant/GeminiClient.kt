@@ -3,28 +3,52 @@ package com.nova.assistant
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Gemini AI client for Nova v17.0.
- * - Uses verified production fallback (`gemini-2.5-flash-lite`, `gemini-2.5-flash`, `gemini-2.5-pro`)
- *   and dual auth (`x-goog-api-key` + `Authorization: Bearer`)
- *   for both `AQ...` and `AIza...` Google AI Studio keys.
- * - Supports Multi-Agent system prompts, Google Search Grounding with source links, and Multimodal Vision.
+ * Gemini AI client for Nova v18.1 Ultra Autopilot.
+ * - Uses 3.x-first defaults (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-3.6-flash`)
+ *   with automatic 2.5 fallback AND live `GET /v1beta/models` (`ListModels`) auto-discovery
+ *   whenever any model returns HTTP 404.
+ * - Supports dual auth (`x-goog-api-key` + `Authorization: Bearer`) for both `AIza...` and `AQ...` keys,
+ *   Multi-Agent system prompts, Google Search Grounding, SSE Streaming, and Multimodal Vision.
  */
 object GeminiClient {
 
-    const val DEFAULT_MODEL = "gemini-2.5-flash-lite"
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     val FALLBACK_MODELS = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite",
         "gemini-2.5-flash",
         "gemini-2.5-pro"
     )
+
+    private val workingModelByKey = ConcurrentHashMap<Int, String>()
+    private val discoveredModelsByKey = ConcurrentHashMap<Int, List<String>>()
+
+    fun workingModelForKey(rawKey: String): String? =
+        rawKey.trim().takeIf { it.isNotEmpty() }?.let { workingModelByKey[it.hashCode()] }
+
+    /** Persists a newly auto-discovered working Gemini model if it differs from stored Prefs. */
+    fun syncResolvedGeminiModel(context: Context, rawKey: String) {
+        val resolved = workingModelForKey(rawKey) ?: return
+        val current = Prefs.geminiModel(context)
+        if (!resolved.equals(current, ignoreCase = true)) {
+            Prefs.setGemini(context, rawKey.trim(), resolved)
+        }
+    }
+
+    fun clearResolvedModelCache() {
+        workingModelByKey.clear()
+        discoveredModelsByKey.clear()
+    }
 
     data class TestOutcome(val ok: Boolean, val workingModel: String, val message: String)
     data class GroundedReply(val text: String, val sources: List<Pair<String, String>>)
@@ -63,14 +87,164 @@ object GeminiClient {
     fun chatHistorySize(): Int = synchronized(chatHistory) { chatHistory.size }
 
     private fun generationConfig(model: String, temp: Double, maxTokens: Int, jsonMode: Boolean = false): JSONObject {
+        val low = model.lowercase(Locale.ROOT)
+        val is25NonPro = low.contains("2.5") && !low.contains("pro")
         val cfg = JSONObject()
             .put("temperature", temp)
-            .put("maxOutputTokens", if (model.contains("2.5")) maxTokens else maxOf(maxTokens, 1024))
+            .put("maxOutputTokens", if (is25NonPro) maxTokens else maxOf(maxTokens, 1024))
         if (jsonMode) cfg.put("responseMimeType", "application/json")
-        if (model.contains("2.5")) {
+        if (is25NonPro) {
             cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         }
         return cfg
+    }
+
+    private fun adaptBodyForModel(body: JSONObject, targetModel: String): JSONObject {
+        val copy = JSONObject(body.toString())
+        val cfg = copy.optJSONObject("generationConfig") ?: return copy
+        val low = targetModel.lowercase(Locale.ROOT)
+        val is25NonPro = low.contains("2.5") && !low.contains("pro")
+        if (is25NonPro) {
+            if (!cfg.has("thinkingConfig")) {
+                cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            }
+        } else {
+            cfg.remove("thinkingConfig")
+            val curMax = cfg.optInt("maxOutputTokens", 1024)
+            if (curMax < 1024) cfg.put("maxOutputTokens", 1024)
+        }
+        return copy
+    }
+
+    /**
+     * Pure-JVM parser for `GET /v1beta/models` response.
+     * Keeps active `generateContent` Gemini text/multimodal models and prioritizes newest Flash/Flash-Lite variants.
+     */
+    fun parseAvailableGenerateModels(jsonBody: String): List<String> {
+        val arr = try {
+            JSONObject(jsonBody).optJSONArray("models")
+        } catch (_: Exception) {
+            null
+        } ?: return emptyList()
+
+        data class ScoredModel(val id: String, val score: Int)
+        val candidates = ArrayList<ScoredModel>()
+        val seen = HashSet<String>()
+
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val methods = item.optJSONArray("supportedGenerationMethods") ?: continue
+            var supportsGenerate = false
+            for (j in 0 until methods.length()) {
+                if (methods.optString(j) == "generateContent") {
+                    supportsGenerate = true
+                    break
+                }
+            }
+            if (!supportsGenerate) continue
+
+            val id = item.optString("name").trim().removePrefix("models/")
+            if (id.isBlank() || !seen.add(id)) continue
+            val low = id.lowercase(Locale.ROOT)
+            if (!low.startsWith("gemini-")) continue
+            if (low.contains("embedding") || low.contains("tts") || low.contains("imagen") ||
+                low.contains("veo") || low.contains("audio") || low.contains("live") ||
+                low.contains("aqa") || low.contains("robotics") || low.contains("customtools") ||
+                low.contains("-image") || low.contains("computer-use")
+            ) continue
+
+            var score = 0
+            when {
+                low.contains("gemini-4") -> score += 60
+                low.contains("gemini-3.8") -> score += 56
+                low.contains("gemini-3.6") -> score += 54
+                low.contains("gemini-3.5") -> score += 52
+                low.contains("gemini-3.1") -> score += 48
+                low.contains("gemini-3") -> score += 45
+                low.contains("gemini-2.5") -> score += 30
+                low.contains("gemini-flash-latest") || low.contains("gemini-flash-lite-latest") -> score += 40
+            }
+            if (low.contains("flash-lite")) score += 26
+            else if (low.contains("flash")) score += 22
+            else if (low.contains("pro")) score += 8
+            if (!low.contains("exp") && !low.contains("preview")) score += 8
+            if (low.contains("latest") && !low.contains("exp")) score += 6
+            candidates.add(ScoredModel(id, score))
+        }
+
+        return candidates.sortedByDescending { it.score }.map { it.id }
+    }
+
+    private fun discoverLiveModels(rawKey: String, forceRefresh: Boolean = false): List<String> {
+        val key = rawKey.trim()
+        if (key.isEmpty()) return emptyList()
+        val keyHash = key.hashCode()
+        if (!forceRefresh) {
+            discoveredModelsByKey[keyHash]?.let { if (it.isNotEmpty()) return it }
+        }
+        val url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
+        val first = runCatching { HttpClient.get(url, mapOf("x-goog-api-key" to key)) }.getOrNull()
+        val resp = if (first != null && first.code in 200..299) {
+            first
+        } else if (first != null && (first.code == 401 || first.code == 403 || first.body.contains("ACCESS_TOKEN_TYPE_UNSUPPORTED", true))) {
+            runCatching { HttpClient.get(url, mapOf("Authorization" to "Bearer $key")) }.getOrNull()
+        } else {
+            first
+        }
+        if (resp == null || resp.code !in 200..299) return emptyList()
+        val parsed = parseAvailableGenerateModels(resp.body)
+        if (parsed.isNotEmpty()) {
+            discoveredModelsByKey[keyHash] = parsed
+        }
+        return parsed
+    }
+
+    private fun executeWithModelFallback(
+        rawKey: String,
+        preferredModel: String,
+        invoke: (String) -> String
+    ): String {
+        val key = rawKey.trim()
+        val keyHash = key.hashCode()
+        val initial = workingModelByKey[keyHash]
+            ?: preferredModel.trim().ifEmpty { DEFAULT_MODEL }
+
+        val staticQueue = (listOf(initial, preferredModel.trim().ifEmpty { DEFAULT_MODEL }) +
+            FALLBACK_MODELS +
+            (discoveredModelsByKey[keyHash] ?: emptyList()))
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        val tried = HashSet<String>()
+        var lastNotFound: Exception? = null
+
+        for (m in staticQueue) {
+            if (!tried.add(m)) continue
+            try {
+                val res = invoke(m)
+                workingModelByKey[keyHash] = m
+                return res
+            } catch (e: Exception) {
+                if (e.message?.contains("HTTP 404") != true) throw e
+                lastNotFound = e
+            }
+        }
+
+        // Static candidates all returned HTTP 404: query live ListModels for this key
+        val liveModels = discoverLiveModels(key, forceRefresh = true)
+        for (m in liveModels) {
+            if (!tried.add(m)) continue
+            try {
+                val res = invoke(m)
+                workingModelByKey[keyHash] = m
+                return res
+            } catch (e: Exception) {
+                if (e.message?.contains("HTTP 404") != true) throw e
+                lastNotFound = e
+            }
+        }
+
+        throw lastNotFound ?: RuntimeException("HTTP 404: No compatible Gemini model found.")
     }
 
     private fun commandPrompt(labels: List<String>): String = """
@@ -437,7 +611,9 @@ $mem
             )
         }
         val body = buildGeminiChatBody(context, model, systemPrompt, userMessage, keepContext, maxTokens)
-        return cleanForVoice(streamGeminiWithFallback(key, model, body, onDelta))
+        val out = cleanForVoice(streamGeminiWithFallback(key, model, body, onDelta))
+        syncResolvedGeminiModel(context, key)
+        return out
     }
 
     private fun buildGeminiChatBody(
@@ -493,30 +669,10 @@ $mem
             return cleanForVoice(OpenAiCompat.chat(provider, key, model, systemPrompt, turns, 0.55, maxTokens, null, Prefs.customAiBaseUrl(context)))
         }
 
-        val contents = JSONArray()
-        synchronized(chatHistory) {
-            if (keepContext && !Prefs.privacyPaused(context)) {
-                chatHistory.takeLast(10).forEach { turn ->
-                    contents.put(
-                        JSONObject()
-                            .put("role", turn.role)
-                            .put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
-                    )
-                }
-            }
-        }
-        contents.put(
-            JSONObject()
-                .put("role", "user")
-                .put("parts", JSONArray().put(JSONObject().put("text", userMessage)))
-        )
-
-        val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-            .put("contents", contents)
-            .put("generationConfig", generationConfig(model, 0.55, maxTokens))
-
-        return cleanForVoice(extractText(postWithRetry(key, model, body)))
+        val body = buildGeminiChatBody(context, model, systemPrompt, userMessage, keepContext, maxTokens)
+        val out = cleanForVoice(extractText(postWithRetry(key, model, body)))
+        syncResolvedGeminiModel(context, key)
+        return out
     }
 
     /** Real-time web research using Gemini Google Search Grounding + extracts verified source URLs. */
@@ -728,30 +884,25 @@ $mem
         val key = rawKey.trim().replace("\"", "").replace("'", "").replace("\\s+".toRegex(), "")
         if (key.isEmpty()) return TestOutcome(false, preferredModel, "API key khali hai.")
 
-        val candidates = (listOf(preferredModel.trim().ifEmpty { DEFAULT_MODEL }) + FALLBACK_MODELS).distinct()
-        var lastErr = ""
-
-        for (m in candidates) {
-            try {
+        return try {
+            var resolved = preferredModel.trim().ifEmpty { DEFAULT_MODEL }
+            val txt = executeWithModelFallback(key, resolved) { candidateModel ->
+                resolved = candidateModel
                 val body = JSONObject()
                     .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", "Say OK")))))
-                    .put("generationConfig", generationConfig(m, 0.0, 64))
-                val resp = post(key, m, body)
-                val txt = extractText(resp)
-                if (txt.isNotBlank()) {
-                    return TestOutcome(true, m, "Connected! Gemini ($m) theek kaam kar raha hai.")
-                }
-            } catch (_: UnknownHostException) {
-                return TestOutcome(false, preferredModel, "Internet band hai. Network check karo.")
-            } catch (e: Exception) {
-                val msg = e.message.orEmpty()
-                lastErr = msg
-                if (!msg.contains("HTTP 404")) {
-                    return TestOutcome(false, preferredModel, friendlyError(msg))
-                }
+                    .put("generationConfig", generationConfig(candidateModel, 0.0, 64))
+                extractText(post(key, candidateModel, body))
             }
+            if (txt.isNotBlank()) {
+                TestOutcome(true, resolved, "Connected! Gemini ($resolved) theek kaam kar raha hai.")
+            } else {
+                TestOutcome(false, resolved, "Gemini se khali jawab aaya.")
+            }
+        } catch (_: UnknownHostException) {
+            TestOutcome(false, preferredModel, "Internet band hai. Network check karo.")
+        } catch (e: Exception) {
+            TestOutcome(false, preferredModel, friendlyError(e.message))
         }
-        return TestOutcome(false, preferredModel, friendlyError(lastErr))
     }
 
     private fun extractGroundingSources(response: String): List<Pair<String, String>> {
@@ -775,7 +926,7 @@ $mem
     private fun cleanForVoice(raw: String): String =
         raw.replace("**", "").replace("##", "").replace("`", "").replace("* ", "").trim()
 
-    private fun friendlyError(raw: String?): String {
+    fun friendlyError(raw: String?): String {
         val m = raw.orEmpty()
         return when {
             m.contains("API_KEY_INVALID", true) || m.contains("API key not valid", true) ->
@@ -787,7 +938,7 @@ $mem
             m.contains("HTTP 429") || m.contains("RESOURCE_EXHAUSTED", true) || m.contains("quota", true) ->
                 "Is key ka free quota/limit abhi khatam ho gaya hai (HTTP 429). Thodi der baad try karo."
             m.contains("HTTP 404") ->
-                "Selected model uplabdh nahi hai (HTTP 404). Model box me 'gemini-2.5-flash-lite' likhkar save karo."
+                "Selected model uplabdh nahi hai (HTTP 404). Model box me 'gemini-3.5-flash-lite' ya 'gemini-3.8-flash' daal kar Test karein."
             else -> "Gemini error: ${m.take(150)}"
         }
     }
@@ -811,21 +962,8 @@ $mem
         body: JSONObject,
         onDelta: (String) -> Unit
     ): String {
-        return try {
-            streamGemini(key, model, body, onDelta)
-        } catch (e: Exception) {
-            if (e.message?.contains("HTTP 404") != true) throw e
-            var found: String? = null
-            for (m in FALLBACK_MODELS) {
-                if (m == model.trim()) continue
-                try {
-                    found = streamGemini(key, m, body, onDelta)
-                    break
-                } catch (e2: Exception) {
-                    if (e2.message?.contains("HTTP 404") != true) throw e2
-                }
-            }
-            found ?: throw e
+        return executeWithModelFallback(key, model) { candidateModel ->
+            streamGemini(key, candidateModel, adaptBodyForModel(body, candidateModel), onDelta)
         }
     }
 
@@ -895,18 +1033,8 @@ $mem
         for (attempt in 0..2) {
             if (AiRouter.isCancelled()) throw RuntimeException("Request cancelled")
             try {
-                return try {
-                    post(key, model, body)
-                } catch (e: Exception) {
-                    if (e.message?.contains("HTTP 404") != true) throw e
-                    var found: String? = null
-                    for (m in FALLBACK_MODELS) {
-                        if (m == model.trim()) continue
-                        try { found = post(key, m, body); break } catch (e2: Exception) {
-                            if (e2.message?.contains("HTTP 404") != true) throw e2
-                        }
-                    }
-                    found ?: throw e
+                return executeWithModelFallback(key, model) { candidateModel ->
+                    post(key, candidateModel, adaptBodyForModel(body, candidateModel))
                 }
             } catch (e: Exception) {
                 lastError = e

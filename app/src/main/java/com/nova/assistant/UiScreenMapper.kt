@@ -367,18 +367,82 @@ object UiScreenMapper {
         val rectLookup: Map<String, Rect>
     )
 
+    data class WindowCandidate(
+        val packageName: String,
+        val isApplicationWindow: Boolean,
+        val isSystemWindow: Boolean,
+        val isFocused: Boolean,
+        val isActive: Boolean,
+        val layer: Int,
+        val title: String = "",
+        val childCount: Int = 0
+    )
+
+    private val ACTIONABLE_SYSTEM_WINDOW_PKGS = listOf(
+        "permissioncontroller", "packageinstaller", "intentresolver", "resolver"
+    )
+    private val TRANSIENT_TOAST_HINTS = listOf(
+        "toast", "audio booster", "volume", "brightness", "snackbar"
+    )
+
+    /**
+     * Pure-JVM window selector: keeps the active foreground app window above transient
+     * OEM system toasts/overlays, while allowing real permission/system dialogs when focused/interactive.
+     */
+    fun selectBestWindowIndex(candidates: List<WindowCandidate>): Int {
+        if (candidates.isEmpty()) return -1
+        val valid = candidates.withIndex().filter { (_, c) ->
+            c.packageName.isNotBlank() &&
+                c.packageName != NOVA_PKG &&
+                (c.isApplicationWindow || c.isSystemWindow)
+        }
+        if (valid.isEmpty()) return -1
+
+        val actionableSystem = valid.filter { (_, c) ->
+            if (!c.isSystemWindow) return@filter false
+            val pkgLow = c.packageName.lowercase(Locale.ROOT)
+            val titleLow = c.title.lowercase(Locale.ROOT)
+            val isToast = TRANSIENT_TOAST_HINTS.any { titleLow.contains(it) }
+            !isToast && (
+                ACTIONABLE_SYSTEM_WINDOW_PKGS.any { pkgLow.contains(it) } ||
+                    (c.isFocused && c.childCount >= 2)
+                )
+        }
+        if (actionableSystem.isNotEmpty()) {
+            return actionableSystem.maxByOrNull { (_, c) ->
+                (if (c.isFocused) 10_000 else 0) + c.layer
+            }?.index ?: -1
+        }
+
+        val appWins = valid.filter { (_, c) -> c.isApplicationWindow }
+        if (appWins.isNotEmpty()) {
+            return appWins.maxByOrNull { (_, c) ->
+                (if (c.isFocused) 10_000 else 0) + (if (c.isActive) 5_000 else 0) + c.layer
+            }?.index ?: -1
+        }
+
+        return valid.maxByOrNull { (_, c) -> c.layer }?.index ?: -1
+    }
+
     fun captureLiveScreen(service: AccessibilityService): LiveCapture? {
         val windows = runCatching { service.windows }.getOrNull().orEmpty()
         val keyboardVisible = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
 
-        // Prefer the topmost active application/system dialog window that is NOT Nova itself
-        val activeWin = windows
-            .filter { w ->
-                val pkg = w.root?.packageName?.toString().orEmpty()
-                pkg.isNotEmpty() && pkg != NOVA_PKG &&
-                    (w.type == AccessibilityWindowInfo.TYPE_APPLICATION || w.type == AccessibilityWindowInfo.TYPE_SYSTEM)
-            }
-            .maxByOrNull { it.layer }
+        val winCandidates = windows.map { w ->
+            val rootNode = runCatching { w.root }.getOrNull()
+            WindowCandidate(
+                packageName = rootNode?.packageName?.toString().orEmpty(),
+                isApplicationWindow = w.type == AccessibilityWindowInfo.TYPE_APPLICATION,
+                isSystemWindow = w.type == AccessibilityWindowInfo.TYPE_SYSTEM,
+                isFocused = w.isFocused,
+                isActive = w.isActive,
+                layer = w.layer,
+                title = if (Build.VERSION.SDK_INT >= 24) w.title?.toString().orEmpty() else "",
+                childCount = rootNode?.childCount ?: 0
+            )
+        }
+        val bestIdx = selectBestWindowIndex(winCandidates)
+        val activeWin = if (bestIdx in windows.indices) windows[bestIdx] else null
 
         val root = activeWin?.root
             ?: service.rootInActiveWindow?.takeIf { it.packageName?.toString() != NOVA_PKG }

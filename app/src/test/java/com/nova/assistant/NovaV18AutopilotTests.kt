@@ -734,4 +734,113 @@ class NovaV18AutopilotTests {
         assertEquals(plan, cmd.autopilotPlan)
         assertEquals(3, cmd.autopilotPlan?.subGoals?.size)
     }
+
+    // -------------------------------------------------------------------------
+    // MODULE 9 / v18.1 RELIABILITY: ListModels Auto-Discovery, Window Selection & STT
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `geminiClient parseAvailableGenerateModels filters generateContent models and prioritizes flash variants`() {
+        val sampleModelsJson = JSONObject().apply {
+            put(
+                "models",
+                JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("name", "models/text-embedding-004")
+                        put("supportedGenerationMethods", JSONArray(listOf("embedContent")))
+                    })
+                    put(JSONObject().apply {
+                        put("name", "models/gemini-2.5-flash-image")
+                        put("supportedGenerationMethods", JSONArray(listOf("generateContent")))
+                    })
+                    put(JSONObject().apply {
+                        put("name", "models/gemini-3.8-pro")
+                        put("supportedGenerationMethods", JSONArray(listOf("generateContent")))
+                    })
+                    put(JSONObject().apply {
+                        put("name", "models/gemini-3.8-flash")
+                        put("supportedGenerationMethods", JSONArray(listOf("generateContent")))
+                    })
+                    put(JSONObject().apply {
+                        put("name", "models/gemini-3.5-flash-lite")
+                        put("supportedGenerationMethods", JSONArray(listOf("generateContent", "countTokens")))
+                    })
+                }
+            )
+        }.toString()
+
+        val ranked = GeminiClient.parseAvailableGenerateModels(sampleModelsJson)
+        assertFalse(ranked.contains("text-embedding-004"))
+        assertFalse(ranked.contains("gemini-2.5-flash-image"))
+        assertTrue(ranked.contains("gemini-3.5-flash-lite"))
+        assertTrue(ranked.contains("gemini-3.8-flash"))
+        // Flash-Lite / Flash variants rank ahead of Pro for fast Autopilot UI steps
+        val liteIdx = ranked.indexOf("gemini-3.5-flash-lite")
+        val flashIdx = ranked.indexOf("gemini-3.8-flash")
+        val proIdx = ranked.indexOf("gemini-3.8-pro")
+        assertTrue(liteIdx in 0 until proIdx)
+        assertTrue(flashIdx in 0 until proIdx)
+    }
+
+    @Test
+    fun `uiScreenMapper selectBestWindowIndex ignores transient audio booster toast over Play Store`() {
+        val windows = listOf(
+            UiScreenMapper.WindowCandidate(
+                packageName = "com.android.vending",
+                isApplicationWindow = true,
+                isSystemWindow = false,
+                isFocused = true,
+                isActive = true,
+                layer = 5,
+                title = "Google Play Store",
+                childCount = 12
+            ),
+            UiScreenMapper.WindowCandidate(
+                packageName = "com.oplus.atlas",
+                isApplicationWindow = false,
+                isSystemWindow = true,
+                isFocused = false,
+                isActive = false,
+                layer = 30,
+                title = "Entered Audio booster",
+                childCount = 1
+            )
+        )
+        assertEquals(0, UiScreenMapper.selectBestWindowIndex(windows))
+    }
+
+    @Test
+    fun `uiScreenMapper selectBestWindowIndex still prioritizes real permission dialog`() {
+        val windows = listOf(
+            UiScreenMapper.WindowCandidate(
+                packageName = "com.phonepe.app",
+                isApplicationWindow = true,
+                isSystemWindow = false,
+                isFocused = false,
+                isActive = false,
+                layer = 5,
+                title = "PhonePe",
+                childCount = 6
+            ),
+            UiScreenMapper.WindowCandidate(
+                packageName = "com.google.android.permissioncontroller",
+                isApplicationWindow = false,
+                isSystemWindow = true,
+                isFocused = true,
+                isActive = true,
+                layer = 20,
+                title = "Grant Permissions",
+                childCount = 4
+            )
+        )
+        assertEquals(1, UiScreenMapper.selectBestWindowIndex(windows))
+    }
+
+    @Test
+    fun `hinglishConverter repairs google play install STT mistake to Google Pay without breaking Play Store`() {
+        assertEquals("Google Pay install karo", HinglishConverter.toHinglish("Google play install karo"))
+        assertEquals("Play Store se PhonePe install karo", HinglishConverter.toHinglish("Google Play Store se PhonePe install karo").replace("Google Play Store", "Play Store"))
+        assertTrue(HinglishConverter.toHinglish("Google Play Store se Google Pay download karo").contains("Play Store"))
+        assertTrue(HinglishConverter.toHinglish("Google Play Store se Google Pay download karo").contains("Google Pay"))
+    }
 }

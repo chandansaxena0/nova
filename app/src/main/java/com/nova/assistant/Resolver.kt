@@ -180,6 +180,9 @@ object Resolver {
                         null
                     }
                     if (json != null) {
+                        if (provider == OpenAiCompat.GEMINI) {
+                            GeminiClient.syncResolvedGeminiModel(context, key)
+                        }
                         val plan = parseAutopilotPlanJson(json, cleanText, apps)
                         if (plan != null) {
                             plannedCmd = when (plan.mode) {

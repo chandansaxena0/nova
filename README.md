@@ -1,4 +1,4 @@
-# Nova Assistant — v18.0 Ultra Autopilot
+# Nova Assistant — v18.1 Ultra Autopilot
 
 An AI-first, bilingual (Hindi/Hinglish/English) Android voice assistant and autonomous **any-app phone operator** (`com.nova.assistant`).
 
@@ -21,8 +21,8 @@ An AI-first, bilingual (Hindi/Hinglish/English) Android voice assistant and auto
 - **WhatsApp Automation (`NovaNotificationListener.kt`, `EditorialHubSheets.kt`):**
   - Opt-in **Remote Command Trigger** for trusted contacts (`Self`, configurable names) or command prefixes (`nova:`, `play `, `song `).
   - Opt-in **Away Auto-Reply Mode** with Hinglish AI replies, group-chat ignore, OTP/self/system exclusion, 20-second cooldown, and a 5-reply per-contact session cap.
-- **Reliable Foundation & CI:**
-  - OkHttp 4.12.0 HTTP/2 pooling (`HttpClient.kt`), 5-minute AI provider circuit breaker (`AiRouter.kt`), Gemini 2.5 defaults, DiffUtil chat thread (`ChatThreadAdapter.kt`), R8 release shrinking (`app/proguard-rules.pro`), corrupted Keystore recovery (`SecureVault.kt`), and automated GitHub Actions builds (`.github/workflows/build.yml`).
+- **Reliable Foundation, Live Model Discovery & CI:**
+  - OkHttp 4.12.0 HTTP/2 pooling (`HttpClient.kt`), 5-minute AI provider circuit breaker (`AiRouter.kt`), Gemini 3.x-first defaults + live `GET /v1beta/models` auto-discovery (`GeminiClient.kt`), DiffUtil chat thread (`ChatThreadAdapter.kt`), R8 release shrinking (`app/proguard-rules.pro`), corrupted Keystore recovery (`SecureVault.kt`), and automated GitHub Actions builds (`.github/workflows/build.yml`).
 
 ## Build & Verification
 
@@ -30,4 +30,4 @@ An AI-first, bilingual (Hindi/Hinglish/English) Android voice assistant and auto
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-- Verified `85` unit tests passing (`NovaUnitTests`: 18, `NovaV17UnitTests`: 38, `NovaV18AutopilotTests`: 29; 0 failures, 0 skipped) and debug APK (`versionCode = 27`, `versionName = "18.0"`) compiled cleanly.
+- Verified `89` unit tests passing (`NovaUnitTests`: 18, `NovaV17UnitTests`: 38, `NovaV18AutopilotTests`: 33; 0 failures, 0 skipped) and debug APK (`versionCode = 28`, `versionName = "18.1"`) compiled cleanly.

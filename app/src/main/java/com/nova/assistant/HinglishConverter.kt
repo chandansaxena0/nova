@@ -77,6 +77,7 @@ object HinglishConverter {
         Regex("\\b(phone\\s+pe|phone\\s+pay|fome\\s*pe)\\b", RegexOption.IGNORE_CASE) to "PhonePe",
         Regex("\\b(pay\\s+tm)\\b", RegexOption.IGNORE_CASE) to "Paytm",
         Regex("\\b(google\\s+pay|g\\s+pay)\\b", RegexOption.IGNORE_CASE) to "Google Pay",
+        Regex("\\bgoogle\\s+play\\s+(?=(install|download|login|account|upi|khata|app|karo)\\b)", RegexOption.IGNORE_CASE) to "Google Pay ",
         Regex("\\b(google\\s+maps?)\\b", RegexOption.IGNORE_CASE) to "Google Maps",
         Regex("\\b(jio\\s+saavn|jio\\s+savan|jio\\s+seven)\\b", RegexOption.IGNORE_CASE) to "JioSaavn",
         Regex("\\b(jio\\s+hotstar)\\b", RegexOption.IGNORE_CASE) to "JioHotstar",
