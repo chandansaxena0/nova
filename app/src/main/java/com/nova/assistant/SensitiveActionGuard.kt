@@ -57,11 +57,21 @@ object SensitiveActionGuard {
     )
 
     private val PAYMENT_CONFIRM_SCREEN_PATTERNS = listOf(
-        "pay via upi", "google pay", "phonepe upi", "netbanking", "net banking",
-        "select payment method", "payment options", "payment method", "proceed to pay",
-        "confirm & pay", "confirm payment", "pay securely", "total payable",
-        "bank transfer", "pay now", "pay using upi", "upi id", "debit/credit card",
-        "card number", "expiry date"
+        "pay via upi", "pay using upi", "netbanking", "net banking",
+        "select payment method", "payment options", "payment method", "choose payment",
+        "proceed to pay", "confirm & pay", "confirm payment", "pay securely",
+        "total payable", "debit/credit card", "card number", "expiry date"
+    )
+
+    private val STORE_OR_INSTALLER_PACKAGES = setOf(
+        "com.android.vending",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller"
+    )
+
+    private val STORE_PURCHASE_OR_AUTH_PATTERNS = listOf(
+        "1-tap buy", "one-tap buy", "verify it's you", "verify that it's you",
+        "enter your password", "add credit or debit card", "complete your purchase"
     )
 
     private val HARD_BLOCKED_PACKAGES = listOf(
@@ -78,15 +88,20 @@ object SensitiveActionGuard {
     )
 
     private val WALLET_LOGIN_ALLOWED_SIGNALS = listOf(
-        "get started", "enter mobile", "mobile number", "phone number", "enter your number",
-        "verify otp", "enter otp", "otp", "continue", "welcome", "choose language",
-        "select language", "allow", "while using", "permissions", "login", "sign in", "proceed"
+        "get started", "enter mobile", "enter your mobile", "phone number",
+        "enter your number", "10 digit", "10-digit", "verify otp", "enter otp", "otp",
+        "choose language", "select language", "while using", "permissions",
+        "login", "sign in", "sim 1", "sim 2", "send sms", "verify number"
     )
 
-    private val WALLET_PAYMENT_ACTIVE_SIGNALS = listOf(
-        "upi pin", "enter pin", "send money", "to mobile number", "to bank", "bank/upi",
-        "scan & pay", "scan any qr", "check balance", "pay now", "transfer", "recharge",
-        "pay bills", "pay ₹", "pay rs"
+    private val WALLET_DASHBOARD_OR_PAY_SIGNALS = listOf(
+        "scan & pay", "scan any qr", "check balance", "check bank balance",
+        "to bank/upi", "to bank account", "confirm & pay", "proceed to pay",
+        "upi pin", "enter pin", "pay ₹", "pay rs"
+    )
+
+    private val WALLET_PAYMENT_ACTIVE_SIGNALS = WALLET_DASHBOARD_OR_PAY_SIGNALS + listOf(
+        "send money", "transfer money", "to mobile number"
     )
 
     private val CONFIRM_ACTIONS = setOf("call", "message", "reply", "emergency")
@@ -152,6 +167,19 @@ object SensitiveActionGuard {
             )
         }
 
+        if (pkg in STORE_OR_INSTALLER_PACKAGES) {
+            for (kw in STORE_PURCHASE_OR_AUTH_PATTERNS) {
+                if (combined.contains(kw)) {
+                    return ScreenSafetyDecision(
+                        risk = AutopilotScreenRisk.CHECKOUT_PAYMENT_STOP,
+                        reason = "App store purchase/account check matched '$kw'.",
+                        userSummaryMessage = "App Store purchase/password verification ke liye Nova ruk gaya hai. Aap khud complete karein."
+                    )
+                }
+            }
+            return ScreenSafetyDecision(AutopilotScreenRisk.SAFE, "App store browse/install screen allowed")
+        }
+
         for (kw in CREDENTIAL_PIN_SCREEN_PATTERNS) {
             if (combined.contains(kw)) {
                 return ScreenSafetyDecision(
@@ -163,9 +191,10 @@ object SensitiveActionGuard {
         }
 
         if (WALLET_PACKAGES.any { pkg.contains(it) }) {
-            val looksPaymentActive = WALLET_PAYMENT_ACTIVE_SIGNALS.any { combined.contains(it) }
             val looksLoginFlow = WALLET_LOGIN_ALLOWED_SIGNALS.any { combined.contains(it) }
-            if (looksPaymentActive || !looksLoginFlow) {
+            val hasDashboardOrPayUi = WALLET_DASHBOARD_OR_PAY_SIGNALS.any { combined.contains(it) }
+            val looksPaymentActive = WALLET_PAYMENT_ACTIVE_SIGNALS.any { combined.contains(it) }
+            if (hasDashboardOrPayUi || (looksPaymentActive && !looksLoginFlow)) {
                 return ScreenSafetyDecision(
                     risk = AutopilotScreenRisk.CHECKOUT_PAYMENT_STOP,
                     reason = "Wallet payment/transfer screen detected ($pkg).",

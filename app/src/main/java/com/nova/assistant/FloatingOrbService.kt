@@ -779,6 +779,7 @@ class FloatingOrbService : Service() {
             setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
             setOnClickListener {
                 NovaState.clearSummaryCard()
+                NovaState.clearBubble()
                 syncState(this@FloatingOrbService)
             }
         }
@@ -797,6 +798,8 @@ class FloatingOrbService : Service() {
                 val title = NovaState.summaryCardTitle
                 val body = NovaState.summaryCardBody
                 NovaState.clearSummaryCard()
+                NovaState.clearBubble()
+                NovaState.setOverlayGlow(false)
                 val i = Intent(this@FloatingOrbService, MainActivity::class.java).apply {
                     putExtra("open_conversation", true)
                     putExtra("summary_title", title)

@@ -1073,9 +1073,9 @@ class NovaAccessibility : AccessibilityService() {
             .filter { it.length in 3..64 }
             .filter { lbl ->
                 val l = lbl.lowercase(Locale.ROOT)
-                l.contains("₹") || l.contains("rs") || l.contains("total") || l.contains("item") ||
-                    l.contains("save") || l.contains("deliver") || l.contains("address") ||
-                    l.contains("cart") || l.contains("off")
+                l.contains("₹") || Regex("\\brs\\.?\\s*\\d").containsMatchIn(l) || l.contains("total") ||
+                    l.contains("item") || l.contains("save") || l.contains("deliver") ||
+                    l.contains("address") || l.contains("cart") || Regex("\\d+%\\s*off").containsMatchIn(l)
             }
             .distinct()
             .take(5)
@@ -1223,12 +1223,15 @@ class NovaAccessibility : AccessibilityService() {
         Thread.sleep(180)
         node.refresh()
         val after = node.text?.toString().orEmpty()
-        if (!ok || (text.isNotEmpty() && after.isBlank())) {
+        val typedMatched = text.isEmpty() || after.contains(text, ignoreCase = true) ||
+            (after.isNotBlank() && after != prevText)
+        var activeNode: AccessibilityNodeInfo = node
+        if (!ok || !typedMatched) {
             val r = Rect()
             node.getBoundsInScreen(r)
             if (r.width() > 0 && r.height() > 0) {
                 tap(r.exactCenterX(), r.exactCenterY())
-                Thread.sleep(280)
+                Thread.sleep(360)
             }
             val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("nova_type", text))
@@ -1236,15 +1239,28 @@ class NovaAccessibility : AccessibilityService() {
                 findNode(root) { it.isEditable && it.isFocused && !it.isPassword }
                     ?: findNode(root) { it.isEditable && !it.isPassword }
             } ?: node
+            activeNode = focusedTarget
             focusedTarget.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            ok = focusedTarget.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-            Thread.sleep(200)
+            ok = focusedTarget.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            Thread.sleep(140)
+            focusedTarget.refresh()
+            val afterFocused = focusedTarget.text?.toString().orEmpty()
+            if (!ok || (text.isNotEmpty() && !afterFocused.contains(text, ignoreCase = true))) {
+                ok = focusedTarget.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                Thread.sleep(200)
+            }
         }
         if (ok && submit) {
             Thread.sleep(260)
             var sent = false
             if (Build.VERSION.SDK_INT >= 30) {
-                sent = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                sent = activeNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                if (!sent) {
+                    val liveFocused = rootInActiveWindow?.let { r -> findNode(r) { it.isEditable && it.isFocused && !it.isPassword } }
+                    if (liveFocused != null && liveFocused != activeNode) {
+                        sent = liveFocused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                    }
+                }
             }
             if (!sent) {
                 val root = rootInActiveWindow

@@ -843,4 +843,45 @@ class NovaV18AutopilotTests {
         assertTrue(HinglishConverter.toHinglish("Google Play Store se Google Pay download karo").contains("Play Store"))
         assertTrue(HinglishConverter.toHinglish("Google Play Store se Google Pay download karo").contains("Google Pay"))
     }
+
+    @Test
+    fun `sensitiveActionGuard allows Play Store listings mentioning PhonePe UPI and Google Pay`() {
+        val playHome = SensitiveActionGuard.evaluateAutopilotScreen(
+            packageName = "com.android.vending",
+            screenTitle = "Google Play",
+            screenText = "Google Pay: Secure UPI payment Paytm: Secure UPI Payments Install"
+        )
+        assertEquals(SensitiveActionGuard.AutopilotScreenRisk.SAFE, playHome.risk)
+
+        val playPhonePeListing = SensitiveActionGuard.evaluateAutopilotScreen(
+            packageName = "com.android.vending",
+            screenTitle = "PhonePe",
+            screenText = "PhonePe UPI, Personal Loan App Safe and Fast UPI Transfers Install 57 MB"
+        )
+        assertEquals(SensitiveActionGuard.AutopilotScreenRisk.SAFE, playPhonePeListing.risk)
+
+        val playPurchasePrompt = SensitiveActionGuard.evaluateAutopilotScreen(
+            packageName = "com.android.vending",
+            screenTitle = "Checkout",
+            screenText = "1-tap buy ₹199"
+        )
+        assertEquals(SensitiveActionGuard.AutopilotScreenRisk.CHECKOUT_PAYMENT_STOP, playPurchasePrompt.risk)
+    }
+
+    @Test
+    fun `sensitiveActionGuard allows PhonePe login with UPI marketing banner while blocking dashboard transfers`() {
+        val phonePeLoginWithBanner = SensitiveActionGuard.evaluateAutopilotScreen(
+            packageName = "com.phonepe.app",
+            screenTitle = "Login",
+            screenText = "Safe UPI Transfers Enter 10-digit mobile number Proceed"
+        )
+        assertEquals(SensitiveActionGuard.AutopilotScreenRisk.SAFE, phonePeLoginWithBanner.risk)
+
+        val phonePeDashboard = SensitiveActionGuard.evaluateAutopilotScreen(
+            packageName = "com.phonepe.app",
+            screenTitle = "PhonePe",
+            screenText = "Transfer Money To Mobile Number To Bank/UPI Scan any QR Check Bank Balance"
+        )
+        assertEquals(SensitiveActionGuard.AutopilotScreenRisk.CHECKOUT_PAYMENT_STOP, phonePeDashboard.risk)
+    }
 }

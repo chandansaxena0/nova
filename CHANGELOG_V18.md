@@ -1,7 +1,14 @@
-# Changelog — Nova v18.1 Ultra Autopilot
+# Changelog — Nova v18.2 Ultra Autopilot
 
-**Version:** `18.1` (`versionCode = 28`)  
+**Version:** `18.2` (`versionCode = 29`)  
 **Package:** `com.nova.assistant`
+
+## v18.2 Play Store, PhonePe Login & Overlay Fixes
+- **`SensitiveActionGuard.kt` (Play Store & Wallet Onboarding Immunity):**
+  - Added `STORE_OR_INSTALLER_PACKAGES` (`com.android.vending`, package installers) so Play Store listings mentioning `"PhonePe UPI"`, `"Google Pay: Secure UPI payment"`, or `"Fast UPI Transfers"` stay `SAFE` during app search/install, while still hard-blocking actual Play Store purchase/password gates (`1-tap buy`, `verify it's you`).
+  - Tightened `PAYMENT_CONFIRM_SCREEN_PATTERNS` to real checkout signals (`Payment Options`, `Proceed to Pay`, `Total Payable`, `Pay via UPI`, `Select Payment Method`) and separated `WALLET_DASHBOARD_OR_PAY_SIGNALS` (`Scan & Pay`, `Check Balance`, `To Bank/UPI`) from PhonePe login/SIM/OTP onboarding screens.
+- **`FloatingOrbService.kt` & `MainActivity.kt`:** Cleared leftover summary cards and floating bubbles cleanly on `Open chat`, `Dismiss`, and `MainActivity.onResume()`.
+- **`NovaAccessibility.kt` & `GeminiClient.kt`:** Fixed `typeIntoTarget` hint detection and `ACTION_IME_ENTER` on focused `EditText` nodes, tightened `buildCheckoutSummaryText` price matching, and instructed Autopilot to wait during Play Store `Pending...` / `Downloading...` / `Installing...` states until `Open` appears.
 
 ## v18.1 Reliability & Live Model Auto-Discovery Fix
 - **`GeminiClient.kt` & `Prefs.kt` (Gemini 3.x + Live `ListModels` Auto-Discovery):**
@@ -49,5 +56,5 @@
 
 ### Module 7 & 8: v17+ Foundation Integrity, CI & Verification
 - Preserved OkHttp 4.12.0 `HttpClient.kt`, `AiRouter.kt` 5-min circuit breaker, `GeminiClient.kt` 2.5 models, `ChatThreadAdapter.kt` + `MarkdownFormatter.kt`, R8 release shrinking (`app/proguard-rules.pro`), and `SecureVault.kt`.
-- Updated `app/build.gradle.kts` to `versionCode = 28`, `versionName = "18.1"` and updated `.github/workflows/build.yml` for v18.1 builds & releases.
-- Added `NovaV18AutopilotTests.kt` (33 pure-JVM unit tests); full unit test suite passes (89/89 tests across `NovaUnitTests`, `NovaV17UnitTests`, and `NovaV18AutopilotTests`) and debug APK compiles cleanly.
+- Updated `app/build.gradle.kts` to `versionCode = 29`, `versionName = "18.2"` and updated `.github/workflows/build.yml` for v18.2 builds & releases.
+- Added `NovaV18AutopilotTests.kt` (35 pure-JVM unit tests); full unit test suite passes (91/91 tests across `NovaUnitTests`, `NovaV17UnitTests`, and `NovaV18AutopilotTests`) and debug APK compiles cleanly.

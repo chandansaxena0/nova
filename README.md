@@ -1,4 +1,4 @@
-# Nova Assistant — v18.1 Ultra Autopilot
+# Nova Assistant — v18.2 Ultra Autopilot
 
 An AI-first, bilingual (Hindi/Hinglish/English) Android voice assistant and autonomous **any-app phone operator** (`com.nova.assistant`).
 
@@ -30,4 +30,4 @@ An AI-first, bilingual (Hindi/Hinglish/English) Android voice assistant and auto
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-- Verified `89` unit tests passing (`NovaUnitTests`: 18, `NovaV17UnitTests`: 38, `NovaV18AutopilotTests`: 33; 0 failures, 0 skipped) and debug APK (`versionCode = 28`, `versionName = "18.1"`) compiled cleanly.
+- Verified `91` unit tests passing (`NovaUnitTests`: 18, `NovaV17UnitTests`: 38, `NovaV18AutopilotTests`: 35; 0 failures, 0 skipped) and debug APK (`versionCode = 29`, `versionName = "18.2"`) compiled cleanly.

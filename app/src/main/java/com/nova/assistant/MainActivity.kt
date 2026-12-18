@@ -2143,6 +2143,11 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         index.refresh()
         continueWakeSetup()
+        if (!NovaAccessibility.agentRunning && !NovaState.taskRunning) {
+            NovaState.clearBubble()
+            NovaState.clearSummaryCard()
+            NovaState.setOverlayGlow(false)
+        }
         FloatingOrbService.syncState(this)
         refreshAllUi()
     }
