@@ -253,10 +253,20 @@ object ActionExecutor {
         }
     }
 
-    private fun executeInternal(context: Context, index: AppIndex, c: Command): String =
-        MainAssistantAgent.dispatch(context, index, c) { cmd ->
+    private fun executeInternal(context: Context, index: AppIndex, c: Command): String {
+        val guard = SensitiveActionGuard.evaluate(
+            action = c.kind.name.lowercase(Locale.ROOT),
+            target = c.contact.ifBlank { c.app?.label.orEmpty() },
+            body = c.body.ifBlank { c.query }.ifBlank { c.heard },
+            guardEnabled = Prefs.sensitiveActionGuard(context)
+        )
+        if (guard.risk == SensitiveActionGuard.RiskLevel.ALWAYS_BLOCKED) {
+            return "Security Guard: ${guard.reason}"
+        }
+        return MainAssistantAgent.dispatch(context, index, c) { cmd ->
             executeCorePhoneAction(context, index, cmd)
         }
+    }
 
     private fun executeCorePhoneAction(context: Context, index: AppIndex, c: Command): String = when (c.kind) {
         Kind.OPEN -> openApp(context, c)

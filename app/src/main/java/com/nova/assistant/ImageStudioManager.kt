@@ -202,7 +202,7 @@ object ImageStudioManager {
 
         // 1) Gemini native multimodal image generation / editing models
         val genModels = listOf(
-            "gemini-2.0-flash-exp-image-generation",
+            "gemini-2.5-flash-image-preview",
             "gemini-2.0-flash-preview-image-generation",
             "gemini-2.5-flash-image-preview"
         )

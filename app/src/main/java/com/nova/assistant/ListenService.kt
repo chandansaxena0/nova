@@ -431,9 +431,10 @@ class ListenService : Service(), VoskListener {
         try {
             if (wakeLock?.isHeld == true) return
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val useBoundedSaver = Prefs.screenOffBatterySaver(this) && !pm.isInteractive
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nova:listen").apply {
                 setReferenceCounted(false)
-                acquire()
+                if (useBoundedSaver) acquire(10 * 60 * 1000L) else acquire(30 * 60 * 1000L)
             }
         } catch (_: Exception) {}
     }
@@ -1237,12 +1238,13 @@ class ListenService : Service(), VoskListener {
         val estimatedMs = (message.length * 95L).coerceIn(3000L, 60_000L)
         main.postDelayed({ if (activeSpeechId == id) onTtsFinished() }, estimatedMs)
 
+        val cleanSpeech = MarkdownFormatter.stripForSpeech(message).ifBlank { message }
         try {
-            val res = engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, id)
+            val res = engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, id)
             if (res == TextToSpeech.ERROR) {
                 onTtsFinished()
-            } else if (message.length >= 65 && Prefs.bargeInEnabled(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)) {
-                // Echo-safe Hands-Free Barge-In: only while earbuds/headset are connected!
+            } else if (cleanSpeech.length >= 45 && Prefs.bargeInEnabled(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)) {
+                // Echo-safe Hands-Free Barge-In: sharper 45-char threshold while earbuds/headset are connected
                 startBargeInListener()
             }
         } catch (_: Exception) {

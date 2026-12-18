@@ -95,18 +95,28 @@ object OpenAiCompat {
         }
     }
 
-    private fun http(provider: String, key: String, method: String, path: String, payload: ByteArray?, customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL): Resp {
-        val conn = openConn(provider, key, method, path, payload != null, customBaseUrl, "application/json")
-        AiRouter.registerActiveConnection(conn)
-        try {
-            if (payload != null) conn.outputStream.use { it.write(payload) }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            return Resp(code, stream?.bufferedReader()?.use { it.readText() } ?: "")
-        } finally {
-            AiRouter.clearActiveConnection(conn)
-            conn.disconnect()
+    private fun buildHeaders(provider: String, key: String, accept: String = "application/json"): Map<String, String> {
+        val h = LinkedHashMap<String, String>()
+        if (provider == CLAUDE) {
+            h["x-api-key"] = key
+            h["anthropic-version"] = "2023-06-01"
+        } else {
+            h["Authorization"] = "Bearer $key"
         }
+        h["Accept"] = accept
+        if (provider == OPENROUTER) h["X-Title"] = "Nova Assistant"
+        return h
+    }
+
+    private fun http(provider: String, key: String, method: String, path: String, payload: ByteArray?, customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL): Resp {
+        val url = resolveBaseUrl(provider, customBaseUrl) + path
+        val headers = buildHeaders(provider, key, "application/json")
+        val r = if (method.equals("GET", ignoreCase = true) || payload == null) {
+            HttpClient.get(url, headers, trackActive = true)
+        } else {
+            HttpClient.postJson(url, String(payload, Charsets.UTF_8), headers, trackActive = true)
+        }
+        return Resp(r.code, r.body)
     }
 
     private fun errorText(body: String): String = try {

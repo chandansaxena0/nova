@@ -1,0 +1,46 @@
+package com.nova.assistant
+
+import java.util.Locale
+
+/**
+ * Modular Intent Registry for Nova v17.0.
+ * Decouples new system/power commands from the 1,400-line CommandParser monolith so
+ * future voice commands can be registered and unit-tested cleanly without risking regressions.
+ */
+object CommandIntentRegistry {
+
+    enum class SystemIntent {
+        RESET_AI_CIRCUIT,
+        ENABLE_BATTERY_SAVER,
+        DISABLE_BATTERY_SAVER,
+        ENABLE_ACTION_GUARD,
+        DISABLE_ACTION_GUARD,
+        AI_HEALTH_REPORT
+    }
+
+    data class Match(val intent: SystemIntent, val summary: String)
+
+    private val rules: List<Pair<Regex, Match>> = listOf(
+        Regex("\\b(reset|clear)\\s+(ai\\s+)?(circuit|cooldown|provider\\s+errors?)\\b") to
+            Match(SystemIntent.RESET_AI_CIRCUIT, "AI provider cooldown reset."),
+        Regex("\\b(enable|on|start)\\s+(screen\\s*off\\s+)?(battery\\s*saver|power\\s*saver)\\b") to
+            Match(SystemIntent.ENABLE_BATTERY_SAVER, "Screen-off wake battery saver ON."),
+        Regex("\\b(disable|off|stop)\\s+(screen\\s*off\\s+)?(battery\\s*saver|power\\s*saver)\\b") to
+            Match(SystemIntent.DISABLE_BATTERY_SAVER, "Screen-off wake battery saver OFF."),
+        Regex("\\b(enable|on)\\s+(sensitive\\s+)?(action\\s+)?(guard|confirm(ation)?\\s+guard)\\b") to
+            Match(SystemIntent.ENABLE_ACTION_GUARD, "Sensitive action confirmation guard ON."),
+        Regex("\\b(disable|off)\\s+(sensitive\\s+)?(action\\s+)?(guard|confirm(ation)?\\s+guard)\\b") to
+            Match(SystemIntent.DISABLE_ACTION_GUARD, "Sensitive action confirmation guard OFF."),
+        Regex("\\b(ai\\s+health|provider\\s+status|api\\s+health|nova\\s+health)\\b") to
+            Match(SystemIntent.AI_HEALTH_REPORT, "AI health summary.")
+    )
+
+    fun matchSystemIntent(raw: String): Match? {
+        val norm = raw.trim().lowercase(Locale.ROOT)
+        if (norm.isEmpty()) return null
+        for ((regex, match) in rules) {
+            if (regex.containsMatchIn(norm)) return match
+        }
+        return null
+    }
+}

@@ -1,4 +1,4 @@
-# NOVA v16.0 Ultra — Next-Gen Autonomous Android AI Assistant
+# NOVA v17.0 Ultra — Next-Gen Autonomous Android AI Assistant
 
 Production-grade **Autonomous Android AI Assistant** built on the **Nova Editorial System** (`Newsreader` + `Inter`, Light `#F7F5F2` + Deep Forest Dark `#121613`, `1px` hairlines) and tactile Spring Physics (`0.95x`), featuring a multi-step **Autonomous Agent Orchestrator**, **Web Agent**, **AI Image Studio**, **AI Video Studio**, **Document Generator (PDF/DOCX/XLSX/PPTX/TXT/MD)**, **Coding & GitHub Agent**, **RailRadar Live Train API**, and offline dual-stage **Wake Word Engine**.
 
@@ -7,7 +7,7 @@ Every push to `main` automatically runs [`.github/workflows/build.yml`](.github/
 1. Bundles & validates ONNX wake models and the offline Vosk `en-in` voice pack.
 2. Runs `:app:testDebugUnitTest`.
 3. Builds `app-debug.apk` and signed `app-release.apk` (via `SIGNING_KEY`, `KEY_STORE_PASSWORD`, `ALIAS`, `KEY_PASSWORD` secrets).
-4. Uploads workflow artifacts AND publishes directly to **GitHub Releases** (`latest` rolling release + `v16.0-build.<run_number>`).
+4. Uploads workflow artifacts AND publishes directly to **GitHub Releases** (`latest` rolling release + `v17.0-build.<run_number>`).
 
 ## Features & Agents
 - **Main Orchestrator & Agent Activity UI**: Multi-step cross-agent planning, loop detection, execution caps (`MAX_AUTONOMOUS_STEPS = 8`), cancellation, error recovery, and live step trace (`NovaOrchestrator`, `NovaState`).

@@ -23,12 +23,17 @@ data class ProviderHealth(
     val errorCount: Int = 0,
     val lastLatencyMs: Long = 0L,
     val lastError: String = "",
-    val lastCheckedMs: Long = 0L
+    val lastCheckedMs: Long = 0L,
+    val consecutiveErrors: Int = 0,
+    val circuitOpenUntilMs: Long = 0L
 )
 
 object AiRouter {
 
     private const val PREF_USAGE = "nova_ai_usage"
+    const val CIRCUIT_FAILURE_THRESHOLD = 3
+    const val CIRCUIT_COOLDOWN_MS = 5 * 60 * 1000L // 5 minutes
+
     private val healthMap = ConcurrentHashMap<String, ProviderHealth>()
     private val activeConnRef = AtomicReference<HttpURLConnection?>(null)
     private val cancelRequested = AtomicBoolean(false)
@@ -64,6 +69,7 @@ object AiRouter {
     fun cancelActiveRequest() {
         cancelRequested.set(true)
         runCatching { activeConnRef.getAndSet(null)?.disconnect() }
+        runCatching { HttpClient.cancelActiveCall() }
     }
 
     fun resetCancellation() {
@@ -73,6 +79,36 @@ object AiRouter {
     fun isCancelled(): Boolean = cancelRequested.get()
 
     fun backoffDelayMs(attempt: Int): Long = (1200L * (1L shl attempt.coerceIn(0, 3))).coerceAtMost(8000L)
+
+    /** Returns true if [provider] hit consecutive failure threshold and is in cooldown. */
+    fun isCircuitOpen(provider: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val h = healthMap[provider] ?: return false
+        return h.circuitOpenUntilMs > nowMs
+    }
+
+    /** Manually clears circuit-breaker state for [provider] (or all providers if null). */
+    fun resetCircuit(provider: String? = null) {
+        if (provider == null) {
+            healthMap.clear()
+        } else {
+            val prev = healthMap[provider] ?: return
+            healthMap[provider] = prev.copy(consecutiveErrors = 0, circuitOpenUntilMs = 0L, lastError = "")
+        }
+    }
+
+    /**
+     * Reorders [providers] so healthy providers run first while circuit-open providers
+     * move to the end as a last-resort fallback (never leaving the user stranded).
+     */
+    fun prioritizeHealthyProviders(providers: List<String>, nowMs: Long = System.currentTimeMillis()): List<String> {
+        if (providers.size <= 1) return providers
+        val healthy = ArrayList<String>(providers.size)
+        val tripped = ArrayList<String>(providers.size)
+        for (p in providers) {
+            if (isCircuitOpen(p, nowMs)) tripped.add(p) else healthy.add(p)
+        }
+        return healthy + tripped
+    }
 
     /** 2-provider selector preserved for backwards compatibility. */
     fun selectProviders(primary: String, secondary: String, hasPrimaryKey: Boolean, hasSecondaryKey: Boolean): List<String> =
@@ -103,7 +139,7 @@ object AiRouter {
         val primary = Prefs.aiProvider(context)
         val secondary = Prefs.secondaryAiProvider(context)
         val tertiary = Prefs.tertiaryAiProvider(context)
-        return selectProviders(
+        val base = selectProviders(
             primary = primary,
             secondary = secondary,
             tertiary = tertiary,
@@ -111,6 +147,7 @@ object AiRouter {
             hasSecondaryKey = secondary != "none" && Prefs.aiKey(context, secondary).isNotEmpty(),
             hasTertiaryKey = tertiary != "none" && Prefs.aiKey(context, tertiary).isNotEmpty()
         )
+        return prioritizeHealthyProviders(base)
     }
 
     /**
@@ -153,19 +190,25 @@ object AiRouter {
             successCount = prev.successCount + 1,
             lastLatencyMs = latencyMs,
             lastError = "",
-            lastCheckedMs = System.currentTimeMillis()
+            lastCheckedMs = System.currentTimeMillis(),
+            consecutiveErrors = 0,
+            circuitOpenUntilMs = 0L
         )
         val estTokens = ((inputChars + outputChars) / 4).coerceAtLeast(1)
         val estUsd = (estTokens / 1_000_000.0) * estimatedUsdPerMillionTokens(provider, model)
         addDailyUsage(context, estTokens, estUsd)
     }
 
-    fun recordError(provider: String, message: String) {
+    fun recordError(provider: String, message: String, nowMs: Long = System.currentTimeMillis()) {
         val prev = healthMap[provider] ?: ProviderHealth(provider)
+        val nextConsec = prev.consecutiveErrors + 1
+        val openUntil = if (nextConsec >= CIRCUIT_FAILURE_THRESHOLD) nowMs + CIRCUIT_COOLDOWN_MS else prev.circuitOpenUntilMs
         healthMap[provider] = prev.copy(
             errorCount = prev.errorCount + 1,
             lastError = message.take(120),
-            lastCheckedMs = System.currentTimeMillis()
+            lastCheckedMs = nowMs,
+            consecutiveErrors = nextConsec,
+            circuitOpenUntilMs = openUntil
         )
     }
 
@@ -204,9 +247,12 @@ object AiRouter {
         val secondary = Prefs.secondaryAiProvider(context)
         val tertiary = Prefs.tertiaryAiProvider(context)
         val h = healthMap[primary]
-        val healthStr = if (h == null) "Ready"
-        else if (h.lastError.isEmpty()) "Healthy (${h.lastLatencyMs}ms, ${h.successCount} ok)"
-        else "Degraded (${h.errorCount} errs: ${h.lastError.take(55)})"
+        val healthStr = when {
+            h == null -> "Ready"
+            isCircuitOpen(primary) -> "Cooldown (auto-skipping to fallback after ${h.consecutiveErrors} errors)"
+            h.lastError.isEmpty() -> "Healthy (${h.lastLatencyMs}ms, ${h.successCount} ok)"
+            else -> "Degraded (${h.errorCount} errs: ${h.lastError.take(55)})"
+        }
 
         return buildString {
             append("Primary: ").append(OpenAiCompat.label(primary)).append(" (").append(Prefs.activeModel(context)).append(")")

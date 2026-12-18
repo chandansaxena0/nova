@@ -38,6 +38,11 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -53,13 +58,7 @@ class MainActivity : AppCompatActivity() {
         SPLASH, HOME, VOICE, CONVERSATION, HISTORY, SETTINGS, MODELS, VOICE_WAKE, PERMISSIONS
     }
 
-    private data class ConvoMsg(
-        val isUser: Boolean,
-        var text: String,
-        val modelTag: String = "",
-        val timestampMs: Long = System.currentTimeMillis(),
-        val isVoice: Boolean = false
-    )
+    // ChatMessage & ChatThreadAdapter extracted to ChatThreadAdapter.kt (v17.0)
 
     private lateinit var index: AppIndex
     private lateinit var parser: CommandParser
@@ -70,8 +69,8 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentScreen: Screen = Screen.SPLASH
     private var lastParentBeforeVoice: Screen = Screen.HOME
-    private var activeThread = mutableListOf<ConvoMsg>()
-    private var streamingBubbleView: TextView? = null
+    private var activeThread = mutableListOf<ChatMessage>()
+    private lateinit var chatAdapter: ChatThreadAdapter
     private var currentStreamUiToken: Long = 0L
     private var isGeneratingReply = false
     private var sttPaused = false
@@ -115,8 +114,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var chatThreadTitle: TextView
     private lateinit var chatAgentStatusBar: LinearLayout
     private lateinit var chatAgentStatusText: TextView
-    private lateinit var chatScrollView: ScrollView
-    private lateinit var chatMessagesContainer: LinearLayout
+    private lateinit var chatRecyclerView: RecyclerView
     private lateinit var chatCommandInput: EditText
     private lateinit var btnChatSend: ImageButton
 
@@ -279,6 +277,7 @@ class MainActivity : AppCompatActivity() {
         bindAllViews()
         setupEditorialMotionAndActions()
         setupBackNavigation()
+        restorePersistentAiContext()
         refreshAllUi()
 
         if (intent.getBooleanExtra("autostart", false)) {
@@ -364,8 +363,13 @@ class MainActivity : AppCompatActivity() {
         chatThreadTitle = findViewById(R.id.chatThreadTitle)
         chatAgentStatusBar = findViewById(R.id.chatAgentStatusBar)
         chatAgentStatusText = findViewById(R.id.chatAgentStatusText)
-        chatScrollView = findViewById(R.id.chatScrollView)
-        chatMessagesContainer = findViewById(R.id.chatMessagesContainer)
+        chatRecyclerView = findViewById(R.id.chatRecyclerView)
+        chatAdapter = ChatThreadAdapter { speakable ->
+            localTts?.speak(speakable, TextToSpeech.QUEUE_FLUSH, null, "replay-${System.currentTimeMillis()}")
+        }
+        chatRecyclerView.layoutManager = LinearLayoutManager(this)
+        chatRecyclerView.itemAnimator = null
+        chatRecyclerView.adapter = chatAdapter
         chatCommandInput = findViewById(R.id.chatCommandInput)
         btnChatSend = findViewById(R.id.btnChatSend)
 
@@ -1147,7 +1151,7 @@ class MainActivity : AppCompatActivity() {
         }
         AiRouter.resetCancellation()
 
-        activeThread.add(ConvoMsg(isUser = true, text = hinglish, isVoice = isVoice))
+        activeThread.add(ChatMessage(isUser = true, text = hinglish, isVoice = isVoice))
         chatThreadTitle.text = hinglish.take(28).let { if (hinglish.length > 28) "$it..." else it }
         if (currentScreen != Screen.CONVERSATION) {
             navigateTo(Screen.CONVERSATION, forward = true)
@@ -1184,6 +1188,34 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
+        CommandIntentRegistry.matchSystemIntent(hinglish)?.let { sysMatch ->
+            val reply = when (sysMatch.intent) {
+                CommandIntentRegistry.SystemIntent.RESET_AI_CIRCUIT -> {
+                    AiRouter.resetCircuit()
+                    "AI provider circuit-breaker reset ho gaya hai. Sabhi providers ab active hain."
+                }
+                CommandIntentRegistry.SystemIntent.ENABLE_BATTERY_SAVER -> {
+                    Prefs.setScreenOffBatterySaver(this, true)
+                    "Screen-off wake battery saver ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_BATTERY_SAVER -> {
+                    Prefs.setScreenOffBatterySaver(this, false)
+                    "Screen-off wake battery saver OFF kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.ENABLE_ACTION_GUARD -> {
+                    Prefs.setSensitiveActionGuard(this, true)
+                    "Sensitive action confirmation guard ON kar diya hai (Calls/SMS/WhatsApp)."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_ACTION_GUARD -> {
+                    Prefs.setSensitiveActionGuard(this, false)
+                    "Sensitive action confirmation guard OFF kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.AI_HEALTH_REPORT -> AiRouter.usageAndHealthSummary(this)
+            }
+            appendAssistantReply(reply, "Nova System", speak = isVoice)
+            return
+        }
+
         if (ActionExecutor.hasActivePending()) {
             val placeholder = addStreamingAssistantPlaceholder("Nova Confirmation")
             ActionExecutor.handleConfirmationInput(hinglish) { reply ->
@@ -1202,7 +1234,7 @@ class MainActivity : AppCompatActivity() {
         runResolverAndReply(hinglish, isVoice, placeholder)
     }
 
-    private fun runResolverAndReply(hinglish: String, speakOut: Boolean, placeholder: ConvoMsg) {
+    private fun runResolverAndReply(hinglish: String, speakOut: Boolean, placeholder: ChatMessage) {
         isGeneratingReply = true
         updateSendStopButtonVisual()
 
@@ -1245,9 +1277,7 @@ class MainActivity : AppCompatActivity() {
                     c = cmd,
                     onPartial = { acc ->
                         if (currentStreamUiToken == myTok) {
-                            placeholder.text = acc
-                            streamingBubbleView?.text = acc
-                            chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
+                            updateMessageTextById(placeholder.id, acc)
                         }
                     },
                     onSentence = { sent ->
@@ -1274,198 +1304,66 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addStreamingAssistantPlaceholder(modelTag: String): ConvoMsg {
-        val m = ConvoMsg(isUser = false, text = "Thinking...", modelTag = modelTag)
+    private fun addStreamingAssistantPlaceholder(modelTag: String): ChatMessage {
+        val m = ChatMessage(isUser = false, text = "Thinking...", modelTag = modelTag)
         activeThread.add(m)
         renderConversationThread()
         return m
     }
 
-    private fun finalizeStreamingBubble(msg: ConvoMsg, finalReply: String, speak: Boolean) {
-        msg.text = finalReply
-        renderConversationThread()
+    private fun updateMessageTextById(id: Long, newText: String) {
+        val idx = activeThread.indexOfLast { it.id == id }
+        if (idx >= 0) {
+            activeThread[idx] = activeThread[idx].copy(text = newText)
+            chatAdapter.submitList(activeThread.toList())
+            if (activeThread.isNotEmpty()) {
+                chatRecyclerView.scrollToPosition(activeThread.lastIndex)
+            }
+        }
+    }
+
+    private fun finalizeStreamingBubble(msg: ChatMessage, finalReply: String, speak: Boolean) {
+        updateMessageTextById(msg.id, finalReply)
         NovaAppWidgetProvider.requestUpdate(this)
         if (speak && !ListenService.running) {
-            localTts?.speak(finalReply, TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
+            localTts?.speak(MarkdownFormatter.stripForSpeech(finalReply), TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
         }
     }
 
     private fun appendAssistantReply(reply: String, modelTag: String, speak: Boolean) {
-        activeThread.add(ConvoMsg(isUser = false, text = reply, modelTag = modelTag))
+        activeThread.add(ChatMessage(isUser = false, text = reply, modelTag = modelTag))
         renderConversationThread()
         NovaAppWidgetProvider.requestUpdate(this)
         if (speak && !ListenService.running) {
-            localTts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
+            localTts?.speak(MarkdownFormatter.stripForSpeech(reply), TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
+        }
+    }
+
+    private fun restorePersistentAiContext() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val recent = NovaMemoryDb.get(this@MainActivity).getHistory(limit = 7)
+                    .reversed()
+                    .map { it.heard to it.reply }
+                if (recent.isNotEmpty() && GeminiClient.chatHistorySize() == 0) {
+                    GeminiClient.restoreChatHistory(recent)
+                }
+            }
         }
     }
 
     private fun renderConversationThread() {
-        chatMessagesContainer.removeAllViews()
-        streamingBubbleView = null
-        val density = resources.displayMetrics.density
-        val newsreaderFont = runCatching { ResourcesCompat.getFont(this, R.font.newsreader) }.getOrNull()
-        val interFont = runCatching { ResourcesCompat.getFont(this, R.font.inter) }.getOrNull()
-
-        val timeFmt = SimpleDateFormat("hh:mm a", Locale.US)
-        chatMessagesContainer.addView(TextView(this).apply {
-            text = "Today · ${timeFmt.format(Date(activeThread.firstOrNull()?.timestampMs ?: System.currentTimeMillis()))}"
-            textSize = 12f
-            typeface = interFont ?: Typeface.SANS_SERIF
-            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, (14 * density).toInt())
-        })
-
-        activeThread.forEachIndexed { idx, msg ->
-            if (msg.isUser) {
-                val outer = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.END
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = (14 * density).toInt()
-                    }
-                }
-                val bubble = TextView(this).apply {
-                    text = msg.text
-                    textSize = 14.5f
-                    typeface = interFont ?: Typeface.SANS_SERIF
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_charcoal))
-                    setBackgroundResource(R.drawable.bg_bubble_user)
-                    val p = (14 * density).toInt()
-                    setPadding(p, p, p, p)
-                    maxWidth = (resources.displayMetrics.widthPixels * 0.78f).toInt()
-                }
-                outer.addView(bubble)
-                chatMessagesContainer.addView(outer)
-                EditorialMotion.animateRowEntrance(outer, idx)
-            } else {
-                val outer = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setBackgroundResource(R.drawable.bg_bubble_nova)
-                    val p = (16 * density).toInt()
-                    setPadding(p, p, p, p)
-                    layoutParams = LinearLayout.LayoutParams((resources.displayMetrics.widthPixels * 0.88f).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = (16 * density).toInt()
-                    }
-                }
-                // Header row inside Nova bubble: Nova | Model
-                val hdr = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, 0, 0, (8 * density).toInt())
-                }
-                hdr.addView(TextView(this).apply {
-                    text = "Nova"
-                    textSize = 12f
-                    setTypeface(interFont ?: Typeface.SANS_SERIF, Typeface.BOLD)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                hdr.addView(TextView(this).apply {
-                    text = msg.modelTag.ifEmpty { NovaState.activeAgent }
-                    textSize = 11.5f
-                    typeface = interFont ?: Typeface.SANS_SERIF
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
-                })
-                outer.addView(hdr)
-                outer.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
-                        bottomMargin = (10 * density).toInt()
-                    }
-                    setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.nova_outline_variant))
-                })
-
-                // Format numbered takeaways cleanly matching Stitch 05_ai_conversation
-                val lines = msg.text.lines()
-                val numbered = lines.filter { Regex("^\\d{1,2}[.)]\\s+.+").matches(it.trim()) }
-                val introLines = if (numbered.size >= 2) lines.takeWhile { !Regex("^\\d{1,2}[.)]\\s+.+").matches(it.trim()) }.joinToString("\n").trim() else msg.text
-
-                val bodyTv = TextView(this).apply {
-                    text = introLines.ifBlank { msg.text }
-                    textSize = 14.5f
-                    lineHeight = (21 * density).toInt()
-                    typeface = interFont ?: Typeface.SANS_SERIF
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface))
-                }
-                outer.addView(bodyTv)
-                if (idx == activeThread.lastIndex) streamingBubbleView = bodyTv
-
-                if (numbered.size >= 2) {
-                    numbered.forEachIndexed { nIdx, item ->
-                        outer.addView(View(this).apply {
-                            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
-                                topMargin = (8 * density).toInt()
-                                bottomMargin = (8 * density).toInt()
-                            }
-                            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.nova_outline_variant))
-                        })
-                        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                        row.addView(TextView(this).apply {
-                            text = String.format(Locale.US, "%02d", nIdx + 1)
-                            textSize = 12f
-                            setTypeface(interFont ?: Typeface.SANS_SERIF, Typeface.BOLD)
-                            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
-                            setPadding(0, 0, (10 * density).toInt(), 0)
-                        })
-                        row.addView(TextView(this).apply {
-                            text = item.trim().replaceFirst(Regex("^\\d{1,2}[.)]\\s+"), "")
-                            textSize = 13f
-                            typeface = interFont ?: Typeface.SANS_SERIF
-                            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface))
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        })
-                        outer.addView(row)
-                    }
-                }
-
-                // Compact Speak / Copy footer inside finished bubble
-                if (msg.text != "Thinking...") {
-                    val actionsRow = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.END
-                        setPadding(0, (10 * density).toInt(), 0, 0)
-                    }
-                    val speakBtn = TextView(this).apply {
-                        text = "Listen"
-                        textSize = 11.5f
-                        setTypeface(interFont ?: Typeface.SANS_SERIF, Typeface.BOLD)
-                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
-                        setPadding((8 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (2 * density).toInt())
-                        isClickable = true
-                    }
-                    EditorialMotion.attachSpringPress(speakBtn)
-                    speakBtn.setOnClickListener {
-                        localTts?.speak(msg.text, TextToSpeech.QUEUE_FLUSH, null, "replay-${System.currentTimeMillis()}")
-                    }
-                    val copyBtn = TextView(this).apply {
-                        text = "Copy"
-                        textSize = 11.5f
-                        setTypeface(interFont ?: Typeface.SANS_SERIF, Typeface.BOLD)
-                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
-                        setPadding((8 * density).toInt(), (4 * density).toInt(), 0, (2 * density).toInt())
-                        isClickable = true
-                    }
-                    EditorialMotion.attachSpringPress(copyBtn)
-                    copyBtn.setOnClickListener {
-                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("nova_reply", msg.text))
-                        Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
-                    }
-                    actionsRow.addView(speakBtn)
-                    actionsRow.addView(copyBtn)
-                    outer.addView(actionsRow)
-                }
-
-                chatMessagesContainer.addView(outer)
-                EditorialMotion.animateRowEntrance(outer, idx)
+        val snapshot = activeThread.toList()
+        chatAdapter.submitList(snapshot) {
+            if (snapshot.isNotEmpty()) {
+                chatRecyclerView.scrollToPosition(snapshot.lastIndex)
             }
         }
-        chatScrollView.post { chatScrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun handlePickedDocument(uri: Uri) {
         Toast.makeText(this, "Reading document...", Toast.LENGTH_SHORT).show()
-        activeThread.add(ConvoMsg(isUser = true, text = "Selected file for Document AI"))
+        activeThread.add(ChatMessage(isUser = true, text = "Selected file for Document AI"))
         navigateTo(Screen.CONVERSATION, forward = true)
         val placeholder = addStreamingAssistantPlaceholder("Document AI & Vault")
         thread {
@@ -1613,8 +1511,9 @@ class MainActivity : AppCompatActivity() {
                 EditorialMotion.attachSpringPress(row)
                 row.setOnClickListener {
                     activeThread.clear()
-                    activeThread.add(ConvoMsg(isUser = true, text = item.heard, timestampMs = item.time))
-                    activeThread.add(ConvoMsg(isUser = false, text = item.reply, modelTag = "Saved Thread", timestampMs = item.time))
+                    activeThread.add(ChatMessage(isUser = true, text = item.heard, timestampMs = item.time))
+                    activeThread.add(ChatMessage(isUser = false, text = item.reply, modelTag = "Saved Thread", timestampMs = item.time))
+                    GeminiClient.restoreChatHistory(listOf(item.heard to item.reply))
                     chatThreadTitle.text = item.heard.take(28)
                     navigateTo(Screen.CONVERSATION, forward = true)
                 }

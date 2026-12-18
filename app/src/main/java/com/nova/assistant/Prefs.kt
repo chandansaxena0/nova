@@ -175,7 +175,8 @@ object Prefs {
     fun geminiModel(c: Context): String {
         val m = p(c).getString("gemini_model", "")?.trim().orEmpty()
         val deprecated = setOf(
-            "", "gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite",
+            "", "gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash",
+            "gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite",
             "gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.5-flash-8b", "gemini-pro", "gemini-1.0-pro"
         )
         return if (m.lowercase() in deprecated) GeminiClient.DEFAULT_MODEL else m
@@ -567,6 +568,18 @@ object Prefs {
     fun autoSendCrossApp(c: Context): Boolean = p(c).getBoolean("auto_send_cross_app", false)
     fun setAutoSendCrossApp(c: Context, enabled: Boolean) {
         p(c).edit().putBoolean("auto_send_cross_app", enabled).apply()
+    }
+
+    /** v17.0: Ask voice/tap confirmation before sensitive actions (calls, SMS, WhatsApp). Default true. */
+    fun sensitiveActionGuard(c: Context): Boolean = p(c).getBoolean("sensitive_action_guard", true)
+    fun setSensitiveActionGuard(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("sensitive_action_guard", enabled).apply()
+    }
+
+    /** v17.0: Automatically reduce wake-word polling aggressiveness when screen is off to save battery. */
+    fun screenOffBatterySaver(c: Context): Boolean = p(c).getBoolean("screen_off_battery_saver", true)
+    fun setScreenOffBatterySaver(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("screen_off_battery_saver", enabled).apply()
     }
 
     /** Clears all locally stored keys, memories, history, expenses, vault docs, and user profile. */

@@ -19,13 +19,11 @@ import java.net.UnknownHostException
  */
 object GeminiClient {
 
-    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
-    private val FALLBACK_MODELS = listOf(
-        "gemini-3.5-flash-lite",
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
+    const val DEFAULT_MODEL = "gemini-2.5-flash-lite"
+    val FALLBACK_MODELS = listOf(
         "gemini-2.5-flash-lite",
-        "gemini-2.5-flash"
+        "gemini-2.5-flash",
+        "gemini-2.5-pro"
     )
 
     data class TestOutcome(val ok: Boolean, val workingModel: String, val message: String)
@@ -48,6 +46,21 @@ object GeminiClient {
     fun clearChatHistory() {
         synchronized(chatHistory) { chatHistory.clear() }
     }
+
+    /** Restores recent conversation turns from persistent SQLite history (NovaMemoryDb). */
+    fun restoreChatHistory(exchanges: List<Pair<String, String>>) {
+        synchronized(chatHistory) {
+            chatHistory.clear()
+            exchanges.takeLast(7).forEach { (userText, replyText) ->
+                if (userText.isNotBlank() && replyText.isNotBlank()) {
+                    chatHistory.add(ChatTurn("user", userText))
+                    chatHistory.add(ChatTurn("model", replyText))
+                }
+            }
+        }
+    }
+
+    fun chatHistorySize(): Int = synchronized(chatHistory) { chatHistory.size }
 
     private fun generationConfig(model: String, temp: Double, maxTokens: Int, jsonMode: Boolean = false): JSONObject {
         val cfg = JSONObject()
@@ -667,39 +680,21 @@ $mem
         val payload = body.toString().toByteArray(Charsets.UTF_8)
 
         fun tryOnce(useBearer: Boolean): Pair<Int, String> {
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 10000
-                readTimeout = 45000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "text/event-stream")
-                if (useBearer) setRequestProperty("Authorization", "Bearer $key")
-                else setRequestProperty("x-goog-api-key", key)
+            val headers = if (useBearer) mapOf("Authorization" to "Bearer $key")
+            else mapOf("x-goog-api-key" to key)
+            val sb = StringBuilder()
+            val resp = HttpClient.postSseStream(
+                url = url.toString(),
+                jsonBody = body.toString(),
+                headers = headers
+            ) { payloadLine ->
+                if (AiRouter.isCancelled()) throw RuntimeException("Request cancelled")
+                val chunk = parseGeminiSseLine("data: $payloadLine") ?: return@postSseStream
+                sb.append(chunk)
+                onDelta(chunk)
             }
-            AiRouter.registerActiveConnection(conn)
-            try {
-                conn.outputStream.use { it.write(payload) }
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                    return code to err
-                }
-                val sb = StringBuilder()
-                BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-                    while (true) {
-                        if (AiRouter.isCancelled()) throw RuntimeException("Request cancelled")
-                        val line = reader.readLine() ?: break
-                        val chunk = parseGeminiSseLine(line) ?: continue
-                        sb.append(chunk)
-                        onDelta(chunk)
-                    }
-                }
-                return code to sb.toString().trim()
-            } finally {
-                AiRouter.clearActiveConnection(conn)
-                conn.disconnect()
-            }
+            if (resp.code !in 200..299) return resp.code to resp.body
+            return resp.code to sb.toString().trim()
         }
 
         val first = tryOnce(useBearer = false)
@@ -769,16 +764,12 @@ $mem
         val payload = body.toString().toByteArray(Charsets.UTF_8)
 
         // Attempt 1: standard x-goog-api-key header
-        val first = attemptHttpPost(url, payload) { conn ->
-            conn.setRequestProperty("x-goog-api-key", key)
-        }
+        val first = attemptHttpPost(url, payload, "x-goog-api-key" to key)
         if (first.code in 200..299) return first.body
 
         // Attempt 2: for newer AQ. Authorization keys that expect Bearer auth
         if (first.code == 401 || first.code == 403 || first.body.contains("ACCESS_TOKEN_TYPE_UNSUPPORTED", true)) {
-            val second = attemptHttpPost(url, payload) { conn ->
-                conn.setRequestProperty("Authorization", "Bearer $key")
-            }
+            val second = attemptHttpPost(url, payload, "Authorization" to "Bearer $key")
             if (second.code in 200..299) return second.body
             throwRuntimeError(second.code, second.body)
         }
@@ -789,26 +780,13 @@ $mem
 
     private data class HttpResp(val code: Int, val body: String)
 
-    private fun attemptHttpPost(url: URL, payload: ByteArray, configureAuth: (HttpURLConnection) -> Unit): HttpResp {
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 10000
-            readTimeout = 25000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            configureAuth(this)
-        }
-        AiRouter.registerActiveConnection(conn)
-        try {
-            conn.outputStream.use { it.write(payload) }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            return HttpResp(code, text)
-        } finally {
-            AiRouter.clearActiveConnection(conn)
-            conn.disconnect()
-        }
+    private fun attemptHttpPost(url: URL, payload: ByteArray, authHeader: Pair<String, String>): HttpResp {
+        val resp = HttpClient.postJson(
+            url = url.toString(),
+            jsonBody = String(payload, Charsets.UTF_8),
+            headers = mapOf(authHeader)
+        )
+        return HttpResp(resp.code, resp.body)
     }
 
     private fun throwRuntimeError(code: Int, text: String) {
