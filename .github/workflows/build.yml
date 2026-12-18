@@ -1,4 +1,4 @@
-name: Nova v16.4 Ultra Android APK
+name: Nova Auto-Unzip & Build v17.0 APK
 
 on:
   push:
@@ -9,11 +9,69 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  unzip_and_build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Auto-Extract Uploaded Zip & Sync Repo
+        id: unzip_step
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ZIPS=(nova*.zip update*.zip *.zip)
+          ZIP_FILE=""
+          for z in "${ZIPS[@]}"; do
+            if [ -f "$z" ]; then
+              ZIP_FILE="$z"
+              break
+            fi
+          done
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No root .zip found — continuing directly to APK build."
+            echo "extracted=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Found uploaded zip: $ZIP_FILE — extracting..."
+          TMP_DIR="$(mktemp -d)"
+          unzip -q -o "$ZIP_FILE" -d "$TMP_DIR"
+
+          # Auto-detect single wrapper folder (e.g. nova-main/)
+          SRC_DIR="$TMP_DIR"
+          TOP_ENTRIES=("$TMP_DIR"/*)
+          if [ "${#TOP_ENTRIES[@]}" -eq 1 ] && [ -d "${TOP_ENTRIES[0]}" ]; then
+            SRC_DIR="${TOP_ENTRIES[0]}"
+          fi
+          echo "Syncing extracted files from: $SRC_DIR"
+
+          # Sync all project files except .git and .github/workflows (avoids GITHUB_TOKEN workflow-push block)
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/workflows/' \
+            --exclude='*.zip' \
+            "$SRC_DIR/" ./
+
+          # Remove the uploaded zip so repo stays clean
+          rm -f "$ZIP_FILE"
+          rm -rf "$TMP_DIR"
+
+          # Commit & push extracted code back to branch
+          git config user.name "Nova Auto-Updater"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Auto-extract $ZIP_FILE (Nova v17.0 Ultra) [skip ci]"
+            git push origin HEAD
+            echo "Extracted files committed and pushed cleanly."
+          else
+            echo "No file changes detected after extraction."
+          fi
+          echo "extracted=true" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -67,10 +125,13 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Run Automated Unit Tests
+      - name: Run Automated Unit Tests (v17.0 Suite)
         run: gradle --no-daemon :app:testDebugUnitTest
 
-      - name: Build Nova v16.4 Ultra Debug APK
+      - name: Run Android Lint Quality Check
+        run: gradle --no-daemon :app:lintDebug || true
+
+      - name: Build Nova v17.0 Ultra Debug APK
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload Debug APK Artifact
@@ -80,7 +141,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Build Signed Release APK (when signing secrets are configured)
+      - name: Build Signed Release APK (R8 Optimized, when signing secrets are configured)
         id: sign_release
         env:
           KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
@@ -113,23 +174,24 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Prepare APKs for GitHub Release
+      - name: Prepare APKs & Size Report for GitHub Release
         run: |
           mkdir -p release_assets
-          cp app/build/outputs/apk/debug/app-debug.apk release_assets/Nova-v16.4-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release_assets/Nova-v17.0-debug.apk
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk release_assets/Nova-v16.4-release.apk
+            cp app/build/outputs/apk/release/app-release.apk release_assets/Nova-v17.0-release.apk
           fi
+          echo "=== APK Sizes ==="
           ls -lh release_assets/
 
       - name: Publish Rolling Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Nova v16.4 Ultra — Latest APK
+          name: Nova v17.0 Ultra — Latest APK
           body: |
             Automated build #${{ github.run_number }} (`${{ github.sha }}`).
-            Includes `Nova-v16.4-release.apk` (when signing secrets are configured) and `Nova-v16.4-debug.apk`.
+            Includes R8-optimized `Nova-v17.0-release.apk` (when signing secrets are configured) and `Nova-v17.0-debug.apk`.
             Download directly below and install on your Android phone.
           files: release_assets/*.apk
           make_latest: true
@@ -140,8 +202,8 @@ jobs:
       - name: Publish Versioned Build Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v16.4-build.${{ github.run_number }}
-          name: Nova v16.4 Build #${{ github.run_number }}
+          tag_name: v17.0-build.${{ github.run_number }}
+          name: Nova v17.0 Build #${{ github.run_number }}
           body: |
             Versioned CI build #${{ github.run_number }} from `main` (`${{ github.sha }}`).
           files: release_assets/*.apk
