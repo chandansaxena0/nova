@@ -161,6 +161,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var trackAutoSendCrossApp: FrameLayout
     private lateinit var thumbAutoSendCrossApp: View
     private lateinit var subtitleAutoSendCrossApp: TextView
+    private lateinit var trackWaRemoteTrigger: FrameLayout
+    private lateinit var thumbWaRemoteTrigger: View
+    private lateinit var subtitleWaRemoteTrigger: TextView
+    private lateinit var trackWaAwayMode: FrameLayout
+    private lateinit var thumbWaAwayMode: View
+    private lateinit var subtitleWaAwayMode: TextView
+    private lateinit var settingsWaTrustedValue: TextView
     private lateinit var trackPrivacyMode: FrameLayout
     private lateinit var thumbPrivacyMode: View
     private lateinit var trackLowBattery: FrameLayout
@@ -287,6 +294,10 @@ class MainActivity : AppCompatActivity() {
         } else if (intent.getBooleanExtra("open_permissions", false)) {
             intent.removeExtra("open_permissions")
             showScreenImmediate(Screen.PERMISSIONS)
+        } else if (intent.getBooleanExtra("open_conversation", false)) {
+            handleOpenConversationIntent(intent)
+            showScreenImmediate(Screen.CONVERSATION)
+            renderConversationThread()
         } else {
             runSplashSequence()
         }
@@ -298,6 +309,24 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra("open_permissions", false)) {
             intent.removeExtra("open_permissions")
             navigateTo(Screen.PERMISSIONS, forward = true)
+        } else if (intent.getBooleanExtra("open_conversation", false)) {
+            handleOpenConversationIntent(intent)
+            navigateTo(Screen.CONVERSATION, forward = true)
+        }
+    }
+
+    private fun handleOpenConversationIntent(intent: Intent) {
+        intent.removeExtra("open_conversation")
+        val sTitle = intent.getStringExtra("summary_title").orEmpty().trim()
+        val sBody = intent.getStringExtra("summary_body").orEmpty().trim()
+        intent.removeExtra("summary_title")
+        intent.removeExtra("summary_body")
+        if (sTitle.isNotBlank() || sBody.isNotBlank()) {
+            val formatted = if (sTitle.isNotBlank() && sBody.isNotBlank()) "**$sTitle**\n$sBody" else sTitle.ifBlank { sBody }
+            if (activeThread.lastOrNull()?.text != formatted) {
+                activeThread.add(ChatMessage(isUser = false, text = formatted, modelTag = "Nova Autopilot"))
+            }
+            chatThreadTitle.text = sTitle.ifBlank { "Autopilot Summary" }.take(28)
         }
     }
 
@@ -412,6 +441,13 @@ class MainActivity : AppCompatActivity() {
         trackAutoSendCrossApp = findViewById(R.id.trackAutoSendCrossApp)
         thumbAutoSendCrossApp = findViewById(R.id.thumbAutoSendCrossApp)
         subtitleAutoSendCrossApp = findViewById(R.id.subtitleAutoSendCrossApp)
+        trackWaRemoteTrigger = findViewById(R.id.trackWaRemoteTrigger)
+        thumbWaRemoteTrigger = findViewById(R.id.thumbWaRemoteTrigger)
+        subtitleWaRemoteTrigger = findViewById(R.id.subtitleWaRemoteTrigger)
+        trackWaAwayMode = findViewById(R.id.trackWaAwayMode)
+        thumbWaAwayMode = findViewById(R.id.thumbWaAwayMode)
+        subtitleWaAwayMode = findViewById(R.id.subtitleWaAwayMode)
+        settingsWaTrustedValue = findViewById(R.id.settingsWaTrustedValue)
         trackPrivacyMode = findViewById(R.id.trackPrivacyMode)
         thumbPrivacyMode = findViewById(R.id.thumbPrivacyMode)
         trackLowBattery = findViewById(R.id.trackLowBattery)
@@ -736,6 +772,23 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "Ask confirmation before final Send (Payments always blocked)"
             }
+        }
+        bindToggleRow(R.id.rowToggleWaRemoteTrigger, { Prefs.whatsappRemoteTriggerEnabled(this) }) { v ->
+            Prefs.setWhatsappRemoteTriggerEnabled(this, v)
+            EditorialMotion.renderToggleVisual(this, trackWaRemoteTrigger, thumbWaRemoteTrigger, v, true)
+            if (v && !NovaNotificationListener.connected) {
+                Toast.makeText(this, "Enable Notification Access in Permissions for WhatsApp Trigger", Toast.LENGTH_LONG).show()
+            }
+        }
+        bindToggleRow(R.id.rowToggleWaAwayMode, { Prefs.whatsappAwayAutoReplyEnabled(this) }) { v ->
+            Prefs.setWhatsappAwayAutoReplyEnabled(this, v)
+            EditorialMotion.renderToggleVisual(this, trackWaAwayMode, thumbWaAwayMode, v, true)
+            if (v && !NovaNotificationListener.connected) {
+                Toast.makeText(this, "Enable Notification Access in Permissions for Away Auto-Reply", Toast.LENGTH_LONG).show()
+            }
+        }
+        findViewById<View>(R.id.rowWaAutomationConfig).setOnClickListener {
+            EditorialHubSheets.showWhatsAppAutomationSheet(this)
         }
         bindToggleRow(R.id.rowTogglePrivacyMode, { Prefs.privacyPaused(this) }) { v ->
             if (v) ActionExecutor.pauseEverything(this) else ActionExecutor.resumeFromPrivacyPause(this)
@@ -1211,6 +1264,26 @@ class MainActivity : AppCompatActivity() {
                     "Sensitive action confirmation guard OFF kar diya hai."
                 }
                 CommandIntentRegistry.SystemIntent.AI_HEALTH_REPORT -> AiRouter.usageAndHealthSummary(this)
+                CommandIntentRegistry.SystemIntent.ENABLE_WHATSAPP_AWAY -> {
+                    Prefs.setWhatsappAwayAutoReplyEnabled(this, true)
+                    refreshSettingsUi()
+                    "WhatsApp Away Auto-Reply mode ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_WHATSAPP_AWAY -> {
+                    Prefs.setWhatsappAwayAutoReplyEnabled(this, false)
+                    refreshSettingsUi()
+                    "WhatsApp Away Auto-Reply mode OFF kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.ENABLE_WHATSAPP_REMOTE -> {
+                    Prefs.setWhatsappRemoteTriggerEnabled(this, true)
+                    refreshSettingsUi()
+                    "WhatsApp Remote Command Trigger ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_WHATSAPP_REMOTE -> {
+                    Prefs.setWhatsappRemoteTriggerEnabled(this, false)
+                    refreshSettingsUi()
+                    "WhatsApp Remote Command Trigger OFF kar diya hai."
+                }
             }
             appendAssistantReply(reply, "Nova System", speak = isVoice)
             return
@@ -1585,6 +1658,21 @@ class MainActivity : AppCompatActivity() {
         } else {
             "Ask confirmation before final Send (Payments always blocked)"
         }
+        val waRemoteOn = Prefs.whatsappRemoteTriggerEnabled(this)
+        EditorialMotion.renderToggleVisual(this, trackWaRemoteTrigger, thumbWaRemoteTrigger, waRemoteOn, false)
+        subtitleWaRemoteTrigger.text = if (waRemoteOn) {
+            "Trusted: ${Prefs.whatsappTrustedSenders(this).ifBlank { "Prefixes nova:/play/song" }}"
+        } else {
+            "Run commands from trusted WhatsApp contacts"
+        }
+        val waAwayOn = Prefs.whatsappAwayAutoReplyEnabled(this)
+        EditorialMotion.renderToggleVisual(this, trackWaAwayMode, thumbWaAwayMode, waAwayOn, false)
+        subtitleWaAwayMode.text = if (waAwayOn) {
+            "Active (1:1 Hinglish auto-reply · 20s cooldown)"
+        } else {
+            "Polite 1:1 Hinglish AI reply with 20s anti-loop guard"
+        }
+        settingsWaTrustedValue.text = Prefs.whatsappTrustedSenders(this).ifBlank { "Configure" }.take(22)
         EditorialMotion.renderToggleVisual(this, trackPrivacyMode, thumbPrivacyMode, Prefs.privacyPaused(this), false)
         EditorialMotion.renderToggleVisual(this, trackLowBattery, thumbLowBattery, Prefs.lowBatteryAlert(this), false)
         EditorialMotion.renderToggleVisual(this, trackHeadsetMusic, thumbHeadsetMusic, Prefs.headsetAutoMusic(this), false)

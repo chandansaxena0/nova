@@ -254,14 +254,21 @@ object ActionExecutor {
     }
 
     private fun executeInternal(context: Context, index: AppIndex, c: Command): String {
-        val guard = SensitiveActionGuard.evaluate(
-            action = c.kind.name.lowercase(Locale.ROOT),
-            target = c.contact.ifBlank { c.app?.label.orEmpty() },
-            body = c.body.ifBlank { c.query }.ifBlank { c.heard },
-            guardEnabled = Prefs.sensitiveActionGuard(context)
-        )
-        if (guard.risk == SensitiveActionGuard.RiskLevel.ALWAYS_BLOCKED) {
-            return "Security Guard: ${guard.reason}"
+        if (c.kind == Kind.AGENT) {
+            val rawIntent = c.heard.ifBlank { c.body }.ifBlank { c.query }
+            if (SensitiveActionGuard.isHardBlockedGoal(rawIntent)) {
+                return "Security Guard: Paise transfer, UPI PIN, password, CVV ya factory reset jaise high-risk kaam Nova nahi karta."
+            }
+        } else {
+            val guard = SensitiveActionGuard.evaluate(
+                action = c.kind.name.lowercase(Locale.ROOT),
+                target = c.contact.ifBlank { c.app?.label.orEmpty() },
+                body = c.body.ifBlank { c.query }.ifBlank { c.heard },
+                guardEnabled = Prefs.sensitiveActionGuard(context)
+            )
+            if (guard.risk == SensitiveActionGuard.RiskLevel.ALWAYS_BLOCKED) {
+                return "Security Guard: ${guard.reason}"
+            }
         }
         return MainAssistantAgent.dispatch(context, index, c) { cmd ->
             executeCorePhoneAction(context, index, cmd)
@@ -285,7 +292,12 @@ object ActionExecutor {
         Kind.DATE_TIME -> currentDateTime()
         Kind.CLIPBOARD -> handleClipboard(context, c.query)
         Kind.EMERGENCY -> handleEmergency(context, c.query)
-        Kind.AGENT -> startAgent(context, c.body, c.app?.label.orEmpty())
+        Kind.AGENT -> startAgent(
+            context = context,
+            goal = c.autopilotPlan?.goal?.ifBlank { c.body } ?: c.body,
+            initialAppHint = c.autopilotPlan?.targetApp?.ifBlank { c.app?.label.orEmpty() } ?: c.app?.label.orEmpty(),
+            plan = c.autopilotPlan
+        )
         else -> "Sorry, I did not understand that command."
     }
 
@@ -770,7 +782,12 @@ object ActionExecutor {
         if (mode == "off") resumeFromPrivacyPause(context) else pauseEverything(context)
 
     // ---- Helpers ----
-    private fun startAgent(context: Context, goal: String, initialAppHint: String = ""): String {
+    private fun startAgent(
+        context: Context,
+        goal: String,
+        initialAppHint: String = "",
+        plan: AutopilotPlan? = null
+    ): String {
         val provider = AiRouter.resolveProviderChain(context, AiTaskType.REASONING).firstOrNull()
             ?: Prefs.aiProvider(context)
         val key = Prefs.aiKey(context, provider).ifEmpty { Prefs.activeKey(context) }
@@ -807,9 +824,12 @@ object ActionExecutor {
                     model = model,
                     provider = provider,
                     customBaseUrl = customUrl,
-                    initialAppHint = initialAppHint
+                    initialAppHint = initialAppHint,
+                    subGoals = plan?.subGoals.orEmpty(),
+                    initialSpeech = plan?.initialSpeech.orEmpty()
                 )
-                "Nova is working on: $goal"
+                plan?.initialSpeech?.ifBlank { "Nova Autopilot shuru ho gaya: $goal" }
+                    ?: "Nova is working on: $goal"
             }
         }
     }

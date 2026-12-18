@@ -1,4 +1,4 @@
-# Nova v17.0 Ultra — Safe R8 / ProGuard Configuration
+# Nova v18.0 Ultra Autopilot — Safe R8 / ProGuard Configuration
 -optimizationpasses 2
 -dontobfuscate
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
@@ -12,6 +12,11 @@
 -keep public class com.nova.assistant.NovaApp { *; }
 -keep public class com.nova.assistant.VoiceWaveformView { *; }
 -keep public class com.nova.assistant.EdgeGlowView { *; }
+-keep public class com.nova.assistant.TargetHighlightOverlay { *; }
+-keep public class com.nova.assistant.UiScreenMapper { *; }
+-keep public class com.nova.assistant.IndexedScreenGraph { *; }
+-keep public class com.nova.assistant.IndexedUiNode { *; }
+-keep public class com.nova.assistant.AutopilotPlan { *; }
 
 # Keep WebView JavascriptInterface methods
 -keepclassmembers class * {

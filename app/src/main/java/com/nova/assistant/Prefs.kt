@@ -582,6 +582,42 @@ object Prefs {
         p(c).edit().putBoolean("screen_off_battery_saver", enabled).apply()
     }
 
+    // ---- Nova v18.0 Ultra Autopilot & WhatsApp Automation Preferences ----
+    fun autopilotVoiceMuted(c: Context): Boolean = p(c).getBoolean("autopilot_voice_muted", false)
+    fun setAutopilotVoiceMuted(c: Context, muted: Boolean) {
+        p(c).edit().putBoolean("autopilot_voice_muted", muted).apply()
+    }
+
+    /** Opt-in WhatsApp Remote Command Trigger (default OFF for privacy). */
+    fun whatsappRemoteTriggerEnabled(c: Context): Boolean = p(c).getBoolean("whatsapp_remote_trigger_enabled", false)
+    fun setWhatsappRemoteTriggerEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("whatsapp_remote_trigger_enabled", enabled).apply()
+    }
+
+    fun whatsappTrustedSenders(c: Context): String = p(c).getString("whatsapp_trusted_senders", "").orEmpty().trim()
+    fun setWhatsappTrustedSenders(c: Context, rawCsv: String) {
+        p(c).edit().putString("whatsapp_trusted_senders", rawCsv.trim().take(400)).apply()
+    }
+
+    fun whatsappTrustedSenderList(c: Context): List<String> =
+        whatsappTrustedSenders(c).split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Opt-in WhatsApp Away Auto-Reply Mode (default OFF for privacy). */
+    fun whatsappAwayAutoReplyEnabled(c: Context): Boolean = p(c).getBoolean("whatsapp_away_autoreply_enabled", false)
+    fun setWhatsappAwayAutoReplyEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("whatsapp_away_autoreply_enabled", enabled).apply()
+    }
+
+    fun whatsappAwayAllowGroups(c: Context): Boolean = p(c).getBoolean("whatsapp_away_allow_groups", false)
+    fun setWhatsappAwayAllowGroups(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("whatsapp_away_allow_groups", enabled).apply()
+    }
+
+    fun whatsappAwayCustomMessage(c: Context): String = p(c).getString("whatsapp_away_custom_msg", "").orEmpty().trim()
+    fun setWhatsappAwayCustomMessage(c: Context, msg: String) {
+        p(c).edit().putString("whatsapp_away_custom_msg", msg.trim().take(240)).apply()
+    }
+
     /** Clears all locally stored keys, memories, history, expenses, vault docs, and user profile. */
     fun clearAllLocalData(c: Context) {
         runCatching { GeminiClient.clearChatHistory() }
@@ -606,6 +642,10 @@ object Prefs {
             .remove("github_token")
             .remove("emergency_name")
             .remove("emergency_number")
+            .remove("whatsapp_trusted_senders")
+            .remove("whatsapp_away_custom_msg")
+            .putBoolean("whatsapp_remote_trigger_enabled", false)
+            .putBoolean("whatsapp_away_autoreply_enabled", false)
             .apply()
     }
 }

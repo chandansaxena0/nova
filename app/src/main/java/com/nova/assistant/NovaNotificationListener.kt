@@ -4,16 +4,21 @@ import android.app.Notification
 import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.thread
 
 /**
- * Notification Intelligence Engine:
+ * Notification Intelligence & WhatsApp Automation Engine (Nova v18.0):
  * - Captures active non-ongoing notifications across apps (grouped by app, classified by importance).
  * - Masks sensitive OTP digits automatically when summarizing aloud.
  * - Supports confirmed inline RemoteInput replies for WhatsApp / chat notifications.
+ * - Opt-in WhatsApp Remote Command Trigger (trusted senders / trigger prefixes -> Resolver -> ActionExecutor/Autopilot).
+ * - Opt-in WhatsApp Away Auto-Reply Mode with strict group-ignore, self/system filter, 20s cooldown & max-5 session guard.
  */
 class NovaNotificationListener : NotificationListenerService() {
 
@@ -37,11 +42,199 @@ class NovaNotificationListener : NotificationListenerService() {
     )
 
     companion object {
+        const val AWAY_COOLDOWN_MS = 20_000L
+        const val MAX_AWAY_REPLIES_PER_CONTACT = 5
+
         @Volatile
         var connected = false
 
         private val messages = LinkedHashMap<String, ChatMessage>()
         private val allNotifs = LinkedHashMap<String, NotifItem>()
+
+        // Deduplication & anti-loop session tracking
+        private val recentDispatchedHashes = ConcurrentHashMap<String, Long>()
+        private data class AwayContactCounter(val lastReplyAtMs: Long, val count: Int)
+        private val awaySessionStats = ConcurrentHashMap<String, AwayContactCounter>()
+
+        private val SYSTEM_OR_SELF_SENDERS = setOf(
+            "you", "whatsapp", "whatsapp web", "whatsapp business", "checking for new messages",
+            "backup", "security code", "missed voice calls", "missed video calls"
+        )
+
+        private val SYSTEM_OR_IGNORED_TEXTS = listOf(
+            "this message was deleted",
+            "you deleted this message",
+            "checking for new messages",
+            "missed voice call",
+            "missed video call",
+            "waiting for this message",
+            "messages and calls are end-to-end encrypted"
+        )
+
+        private val AUTO_REPLY_LOOP_MARKERS = listOf(
+            "[nova auto-reply]",
+            "[auto-reply]",
+            "nova away mode",
+            "away mode active",
+            "automated reply"
+        )
+
+        fun isWhatsAppPackage(pkg: String): Boolean =
+            pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
+
+        fun isLikelyGroupTitle(title: String, messageText: String = ""): Boolean {
+            val t = title.trim()
+            if (t.isEmpty()) return false
+            // WhatsApp group notifications commonly appear as "Group Name: Sender" or "Group (3 messages): Sender"
+            if (Regex("^.+\\(\\d+\\s+messages?\\).*$", RegexOption.IGNORE_CASE).containsMatchIn(t)) return true
+            if (t.contains(": ") && !t.startsWith("http", ignoreCase = true)) return true
+            if (Regex("^~?[A-Za-z0-9 ._]{2,30}:\\s+.+").containsMatchIn(messageText.trim())) return true
+            return false
+        }
+
+        fun isSystemOrSelfNotification(sender: String, messageText: String): Boolean {
+            val s = sender.trim().lowercase(Locale.ROOT)
+            val m = messageText.trim().lowercase(Locale.ROOT)
+            if (s.isEmpty() || m.isEmpty()) return true
+            if (s in SYSTEM_OR_SELF_SENDERS) return true
+            if (SYSTEM_OR_IGNORED_TEXTS.any { m.contains(it) }) return true
+            // Ignore OTP / verification messages for auto-reply/trigger safety
+            if ((m.contains("otp") || m.contains("verification code")) && Regex("\\b\\d{4,8}\\b").containsMatchIn(m)) {
+                return true
+            }
+            return false
+        }
+
+        fun isLikelyAutoReplyLoop(messageText: String): Boolean {
+            val m = messageText.trim().lowercase(Locale.ROOT)
+            return AUTO_REPLY_LOOP_MARKERS.any { m.contains(it) }
+        }
+
+        data class RemoteTriggerDecision(
+            val shouldDispatch: Boolean,
+            val commandText: String = "",
+            val reason: String = ""
+        )
+
+        /**
+         * Pure-JVM evaluator for WhatsApp Remote Command Triggers.
+         * Triggers ONLY when enabled, not a group chat, not self/system, and either:
+         * - sender matches a user-configured trusted contact name (e.g. "Tony Stark" or "Self"), OR
+         * - message starts with trigger prefix ("nova:" / "play " / "song ").
+         */
+        fun evaluateRemoteTrigger(
+            pkg: String,
+            sender: String,
+            messageText: String,
+            isGroup: Boolean,
+            enabled: Boolean,
+            trustedSenders: List<String>,
+            selfUserName: String = ""
+        ): RemoteTriggerDecision {
+            if (!enabled) return RemoteTriggerDecision(false, reason = "Remote trigger disabled")
+            if (!isWhatsAppPackage(pkg)) return RemoteTriggerDecision(false, reason = "Not WhatsApp")
+            if (isGroup) return RemoteTriggerDecision(false, reason = "Group chat ignored")
+            if (isSystemOrSelfNotification(sender, messageText)) {
+                return RemoteTriggerDecision(false, reason = "System/self/empty notification ignored")
+            }
+            if (isLikelyAutoReplyLoop(messageText)) {
+                return RemoteTriggerDecision(false, reason = "Auto-reply marker ignored")
+            }
+
+            val cleanSender = HinglishConverter.toHinglish(sender).trim()
+            val senderKey = Normalizer.key(cleanSender)
+            val isTrusted = trustedSenders.any { rawTrusted ->
+                val t = rawTrusted.trim()
+                if (t.isEmpty()) return@any false
+                if (t.equals("self", ignoreCase = true)) {
+                    val userKey = Normalizer.key(selfUserName)
+                    senderKey == "you" || senderKey == "self" || senderKey == "me" ||
+                        (userKey.length >= 2 && Normalizer.similarity(userKey, senderKey) >= 0.80)
+                } else {
+                    val tk = Normalizer.key(HinglishConverter.toHinglish(t))
+                    tk.isNotEmpty() && (
+                        cleanSender.equals(t, ignoreCase = true) ||
+                            Normalizer.similarity(tk, senderKey) >= 0.78
+                        )
+                }
+            }
+
+            val rawMsg = HinglishConverter.toHinglish(messageText).trim()
+            val lower = rawMsg.lowercase(Locale.ROOT)
+            val hasPrefix = lower.startsWith("nova:") || lower.startsWith("nova ") ||
+                lower.startsWith("play ") || lower.startsWith("song ")
+
+            if (!isTrusted && !hasPrefix) {
+                return RemoteTriggerDecision(false, reason = "Sender not trusted and no trigger prefix")
+            }
+
+            var extracted = when {
+                lower.startsWith("nova:") -> rawMsg.substring(5).trim()
+                lower.startsWith("nova ") -> rawMsg.substring(5).trim()
+                lower.startsWith("song ") -> "play ${rawMsg.substring(5).trim()}"
+                else -> rawMsg
+            }
+            if (extracted.isBlank()) return RemoteTriggerDecision(false, reason = "Empty command after prefix")
+            if (SensitiveActionGuard.isHardBlockedGoal(extracted)) {
+                return RemoteTriggerDecision(false, reason = "Blocked by security guard")
+            }
+            return RemoteTriggerDecision(true, commandText = extracted, reason = if (isTrusted) "trusted_sender" else "prefix")
+        }
+
+        data class AwayReplyDecision(
+            val shouldReply: Boolean,
+            val reason: String = ""
+        )
+
+        /**
+         * Pure-JVM evaluator for WhatsApp Away Auto-Reply Mode with anti-loop & rate-limit guards:
+         * - Ignores group chats unless [allowGroups] is true
+         * - Ignores self/system/OTP/bot-loop messages
+         * - Enforces 20-second cooldown and max 5 auto-replies per contact per session
+         */
+        fun evaluateAwayAutoReply(
+            pkg: String,
+            sender: String,
+            messageText: String,
+            isGroup: Boolean,
+            allowGroups: Boolean,
+            awayEnabled: Boolean,
+            nowMs: Long = System.currentTimeMillis()
+        ): AwayReplyDecision {
+            if (!awayEnabled) return AwayReplyDecision(false, "Away mode off")
+            if (!isWhatsAppPackage(pkg)) return AwayReplyDecision(false, "Not WhatsApp")
+            if (isGroup && !allowGroups) return AwayReplyDecision(false, "Group chat ignored")
+            if (isSystemOrSelfNotification(sender, messageText)) return AwayReplyDecision(false, "System/self/OTP ignored")
+            if (isLikelyAutoReplyLoop(messageText)) return AwayReplyDecision(false, "Auto-reply anti-loop guard")
+
+            val key = Normalizer.key(HinglishConverter.toHinglish(sender))
+            if (key.isEmpty()) return AwayReplyDecision(false, "Empty sender key")
+            val stat = awaySessionStats[key]
+            if (stat != null) {
+                if (stat.count >= MAX_AWAY_REPLIES_PER_CONTACT) {
+                    return AwayReplyDecision(false, "Max $MAX_AWAY_REPLIES_PER_CONTACT replies reached for $sender")
+                }
+                if (nowMs - stat.lastReplyAtMs < AWAY_COOLDOWN_MS) {
+                    return AwayReplyDecision(false, "20s anti-loop cooldown active for $sender")
+                }
+            }
+            return AwayReplyDecision(true, "Allowed")
+        }
+
+        fun recordAwayReplySent(sender: String, nowMs: Long = System.currentTimeMillis()) {
+            val key = Normalizer.key(HinglishConverter.toHinglish(sender))
+            if (key.isEmpty()) return
+            val prev = awaySessionStats[key]
+            awaySessionStats[key] = AwayContactCounter(
+                lastReplyAtMs = nowMs,
+                count = (prev?.count ?: 0) + 1
+            )
+        }
+
+        fun resetAwaySessionGuards() {
+            awaySessionStats.clear()
+            recentDispatchedHashes.clear()
+        }
 
         fun latestMessages(onlyWhatsApp: Boolean = false): List<ChatMessage> = synchronized(messages) {
             messages.values
@@ -98,7 +291,6 @@ class NovaNotificationListener : NotificationListenerService() {
                 append("Grouped by app: $counts.")
             }
 
-            // If online + Gemini configured and many notifications exist, polish into a crisp spoken brief
             if (list.size >= 4 && PhoneInfoHelper.isOnline(context) && Prefs.hasAi(context)) {
                 val rawDigest = list.take(15).joinToString("\n") {
                     "[${if (it.important) "IMPORTANT" else "NORMAL"}] ${it.appLabel} | ${it.title}: ${maskOtp(it.text).take(90)}"
@@ -154,7 +346,7 @@ class NovaNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         connected = true
         try {
-            activeNotifications?.forEach { capture(it) }
+            activeNotifications?.forEach { capture(it, allowAutomation = false) }
         } catch (_: Exception) {}
     }
 
@@ -163,7 +355,7 @@ class NovaNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        capture(sbn)
+        capture(sbn, allowAutomation = true)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -171,7 +363,7 @@ class NovaNotificationListener : NotificationListenerService() {
         synchronized(allNotifs) { allNotifs.remove(sbn.key) }
     }
 
-    private fun capture(sbn: StatusBarNotification) {
+    private fun capture(sbn: StatusBarNotification, allowAutomation: Boolean) {
         val n = sbn.notification ?: return
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
@@ -183,7 +375,6 @@ class NovaNotificationListener : NotificationListenerService() {
             ?: ""
         if (title.isEmpty() && text.isEmpty()) return
 
-        // Track general non-ongoing notifications for Notification Intelligence
         if (!sbn.isOngoing) {
             val appLabel = resolveAppLabel(pkg)
             val combined = "$title $text".lowercase(Locale.ROOT)
@@ -211,27 +402,28 @@ class NovaNotificationListener : NotificationListenerService() {
             }
         }
 
-        // Track inline-replyable chat notifications
         val act = n.actions?.firstOrNull { a ->
             a.remoteInputs?.any { it.allowFreeFormInput } == true
         } ?: return
         if (title.isEmpty()) return
+
+        val chatMsg = ChatMessage(
+            key = sbn.key,
+            pkg = pkg,
+            sender = title,
+            messageText = text,
+            action = act,
+            time = sbn.postTime
+        )
         val isNewKey = synchronized(messages) { !messages.containsKey(sbn.key) }
         synchronized(messages) {
-            messages[sbn.key] = ChatMessage(
-                key = sbn.key,
-                pkg = pkg,
-                sender = title,
-                messageText = text,
-                action = act,
-                time = sbn.postTime
-            )
+            messages[sbn.key] = chatMsg
             while (messages.size > 30) {
                 val oldestKey = messages.keys.firstOrNull() ?: break
                 messages.remove(oldestKey)
             }
         }
-        // Auto-announce incoming chat message briefly when Bluetooth/wired earbuds are connected
+
         if (isNewKey && ListenService.running && !Prefs.privacyPaused(this) &&
             Prefs.headsetReadNotifs(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)
         ) {
@@ -243,6 +435,90 @@ class NovaNotificationListener : NotificationListenerService() {
                         .setAction(ListenService.ACTION_SPEAK_ALERT)
                         .putExtra("message", alert)
                 )
+            }
+        }
+
+        if (allowAutomation && !Prefs.privacyPaused(this) && isWhatsAppPackage(pkg)) {
+            val isGroup = (Build.VERSION.SDK_INT >= 28 && extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)) ||
+                isLikelyGroupTitle(title, text)
+            processWhatsAppAutomation(chatMsg, isGroup)
+        }
+    }
+
+    private fun processWhatsAppAutomation(chatMsg: ChatMessage, isGroup: Boolean) {
+        val now = System.currentTimeMillis()
+        val dedupHash = "${chatMsg.sender.lowercase(Locale.ROOT)}|${chatMsg.messageText.trim()}"
+        val prevAt = recentDispatchedHashes[dedupHash]
+        if (prevAt != null && now - prevAt < 8_000L) return
+        recentDispatchedHashes[dedupHash] = now
+
+        val appCtx = applicationContext
+
+        // 1) Opt-in WhatsApp Remote Command Trigger
+        val remoteDecision = evaluateRemoteTrigger(
+            pkg = chatMsg.pkg,
+            sender = chatMsg.sender,
+            messageText = chatMsg.messageText,
+            isGroup = isGroup,
+            enabled = Prefs.whatsappRemoteTriggerEnabled(appCtx),
+            trustedSenders = Prefs.whatsappTrustedSenderList(appCtx),
+            selfUserName = Prefs.userName(appCtx)
+        )
+        if (remoteDecision.shouldDispatch) {
+            thread {
+                runCatching {
+                    val idx = AppIndex(appCtx).apply { refresh(true) }
+                    val parser = CommandParser(idx)
+                    FloatingOrbService.postBubble(
+                        appCtx,
+                        "WhatsApp Trigger (${chatMsg.sender})",
+                        remoteDecision.commandText.take(80),
+                        8_000L
+                    )
+                    Resolver.resolve(appCtx, idx, parser, remoteDecision.commandText) { cmd ->
+                        thread {
+                            val reply = ActionExecutor.executeSync(appCtx, idx, cmd)
+                            NovaState.recordAgentStep("WhatsAppRemote", chatMsg.sender, "EXECUTED", reply.take(120))
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // 2) Opt-in WhatsApp Away Auto-Reply Mode
+        val awayDecision = evaluateAwayAutoReply(
+            pkg = chatMsg.pkg,
+            sender = chatMsg.sender,
+            messageText = chatMsg.messageText,
+            isGroup = isGroup,
+            allowGroups = Prefs.whatsappAwayAllowGroups(appCtx),
+            awayEnabled = Prefs.whatsappAwayAutoReplyEnabled(appCtx),
+            nowMs = now
+        )
+        if (awayDecision.shouldReply) {
+            recordAwayReplySent(chatMsg.sender, now)
+            thread {
+                runCatching {
+                    val customHint = Prefs.whatsappAwayCustomMessage(appCtx)
+                    val userPrompt = buildString {
+                        append("Sender: ").append(HinglishConverter.toHinglish(chatMsg.sender)).append('\n')
+                        append("Message: ").append(HinglishConverter.toHinglish(chatMsg.messageText)).append('\n')
+                        if (customHint.isNotBlank()) append("User status note: ").append(customHint).append('\n')
+                    }
+                    val sys = "You are Nova answering on WhatsApp while the user is in Away Mode. Write ONE short, warm, polite Hinglish reply (max 22 words, Roman script, zero markdown, never promise payments or OTPs)."
+                    val aiReply = if (PhoneInfoHelper.isOnline(appCtx) && Prefs.hasAi(appCtx)) {
+                        GeminiClient.askWithAgentPrompt(appCtx, sys, userPrompt, keepContext = false, maxTokens = 90)
+                    } else ""
+                    val cleanBody = if (aiReply.isBlank() || aiReply.startsWith("Gemini error") || aiReply.startsWith("No AI key")) {
+                        customHint.ifBlank { "Abhi phone se thoda door hoon, thodi der mein reply karta hoon." }
+                    } else {
+                        aiReply.trim()
+                    }
+                    val finalReply = "[Nova Auto-Reply] $cleanBody"
+                    val sendStatus = sendInlineReply(appCtx, chatMsg, finalReply)
+                    NovaState.recordAgentStep("WhatsAppAway", chatMsg.sender, "REPLIED", sendStatus.take(120))
+                }
             }
         }
     }

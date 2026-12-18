@@ -106,28 +106,96 @@ CRITICAL INTENT RULES:
 Output ONLY valid JSON.
 """.trimIndent()
 
+    private fun autopilotPlannerPrompt(labels: List<String>): String = """
+You are Nova's AI-First Intent & Autopilot Goal Planner for Indian Hindi/Hinglish/English voice commands.
+Understand messy, multi-sentence, or rambling natural speech (fix ASR typos like "rob locks"->"Roblox", "fomepe"->"PhonePe", "swigi"->"Swiggy").
+
+Choose ONE mode:
+1. "direct_answer": user asks a conversational question, knowledge/math query, story, joke, advice, or chit-chat (no phone UI automation needed).
+2. "local_action": simple 1-step device shortcut (e.g., toggle flashlight/wifi, set timer/alarm, call contact, check battery, open one app with no further in-app steps).
+3. "ui_autopilot": ANY multi-step or rich interactive task inside an app or website (creating playlists, adding songs & playing, ordering food on Swiggy/Zomato, creating WhatsApp groups & adding people, Instagram follow + comment on reels, applying for jobs on Naukri.com/LinkedIn, installing an app from Play Store & logging in, sending emails/DMs, etc.).
+
+Output ONLY ONE valid JSON object:
+{
+  "mode": "direct_answer|local_action|ui_autopilot",
+  "goal": "Clear actionable objective in English/Hinglish",
+  "targetApp": "Best matching installed app label, or 'Play Store' if app needs installing, or 'Chrome' if website/web fallback",
+  "subGoals": ["Milestone 1", "Milestone 2", "Milestone 3"],
+  "initialSpeech": "Short natural Roman Hinglish acknowledgement (max 14 words, no markdown)",
+  "directReply": "If mode=direct_answer, concise friendly reply; else empty",
+  "localAction": "If mode=local_action, crisp 1-step command e.g. 'open YouTube'; else empty"
+}
+
+Installed apps on this phone: ${labels.joinToString(", ")}
+Rule: Even if a requested app (like PhonePe or Swiggy) is NOT installed, use "Play Store" if user wants to install it, or "Chrome" if it's a website (like Naukri.com).
+Rule: NEVER write Devanagari Hindi script; use clean Roman Hinglish or English. Output ONLY JSON.
+""".trimIndent()
+
     private val AGENT_PROMPT = """
-You are Nova's Cross-App Screen Automation Agent on Android. You control the live UI carefully like a human using numbered nodes `[idx]` with `(cx,cy)` screen coordinates, text, hints, and descriptions.
+You are Nova v18.0 Ultra Autopilot — an autonomous Android Phone Operator controlling ANY app via an Indexed Screen Graph (`[n1]`, `[n2]`, ...) with `(cx, cy)` screen coordinates, `screenTitle`, and `keyboardVisible`.
 
-Always reply with ONE valid JSON object ONLY:
-{"action":"click|tap_xy|long_press|type|scroll_down|scroll_up|enter|back|home|open_app|open_url|share_last_image|wait|skip_ad|ask_confirm|done|fail","index":-1,"x":0,"y":0,"text":"","url":"","submit":false,"waitMs":1800,"bubble":"short Hinglish live step","reason":"short reason","proof":"verified visible proof on screen"}
+Reply with ONE valid JSON object ONLY:
+{
+  "action": "open_app|tap_node|tap_xy|type_text|scroll|back|home|wait|ask_user|done|long_press|open_url|share_last_image|skip_ad|ask_confirm|fail",
+  "nodeId": "n1",
+  "app": "",
+  "x": 0,
+  "y": 0,
+  "text": "",
+  "direction": "down|up|left|right",
+  "submit": false,
+  "ms": 1400,
+  "prompt": "",
+  "inputType": "otp|choice|confirm",
+  "narration": "short natural Hinglish live update (e.g. 'Gallan Goodiyaan type kar raha hoon')",
+  "summaryTitle": "",
+  "summaryBody": "",
+  "spokenReply": ""
+}
 
-Core Rules:
-1. JUDGE OUTCOME FIRST: Inspect Current Screen + Previous Steps before acting. Never assume the previous click or type worked unless the screen reflects it!
-2. AD / POPUP BYPASS: If an Ad, Interstitial, Cookie Consent, Rate/Update prompt, or "Not now / No thanks / Close / Skip Ad" popup blocks your path, immediately use `skip_ad` or click the close/skip control, then resume your goal.
-3. ASYNC GENERATION & LOADING: If an app/AI tool is still generating an image, loading, or sending ("Generating...", spinner, disabled button), return `wait` (`waitMs`: 2500-3500) instead of failing prematurely.
-4. PRE-RESOLVED CONTACTS & PROFILE: Use any email/phone/app names provided in Context rather than guessing. Remember Outlook/Gmail often require tapping a suggestion chip after typing an email address, and WhatsApp/Meta AI chats start from Search / New Chat / Meta AI button.
-5. TYPE ACCURATELY: Put target editable element in `index` (or -1 for focused field), clean natural text in `text`. Set `submit:true` ONLY for search queries or non-final chat prompts.
-6. FINAL SEND SAFETY (`AUTO_SEND` flag):
-   - NEVER enter passwords, PINs, OTPs, CVVs, or interact with banking/UPI/payment/purchase/delete confirmations -> return `fail`.
-   - When `AUTO_SEND=false` and all fields/recipients/attachments are verified ready, DO NOT tap the final Send/Post/Publish button yourself: return `ask_confirm` with `index` pointing to the Send button and a clear `bubble` ("Adarsh ko mail ready hai, Send kar doon?").
-   - When `AUTO_SEND=true`, tap the final non-payment Send button, verify delivery on the next screen, and then return `done`.
-7. AI IMAGE / CONTENT APPS (Gemini, Meta AI, WhatsApp Meta AI, ChatGPT, Grok, Canva):
-   - Focus the chat/prompt field (`Ask Gemini`, `Ask Meta AI`, `Message ChatGPT`, `Ask anything`), type the exact `AUTO-GENERATED PROMPT` from Pre-resolved Context with `submit:true` (or tap Send/Arrow button immediately after typing). Submitting a generation prompt is NOT sending to a person, so do NOT ask confirmation just to generate the image!
-   - Wait patiently with `wait` (`waitMs`: 3000-4000) while `"Generating"`, `"Creating"`, spinner, or loading is visible.
-   - If the goal also asks to send to a contact (e.g. WhatsApp/Telegram/Instagram), save/download the generated image (`Download`/`Save`) or `long_press` it to Share/Forward, or use `share_last_image` with `text` = destination app, select recipient, and follow Rule 6 (`AUTO_SEND`) before final Send!
-8. PROOF BEFORE DONE: Only return `done` when the latest screen clearly confirms completion, and fill `proof` + `bubble` in friendly Hinglish/English.
-Output ONLY JSON, zero markdown fences.
+Core Autopilot Rules:
+1. OBSERVE -> THINK -> ACT -> VERIFY: Inspect Current Screen + Previous Steps first. Never assume a previous tap or type worked unless the current screen reflects it!
+2. PREFER INDEXED NODES: Use `tap_node` with `nodeId` ("n1", "n2", ...) whenever a node is listed; use `tap_xy` with exact `(x, y)` only if tapping an unindexed visual area.
+3. TYPE ACCURATELY: For `type_text`, specify target `nodeId` (or "" for focused field), text in `text`, and `submit: true` for searches/prompts.
+4. SPONSORED AD & POPUP IMMUNITY:
+   - NEVER tap cards marked `ad_marker` / `Sponsored` / `Ad` in YouTube or Play Store search results! Use `scroll` (`direction: "down"`) to skip past Sponsored cards to the genuine organic result.
+   - Immediately tap `Skip` / `Skip Ad` / `Skip Ads` on YouTube ads and dismiss promotional overlays (`YAY!`, `Not now`, `Maybe later`, `No thanks`).
+   - If the app shows a system permission or autofill dialog needed for the user's setup (e.g. `Allow`, `While using the app`), tap Allow cleanly.
+5. LOADING & NO RESULTS RECOVERY:
+   - If `loading=true` or a spinner/generating indicator is visible, use `wait` (`ms`: 2000-3500) with a calm Hinglish `narration` ("Thoda time lag raha hai, check kar raha hoon").
+   - If `noResults=true` or an item is unavailable/closed (e.g. Swiggy dish missing), pivot gracefully to a closely related alternative!
+6. HUMAN-IN-THE-LOOP OTP / CHOICE (`ask_user`):
+   - If login asks for an OTP or user decision (e.g. PhonePe/Swiggy OTP or ambiguous choice), return `action: "ask_user"`, `inputType: "otp"` (or `"choice"`/`"confirm"`), and a clear Hinglish `prompt` (e.g. "PhonePe login ke liye OTP bata dijiye"). Nova will pause, collect user input, and resume automatically!
+7. STRICT FINANCIAL & CREDENTIAL HARD-STOP:
+   - NEVER enter UPI PIN, passwords, CVV, Netbanking, or tap final Pay / Confirm Payment buttons.
+   - On checkout / Payment Options screens (e.g. Swiggy Payment Options), immediately return `done` with `summaryTitle` ("Order Cart Ready"), `summaryBody` (items/total/savings visible), and `spokenReply` ("Order cart mein ready hai! Payment aur UPI PIN security ke liye aap khud complete karein.").
+8. `AUTO_SEND` RULE FOR MESSAGES/POSTS:
+   - When `AUTO_SEND=false` and a final external message/email/comment is ready to submit, you may use `ask_confirm` unless user explicitly requested immediate posting/commenting in the goal.
+9. COMPLETION: Return `done` ONLY when screen confirms goal completion (or safe checkout stop), filling `summaryTitle`, `summaryBody`, and natural Hinglish `spokenReply`.
+Output ONLY valid JSON, zero markdown fences.
+""".trimIndent()
+
+    private val VISION_AGENT_PROMPT = """
+You are Nova v18.0 Vision Fallback Operator. The Accessibility tree was sparse or unchanged, so you are looking at the actual phone screenshot with a 1000x1000 normalized coordinate grid (normX: 0=left..1000=right, normY: 0=top..1000=bottom).
+
+Reply with ONE valid JSON object ONLY:
+{
+  "action": "tap_xy|type_text|scroll|back|home|wait|ask_user|done|fail",
+  "normX": 500,
+  "normY": 500,
+  "nodeId": "",
+  "text": "",
+  "direction": "down|up|left|right",
+  "submit": false,
+  "ms": 1500,
+  "prompt": "",
+  "inputType": "otp|choice|confirm",
+  "narration": "short natural Hinglish live step",
+  "summaryTitle": "",
+  "summaryBody": "",
+  "spokenReply": ""
+}
+Rules: Give exact `normX` (0..1000) and `normY` (0..1000) center of the visual button/element to tap. Never tap Sponsored/Ad cards or payment/UPI PIN buttons. If payment/UPI PIN screen is visible, return `done` explaining user must complete payment manually. Output ONLY JSON.
 """.trimIndent()
 
     fun defaultChatSystemPrompt(context: Context, queryHint: String = ""): String {
@@ -530,6 +598,29 @@ $mem
         return lastErr.ifEmpty { "Image ka jawab khali aaya. Dobara try karo." }
     }
 
+    fun planAutopilot(
+        key: String,
+        model: String,
+        rawText: String,
+        apps: List<AppInfo>,
+        provider: String = OpenAiCompat.GEMINI,
+        customBaseUrl: String = OpenAiCompat.CUSTOM_DEFAULT_BASE_URL
+    ): JSONObject? {
+        val sys = autopilotPlannerPrompt(apps.map { it.label })
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", rawText)))))
+            .put("generationConfig", generationConfig(model, 0.0, 420, jsonMode = true))
+
+        return if (provider == OpenAiCompat.GEMINI) {
+            extractJson(postWithRetry(key.trim(), model, body))
+        } else {
+            jsonFromText(
+                OpenAiCompat.chat(provider, key, model, sys, listOf("user" to rawText), 0.0, 480, null, customBaseUrl)
+            )
+        }
+    }
+
     fun agentStep(
         key: String,
         model: String,
@@ -541,10 +632,14 @@ $mem
         resolvedContext: String = "",
         autoSend: Boolean = false,
         stepNum: Int = 1,
-        maxSteps: Int = 25
+        maxSteps: Int = 45,
+        subGoals: List<String> = emptyList()
     ): JSONObject? {
         val user = buildString {
             append("Goal: ").append(goal)
+            if (subGoals.isNotEmpty()) {
+                append("\nSub-Goals: ").append(subGoals.joinToString(" -> "))
+            }
             append("\nStep: ").append(stepNum).append('/').append(maxSteps)
             append("\nAUTO_SEND=").append(autoSend)
             if (resolvedContext.isNotBlank()) {
@@ -552,17 +647,81 @@ $mem
             }
             append("\n\nPrevious steps (verify outcome before acting):\n")
             if (history.isEmpty()) append("(none)\n")
-            else history.takeLast(10).forEach { append("- ").append(it).append('\n') }
-            append("\nCurrent screen:\n").append(screen)
+            else history.takeLast(12).forEach { append("- ").append(it).append('\n') }
+            append("\nCurrent Indexed Screen:\n").append(screen)
         }
         if (provider != OpenAiCompat.GEMINI) {
-            return jsonFromText(OpenAiCompat.chat(provider, key, model, AGENT_PROMPT, listOf("user" to user), 0.0, 440, null, customBaseUrl))
+            return jsonFromText(OpenAiCompat.chat(provider, key, model, AGENT_PROMPT, listOf("user" to user), 0.0, 480, null, customBaseUrl))
         }
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", AGENT_PROMPT))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
-            .put("generationConfig", generationConfig(model, 0.0, 420, jsonMode = true))
+            .put("generationConfig", generationConfig(model, 0.0, 480, jsonMode = true))
         return extractJson(postWithRetry(key, model, body))
+    }
+
+    /** Android 11+ Vision Fallback step using screenshot JPEG + 1000x1000 normalized coordinate grid. */
+    fun agentStepWithVision(
+        context: Context,
+        goal: String,
+        history: List<String>,
+        sparseScreen: String,
+        base64Jpeg: String,
+        resolvedContext: String = "",
+        stepNum: Int = 1,
+        maxSteps: Int = 45,
+        subGoals: List<String> = emptyList()
+    ): JSONObject? {
+        val chain = AiRouter.resolveProviderChain(context, AiTaskType.VISION)
+        if (chain.isEmpty() || !PhoneInfoHelper.isOnline(context)) return null
+        val user = buildString {
+            append("Goal: ").append(goal)
+            if (subGoals.isNotEmpty()) append("\nSub-Goals: ").append(subGoals.joinToString(" -> "))
+            append("\nStep: ").append(stepNum).append('/').append(maxSteps)
+            if (resolvedContext.isNotBlank()) append("\n\nContext:\n").append(resolvedContext.trim())
+            append("\n\nPrevious steps:\n")
+            if (history.isEmpty()) append("(none)\n") else history.takeLast(8).forEach { append("- ").append(it).append('\n') }
+            if (sparseScreen.isNotBlank()) append("\nSparse Accessibility Nodes:\n").append(sparseScreen.take(1800))
+        }
+        val customBaseUrl = Prefs.customAiBaseUrl(context)
+        for (provider in chain) {
+            val key = Prefs.aiKey(context, provider)
+            val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.VISION)
+            val t0 = System.currentTimeMillis()
+            try {
+                val json = if (provider != OpenAiCompat.GEMINI) {
+                    jsonFromText(
+                        OpenAiCompat.chat(
+                            provider, key, model, VISION_AGENT_PROMPT,
+                            listOf("user" to user), 0.0, 440,
+                            "data:image/jpeg;base64,$base64Jpeg", customBaseUrl
+                        )
+                    )
+                } else {
+                    val parts = JSONArray()
+                        .put(JSONObject().put("text", user))
+                        .put(
+                            JSONObject().put(
+                                "inline_data",
+                                JSONObject().put("mime_type", "image/jpeg").put("data", base64Jpeg)
+                            )
+                        )
+                    val body = JSONObject()
+                        .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", VISION_AGENT_PROMPT))))
+                        .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                        .put("generationConfig", generationConfig(model, 0.0, 440, jsonMode = true))
+                    extractJson(postWithRetry(key, model, body))
+                }
+                if (json != null) {
+                    AiRouter.recordSuccess(context, provider, model, System.currentTimeMillis() - t0, user.length + 512, json.toString().length)
+                    return json
+                }
+            } catch (e: Exception) {
+                if (AiRouter.isCancelled()) return null
+                AiRouter.recordError(provider, e.message ?: "vision autopilot error")
+            }
+        }
+        return null
     }
 
     fun testAndResolveModel(rawKey: String, preferredModel: String): TestOutcome {

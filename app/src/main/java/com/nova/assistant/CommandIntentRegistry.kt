@@ -15,7 +15,11 @@ object CommandIntentRegistry {
         DISABLE_BATTERY_SAVER,
         ENABLE_ACTION_GUARD,
         DISABLE_ACTION_GUARD,
-        AI_HEALTH_REPORT
+        AI_HEALTH_REPORT,
+        ENABLE_WHATSAPP_AWAY,
+        DISABLE_WHATSAPP_AWAY,
+        ENABLE_WHATSAPP_REMOTE,
+        DISABLE_WHATSAPP_REMOTE
     }
 
     data class Match(val intent: SystemIntent, val summary: String)
@@ -32,7 +36,15 @@ object CommandIntentRegistry {
         Regex("\\b(disable|off)\\s+(sensitive\\s+)?(action\\s+)?(guard|confirm(ation)?\\s+guard)\\b") to
             Match(SystemIntent.DISABLE_ACTION_GUARD, "Sensitive action confirmation guard OFF."),
         Regex("\\b(ai\\s+health|provider\\s+status|api\\s+health|nova\\s+health)\\b") to
-            Match(SystemIntent.AI_HEALTH_REPORT, "AI health summary.")
+            Match(SystemIntent.AI_HEALTH_REPORT, "AI health summary."),
+        Regex("\\b(away\\s+mode|whatsapp\\s+auto\\s*-?reply|auto\\s*-?reply)\\s+(on|enable|chalu|start|karo)\\b|\\b(enable|on|start)\\s+(whatsapp\\s+)?(away\\s+mode|auto\\s*-?reply)\\b") to
+            Match(SystemIntent.ENABLE_WHATSAPP_AWAY, "WhatsApp Away Auto-Reply Mode ON."),
+        Regex("\\b(away\\s+mode|whatsapp\\s+auto\\s*-?reply|auto\\s*-?reply)\\s+(off|disable|band|stop)\\b|\\b(disable|off|stop)\\s+(whatsapp\\s+)?(away\\s+mode|auto\\s*-?reply)\\b") to
+            Match(SystemIntent.DISABLE_WHATSAPP_AWAY, "WhatsApp Away Auto-Reply Mode OFF."),
+        Regex("\\b(whatsapp\\s+)?(remote\\s+trigger|remote\\s+command)\\s+(on|enable|chalu|start|karo)\\b|\\b(enable|on|start)\\s+(whatsapp\\s+)?(remote\\s+trigger|remote\\s+command)\\b") to
+            Match(SystemIntent.ENABLE_WHATSAPP_REMOTE, "WhatsApp Remote Command Trigger ON."),
+        Regex("\\b(whatsapp\\s+)?(remote\\s+trigger|remote\\s+command)\\s+(off|disable|band|stop)\\b|\\b(disable|off|stop)\\s+(whatsapp\\s+)?(remote\\s+trigger|remote\\s+command)\\b") to
+            Match(SystemIntent.DISABLE_WHATSAPP_REMOTE, "WhatsApp Remote Command Trigger OFF.")
     )
 
     fun matchSystemIntent(raw: String): Match? {

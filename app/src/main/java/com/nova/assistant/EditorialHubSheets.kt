@@ -239,6 +239,10 @@ object EditorialHubSheets {
                 dlg.dismiss()
                 showAgentActivitySheet(activity)
             }
+            addActionRow(activity, box, "WhatsApp Remote & Away Mode", "Trusted remote triggers & 1:1 Hinglish auto-reply") {
+                dlg.dismiss()
+                showWhatsAppAutomationSheet(activity)
+            }
 
             addSectionLabel(activity, box, "Specialist Hubs")
             addActionRow(activity, box, "Services & 12 Agents", "Lens, Screen Translate/Reply, News, Weather, RailRadar, SOS") {
@@ -941,6 +945,85 @@ object EditorialHubSheets {
                         infoBox.text = "[${e.status}] ${e.agent}\nStep: ${e.step}\nDetail: ${e.detail}"
                     }
                 }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 13. WhatsApp Automation Sheet (v18.0)
+    fun showWhatsAppAutomationSheet(activity: Activity) {
+        openBaseSheet(activity, "WhatsApp Automation", "Remote command triggers & Away Mode auto-reply") { dlg, box ->
+            val notifState = if (NovaNotificationListener.connected) "Notification Access: READY"
+            else "Notification Access OFF — enable in Settings -> Permissions"
+            val remoteOn = Prefs.whatsappRemoteTriggerEnabled(activity)
+            val awayOn = Prefs.whatsappAwayAutoReplyEnabled(activity)
+            val infoBox = addInfoBox(
+                activity,
+                box,
+                "$notifState\nRemote Trigger: ${if (remoteOn) "ON" else "OFF"} | Away Auto-Reply: ${if (awayOn) "ON" else "OFF"}\nTrusted Senders: ${Prefs.whatsappTrustedSenders(activity).ifBlank { "None (prefixes: nova:, play, song)" }}"
+            )
+
+            addSectionLabel(activity, box, "Privacy-First Toggles (Default OFF)")
+            addActionRow(
+                activity,
+                box,
+                "WhatsApp Remote Command Trigger",
+                "Run commands sent by trusted senders or starting with nova: / play / song",
+                if (remoteOn) "ON" else "OFF"
+            ) {
+                Prefs.setWhatsappRemoteTriggerEnabled(activity, !remoteOn)
+                dlg.dismiss()
+                showWhatsAppAutomationSheet(activity)
+            }
+            addActionRow(
+                activity,
+                box,
+                "WhatsApp Away Auto-Reply Mode",
+                "Polite 1:1 Hinglish AI replies with 20s anti-loop cooldown (max 5/contact)",
+                if (awayOn) "ON" else "OFF"
+            ) {
+                Prefs.setWhatsappAwayAutoReplyEnabled(activity, !awayOn)
+                dlg.dismiss()
+                showWhatsAppAutomationSheet(activity)
+            }
+            val grpOn = Prefs.whatsappAwayAllowGroups(activity)
+            addActionRow(
+                activity,
+                box,
+                "Allow Auto-Reply in Groups",
+                "Keep OFF to auto-reply only to 1:1 personal chats",
+                if (grpOn) "ON" else "OFF"
+            ) {
+                Prefs.setWhatsappAwayAllowGroups(activity, !grpOn)
+                dlg.dismiss()
+                showWhatsAppAutomationSheet(activity)
+            }
+
+            addSectionLabel(activity, box, "Trusted Senders & Custom Away Note")
+            val trustedEt = addFlatInputRow(
+                activity,
+                box,
+                "Trusted names CSV (e.g. Tony Stark, Self)",
+                "Save Senders"
+            ) { csv ->
+                Prefs.setWhatsappTrustedSenders(activity, csv)
+                infoBox.text = "Saved trusted senders: ${csv.ifBlank { "(cleared)" }}"
+            }
+            trustedEt.setText(Prefs.whatsappTrustedSenders(activity))
+
+            val awayEt = addFlatInputRow(
+                activity,
+                box,
+                "Optional Away note (e.g. Driving right now)",
+                "Save Note"
+            ) { note ->
+                Prefs.setWhatsappAwayCustomMessage(activity, note)
+                infoBox.text = "Saved away note: ${note.ifBlank { "(default Hinglish)" }}"
+            }
+            awayEt.setText(Prefs.whatsappAwayCustomMessage(activity))
+
+            addActionRow(activity, box, "Reset Anti-Loop Session Counters", "Clears per-contact 20s cooldown & 5-reply session limits") {
+                NovaNotificationListener.resetAwaySessionGuards()
+                infoBox.text = "Session auto-reply counters reset cleanly."
             }
         }
     }

@@ -49,6 +49,7 @@ object UltimatePowerHelper {
             lower.contains("kahani") || lower.contains("story") || lower.contains("train") ||
             lower.contains("depart") || lower.contains("note ") || lower.contains("yaad rakho") ||
             lower.contains("email") ||
+            NovaOrchestrator.isUnifiedAutopilotSentence(lower) ||
             (lower.contains("image") && (lower.contains("upload") || lower.contains("website"))) ||
             (lower.contains("research") && (lower.contains("pdf") || lower.contains("report") || lower.contains("docx")))
         ) {

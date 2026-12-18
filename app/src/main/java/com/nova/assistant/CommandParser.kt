@@ -40,7 +40,8 @@ data class Command(
     val extraMinutes: Int = 0,
     val extraHour: Int = -1,
     val extraMinute: Int = -1,
-    val candidateApps: List<AppInfo> = emptyList()
+    val candidateApps: List<AppInfo> = emptyList(),
+    val autopilotPlan: AutopilotPlan? = null
 )
 
 data class Tok(val text: String, val m: String, val orig: String = text)

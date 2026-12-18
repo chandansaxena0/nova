@@ -1970,6 +1970,155 @@
                     android:layout_height="1dp"
                     android:background="@color/nova_outline_variant" />
 
+                <!-- 4d. WhatsApp Remote Command Trigger (v18.0, Default OFF) -->
+                <LinearLayout
+                    android:id="@+id/rowToggleWaRemoteTrigger"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:text="WhatsApp Remote Trigger"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <TextView
+                            android:id="@+id/subtitleWaRemoteTrigger"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Run commands from trusted WhatsApp contacts"
+                            android:textColor="@color/nova_on_surface_variant"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:id="@+id/trackWaRemoteTrigger"
+                        android:layout_width="48dp"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_segmented_track"
+                        android:padding="4dp">
+
+                        <View
+                            android:id="@+id/thumbWaRemoteTrigger"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:background="@drawable/bg_pill_input_composer" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/nova_outline_variant" />
+
+                <!-- 4e. WhatsApp Away Auto-Reply Mode (v18.0, Default OFF) -->
+                <LinearLayout
+                    android:id="@+id/rowToggleWaAwayMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/inter"
+                            android:text="WhatsApp Away Auto-Reply"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <TextView
+                            android:id="@+id/subtitleWaAwayMode"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Polite 1:1 Hinglish AI reply with 20s anti-loop guard"
+                            android:textColor="@color/nova_on_surface_variant"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <FrameLayout
+                        android:id="@+id/trackWaAwayMode"
+                        android:layout_width="48dp"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_segmented_track"
+                        android:padding="4dp">
+
+                        <View
+                            android:id="@+id/thumbWaAwayMode"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:background="@drawable/bg_pill_input_composer" />
+                    </FrameLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/nova_outline_variant" />
+
+                <!-- 4f. Configure WhatsApp Trusted Senders & Away Note -->
+                <LinearLayout
+                    android:id="@+id/rowWaAutomationConfig"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/inter"
+                        android:text="WhatsApp Trusted Senders &amp; Away Note"
+                        android:textColor="@color/nova_on_surface"
+                        android:textSize="14.5sp" />
+
+                    <TextView
+                        android:id="@+id/settingsWaTrustedValue"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:fontFamily="@font/inter"
+                        android:text="Configure"
+                        android:textColor="@color/nova_on_surface_variant"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/nova_outline_variant" />
+
                 <!-- 5. Privacy Mode -->
                 <LinearLayout
                     android:id="@+id/rowTogglePrivacyMode"

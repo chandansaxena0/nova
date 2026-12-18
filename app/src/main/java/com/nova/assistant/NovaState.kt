@@ -53,6 +53,25 @@ object NovaState {
     @Volatile var onBubbleCancel: (() -> Unit)? = null
     @Volatile var onBubbleStop: (() -> Unit)? = null
 
+    // v18.0 Ultra Autopilot HUD, Pause/Resume, OTP/Input Pause & Completion Summary Card state
+    @Volatile var autopilotActive: Boolean = false
+    @Volatile var autopilotPaused: Boolean = false
+    @Volatile var autopilotStep: Int = 0
+    @Volatile var autopilotMaxSteps: Int = 45
+    @Volatile var autopilotActionLabel: String = ""
+    @Volatile var autopilotGoalSummary: String = ""
+    @Volatile var autopilotVoiceMuted: Boolean = false
+
+    @Volatile var autopilotWaitingInputPrompt: String = ""
+    @Volatile var autopilotWaitingInputType: String = ""
+    @Volatile var onAutopilotUserInput: ((String) -> Unit)? = null
+    @Volatile var onAutopilotUserCancel: (() -> Unit)? = null
+
+    @Volatile var summaryCardVisible: Boolean = false
+    @Volatile var summaryCardTitle: String = ""
+    @Volatile var summaryCardBody: String = ""
+    @Volatile var summaryCardExpiresAtMs: Long = 0L
+
     data class AgentStepEntry(
         val agent: String,
         val step: String,
@@ -165,6 +184,60 @@ object NovaState {
         this.onBubbleConfirm = null
         this.onBubbleCancel = null
         this.liveBubbleExpiresAtMs = 0L
+        notifyListeners()
+    }
+
+    fun updateAutopilotStatus(
+        active: Boolean,
+        paused: Boolean = this.autopilotPaused,
+        step: Int = this.autopilotStep,
+        maxSteps: Int = this.autopilotMaxSteps,
+        actionLabel: String = this.autopilotActionLabel,
+        goalSummary: String = this.autopilotGoalSummary
+    ) {
+        this.autopilotActive = active
+        this.autopilotPaused = if (active) paused else false
+        this.autopilotStep = if (active) step else 0
+        this.autopilotMaxSteps = maxSteps.coerceAtLeast(1)
+        this.autopilotActionLabel = if (active) actionLabel.trim() else ""
+        this.autopilotGoalSummary = if (active) goalSummary.trim() else ""
+        notifyListeners()
+    }
+
+    fun postInputPrompt(
+        prompt: String,
+        inputType: String = "otp",
+        onInput: (String) -> Unit,
+        onCancel: () -> Unit
+    ) {
+        this.autopilotWaitingInputPrompt = prompt.trim()
+        this.autopilotWaitingInputType = inputType.trim().ifEmpty { "otp" }
+        this.onAutopilotUserInput = onInput
+        this.onAutopilotUserCancel = onCancel
+        notifyListeners()
+    }
+
+    fun clearInputPrompt() {
+        this.autopilotWaitingInputPrompt = ""
+        this.autopilotWaitingInputType = ""
+        this.onAutopilotUserInput = null
+        this.onAutopilotUserCancel = null
+        notifyListeners()
+    }
+
+    fun postSummaryCard(title: String, body: String, durationMs: Long = 22_000L) {
+        this.summaryCardTitle = title.trim()
+        this.summaryCardBody = body.trim()
+        this.summaryCardVisible = this.summaryCardTitle.isNotEmpty() || this.summaryCardBody.isNotEmpty()
+        this.summaryCardExpiresAtMs = if (durationMs > 0) System.currentTimeMillis() + durationMs else Long.MAX_VALUE
+        notifyListeners()
+    }
+
+    fun clearSummaryCard() {
+        this.summaryCardVisible = false
+        this.summaryCardTitle = ""
+        this.summaryCardBody = ""
+        this.summaryCardExpiresAtMs = 0L
         notifyListeners()
     }
 

@@ -306,6 +306,172 @@ object NovaOrchestrator {
         return Regex("\\b(email|mail|bhejo|send|reply|dm|message|generate|create|banao|fill|form|submit|upload)\\b").containsMatchIn(l)
     }
 
+    private val unifiedAutopilotKeywordRegex = Regex(
+        "\\b(playlist|gaane\\s+add|add\\s+karo|naukri|job\\s+apply|apply\\s+karo|swiggy|zomato|blinkit|zepto|order\\s+karo|group\\s+banao|group\\s+create|follow\\s+karo|reels?\\s+par|comment\\s+karo|play\\s+store|install\\s+karo|login\\s+karo|sign\\s+in|profile\\s+dekh|add\\s+to\\s+cart|checkout)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** True when a multi-clause Hinglish utterance represents one unified cross-app/in-app Autopilot goal. */
+    fun isUnifiedAutopilotSentence(rawLower: String): Boolean {
+        val l = rawLower.trim().lowercase(Locale.ROOT)
+        if (l.length < 10) return false
+        if (unifiedAutopilotKeywordRegex.containsMatchIn(l)) return true
+        val hasAppOrSite = detectPlatformMention(l) != null || extractWebsiteTarget(l).isNotEmpty() ||
+            Regex("\\b(spotify|youtube|instagram|whatsapp|play store|swiggy|zomato|naukri|linkedin|amazon|flipkart|phonepe)\\b").containsMatchIn(l)
+        val hasRichVerb = Regex("\\b(banao|add|follow|comment|like|apply|order|install|login|profile|book|subscribe)\\b").containsMatchIn(l)
+        return hasAppOrSite && hasRichVerb
+    }
+
+    /**
+     * Pure-JVM heuristic AutopilotPlan builder (serves as fast structural fallback and unit-test oracle
+     * when online AI planner is unavailable or returns partial fields).
+     */
+    fun buildHeuristicAutopilotPlan(rawText: String, installedApps: List<AppInfo> = emptyList()): AutopilotPlan? {
+        val clean = normalizeCreationSpeech(rawText)
+        val l = clean.lowercase(Locale.ROOT)
+        if (clean.length < 6) return null
+        if (SensitiveActionGuard.isHardBlockedGoal(l)) return null
+
+        fun findInstalled(vararg names: String): String? {
+            for (n in names) {
+                val m = installedApps.firstOrNull {
+                    it.label.contains(n, ignoreCase = true) || Normalizer.similarity(Normalizer.key(n), it.key) >= 0.85
+                }
+                if (m != null) return m.label
+            }
+            return null
+        }
+
+        // 1) Play Store install & login (e.g. "Play Store se PhonePe install karo aur mere number se login karo")
+        if ((l.contains("play store") || l.contains("playstore") || l.contains("install")) &&
+            (l.contains("install") || l.contains("download"))
+        ) {
+            val psLabel = findInstalled("Google Play Store", "Play Store") ?: "Play Store"
+            val subGoals = buildList {
+                add("Open $psLabel")
+                add("Search & install requested app")
+                if (l.contains("login") || l.contains("number") || l.contains("sign in")) {
+                    add("Open app & start login (pause for OTP via ask_user)")
+                }
+            }
+            return AutopilotPlan(
+                mode = "ui_autopilot",
+                goal = clean,
+                targetApp = psLabel,
+                subGoals = subGoals,
+                initialSpeech = "Theek hai, $psLabel khol kar install aur setup shuru kar raha hoon."
+            )
+        }
+
+        // 2) Music / Wedding Playlist ("Mere ghar mein wedding hone wala hai, shaadi ka playlist banao, gaane add karo aur play karo")
+        if (l.contains("playlist") || ((l.contains("gaane") || l.contains("songs") || l.contains("song")) && l.contains("add") && l.contains("play"))) {
+            val musicLabel = findInstalled("Spotify", "YouTube Music", "JioSaavn", "YouTube") ?: "Spotify"
+            return AutopilotPlan(
+                mode = "ui_autopilot",
+                goal = clean,
+                targetApp = musicLabel,
+                subGoals = listOf(
+                    "Open $musicLabel",
+                    "Create playlist",
+                    "Search & add matching songs",
+                    "Start playing playlist"
+                ),
+                initialSpeech = "Theek hai, $musicLabel khol kar playlist bana raha hoon."
+            )
+        }
+
+        // 3) Job Search / Profile & Apply ("Mera job chala gaya, Naukri.com par profile dekh kar job apply karo")
+        if (l.contains("naukri") || ((l.contains("job") || l.contains("jobs")) && (l.contains("apply") || l.contains("profile")))) {
+            val jobApp = findInstalled("Naukri", "LinkedIn", "Indeed")
+                ?: findInstalled("Chrome", "Google")
+                ?: "Chrome"
+            return AutopilotPlan(
+                mode = "ui_autopilot",
+                goal = clean,
+                targetApp = jobApp,
+                subGoals = listOf(
+                    "Open Naukri.com in $jobApp",
+                    "Review profile skills & preferences",
+                    "Search matching job openings",
+                    "Apply to best matching jobs"
+                ),
+                initialSpeech = "Samajh gaya, $jobApp mein Naukri profile aur matching jobs dekh raha hoon."
+            )
+        }
+
+        // 4) Food Ordering up to Payment Options ("Tumhe jo pasand hai Swiggy se order karo")
+        if (l.contains("swiggy") || l.contains("zomato") || l.contains("blinkit") || l.contains("zepto") ||
+            (l.contains("order") && !l.contains("order status"))
+        ) {
+            val foodApp = when {
+                l.contains("zomato") -> findInstalled("Zomato") ?: "Zomato"
+                l.contains("blinkit") -> findInstalled("Blinkit") ?: "Blinkit"
+                l.contains("zepto") -> findInstalled("Zepto") ?: "Zepto"
+                else -> findInstalled("Swiggy", "Zomato") ?: "Swiggy"
+            }
+            return AutopilotPlan(
+                mode = "ui_autopilot",
+                goal = "$clean (Add items to cart, proceed to Payment Options screen, and STOP before payment/UPI PIN with a clear Cart Summary)",
+                targetApp = foodApp,
+                subGoals = listOf(
+                    "Open $foodApp",
+                    "Browse & pick popular food item",
+                    "Add to cart & view checkout",
+                    "Stop at Payment Options screen for user safety"
+                ),
+                initialSpeech = "Theek hai, $foodApp khol kar badhiya item cart mein add karta hoon."
+            )
+        }
+
+        // 5) WhatsApp Group Creation ("WhatsApp pe Avengers group banao aur Tony Stark aur Sheru bhai ko add karo")
+        if (l.contains("whatsapp") && (l.contains("group") || l.contains("add"))) {
+            val waApp = findInstalled("WhatsApp", "WhatsApp Business") ?: "WhatsApp"
+            return AutopilotPlan(
+                mode = "ui_autopilot",
+                goal = clean,
+                targetApp = waApp,
+                subGoals = listOf(
+                    "Open $waApp",
+                    "Open New Group menu",
+                    "Select requested contacts",
+                    "Set group subject & create"
+                ),
+                initialSpeech = "Theek hai, $waApp khol kar group bana raha hoon."
+            )
+        }
+
+        // 6) Instagram Follow + Reels Comment ("Instagram kholo, @handle ko follow karo aur pehli 3 reels par comment karo")
+        if (l.contains("instagram") && (l.contains("follow") || l.contains("comment") || l.contains("reel") || l.contains("like"))) {
+            val igApp = findInstalled("Instagram") ?: "Instagram"
+            return AutopilotPlan(
+                mode = "ui_autopilot",
+                goal = clean,
+                targetApp = igApp,
+                subGoals = listOf(
+                    "Open $igApp",
+                    "Search target account & follow",
+                    "Open Reels & post comments"
+                ),
+                initialSpeech = "Theek hai, $igApp khol kar profile aur reels par kaam shuru karta hoon."
+            )
+        }
+
+        // 7) Any general installed app + multi-step action
+        val installedMention = detectInstalledAppMention(clean, installedApps)?.label
+            ?: detectPlatformMention(clean)
+        if (installedMention != null && isUnifiedAutopilotSentence(l)) {
+            return AutopilotPlan(
+                mode = "ui_autopilot",
+                goal = clean,
+                targetApp = installedMention,
+                subGoals = listOf("Open $installedMention", "Complete requested steps on screen"),
+                initialSpeech = "Theek hai, $installedMention khol raha hoon."
+            )
+        }
+
+        return null
+    }
+
     /**
      * Decomposes natural multi-task Hinglish & named cross-app / cross-website instructions into structured steps:
      * 1) Named app/website image or content creation + cross-app sharing (e.g., Meta AI -> WhatsApp)
@@ -316,8 +482,11 @@ object NovaOrchestrator {
         val clean = normalizeCreationSpeech(rawInput)
         val l = clean.lowercase(Locale.ROOT)
         if (clean.length < 6) return emptyList()
-        // Never route financial/password/UPI goals through autonomous screen loops
-        if (Regex("\\b(upi|paytm|phonepe|gpay|google pay|bank|payment|transfer|recharge|password|otp)\\b").containsMatchIn(l)) {
+        // Never route financial transfer / UPI PIN / password / recharge goals through autonomous screen loops
+        if (SensitiveActionGuard.isHardBlockedGoal(l) ||
+            (Regex("\\b(paytm|gpay|google pay|phonepe|upi)\\b").containsMatchIn(l) &&
+                Regex("\\b(\\d{2,}|bhejo|send|transfer|pay|recharge)\\b").containsMatchIn(l))
+        ) {
             return emptyList()
         }
 
@@ -566,14 +735,17 @@ object NovaOrchestrator {
                         val latch = CountDownLatch(1)
                         var uiOk = false
                         var uiMsg = "Screen kaam finish nahi ho paya."
+                        val heuristicPlan = buildHeuristicAutopilotPlan(goal, appIdx.apps)
                         acc.startAgent(
                             goal = goal,
                             key = key,
                             model = model,
                             provider = provider,
                             customBaseUrl = customUrl,
-                            initialAppHint = appHint,
+                            initialAppHint = appHint.ifEmpty { heuristicPlan?.targetApp.orEmpty() },
                             extraContext = extraPromptContext,
+                            subGoals = heuristicPlan?.subGoals.orEmpty(),
+                            initialSpeech = heuristicPlan?.initialSpeech.orEmpty(),
                             onComplete = { ok, msg ->
                                 uiOk = ok
                                 uiMsg = msg

@@ -337,11 +337,11 @@ class ListenService : Service(), VoskListener {
             }
             ACTION_SPEAK_ALERT -> {
                 val msg = intent.getStringExtra("message").orEmpty()
-                if (msg.isNotBlank() && running) {
+                if (msg.isNotBlank() && running && !inCommandSession && !isProcessingCommand) {
                     stopAllRecognizers()
                     speakAndThen(msg) {
                         if (running && Prefs.wake(this) && !Prefs.privacyPaused(this)) {
-                            if (inCommandSession) startCommandRecognizer() else enterWakeMode()
+                            enterWakeMode()
                         }
                     }
                 }
@@ -352,7 +352,7 @@ class ListenService : Service(), VoskListener {
         if (!foregroundStarted) {
             try {
                 ServiceCompat.startForeground(
-                    this, NOTIF_ID, buildNotification("Nova v13.0 initializing wake engines..."),
+                    this, NOTIF_ID, buildNotification("Nova v18.0 initializing wake engines..."),
                     if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
                 )
                 foregroundStarted = true
@@ -961,6 +961,49 @@ class ListenService : Service(), VoskListener {
     private fun dispatchToResolver(text: String) {
         AiRouter.resetCancellation()
         index.refresh()
+        CommandIntentRegistry.matchSystemIntent(text)?.let { sysMatch ->
+            val reply = when (sysMatch.intent) {
+                CommandIntentRegistry.SystemIntent.RESET_AI_CIRCUIT -> {
+                    AiRouter.resetCircuit()
+                    "AI provider circuit-breaker reset ho gaya hai."
+                }
+                CommandIntentRegistry.SystemIntent.ENABLE_BATTERY_SAVER -> {
+                    Prefs.setScreenOffBatterySaver(this, true)
+                    "Screen-off wake battery saver ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_BATTERY_SAVER -> {
+                    Prefs.setScreenOffBatterySaver(this, false)
+                    "Screen-off wake battery saver OFF kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.ENABLE_ACTION_GUARD -> {
+                    Prefs.setSensitiveActionGuard(this, true)
+                    "Sensitive action confirmation guard ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_ACTION_GUARD -> {
+                    Prefs.setSensitiveActionGuard(this, false)
+                    "Sensitive action confirmation guard OFF kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.AI_HEALTH_REPORT -> AiRouter.usageAndHealthSummary(this)
+                CommandIntentRegistry.SystemIntent.ENABLE_WHATSAPP_AWAY -> {
+                    Prefs.setWhatsappAwayAutoReplyEnabled(this, true)
+                    "WhatsApp Away Auto-Reply mode ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_WHATSAPP_AWAY -> {
+                    Prefs.setWhatsappAwayAutoReplyEnabled(this, false)
+                    "WhatsApp Away Auto-Reply mode OFF kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.ENABLE_WHATSAPP_REMOTE -> {
+                    Prefs.setWhatsappRemoteTriggerEnabled(this, true)
+                    "WhatsApp Remote Command Trigger ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_WHATSAPP_REMOTE -> {
+                    Prefs.setWhatsappRemoteTriggerEnabled(this, false)
+                    "WhatsApp Remote Command Trigger OFF kar diya hai."
+                }
+            }
+            finishCommandReply(text, reply, appPkg = null)
+            return
+        }
         val matchedMacro = MacroStore.findMatch(this, text)
         if (matchedMacro != null) {
             ActionExecutor.runWorkflowAsync(this, index, parser, matchedMacro.trigger, matchedMacro.actions, text) { reply ->
@@ -1376,7 +1419,7 @@ class ListenService : Service(), VoskListener {
         )
         return NotificationCompat.Builder(this, CH_LISTEN)
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("Nova v15.0 Ultra")
+            .setContentTitle("Nova v18.0 Ultra Autopilot")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

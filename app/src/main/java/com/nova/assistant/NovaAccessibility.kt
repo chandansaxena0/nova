@@ -2,51 +2,65 @@ package com.nova.assistant
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.util.Base64
+import android.view.Display
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
-import androidx.core.content.ContextCompat
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Accessibility helper for user-requested UI tasks:
- * - Play the first YouTube search result video
- * - Tap Send in WhatsApp ONLY after explicit user confirmation
- * - Optional Gemini screen agent with strict payment/password safety blocks
+ * Nova v18.0 Ultra Autopilot Accessibility Operator:
+ * - Indexed Screen Graph ([n1], [n2], ...) + Android 11+ takeScreenshot() Vision Fallback
+ * - 45-step Observe -> Think -> Act -> Verify state machine with dynamic settle waiting
+ * - Sponsored Ad & Popup Immunity + No-Results pivoting + Stuck recovery
+ * - Target Highlight Box (#F59E0B), Top AUTOPILOT Control Pill (Pause/Resume/Mute/Stop), Summary Card
+ * - Human-in-the-loop ask_user OTP Pause/Resume & Hard Security Stop on UPI PIN / Payment / Passwords
  */
 class NovaAccessibility : AccessibilityService() {
 
     companion object {
+        const val MAX_AGENT_STEPS = 45
+
         @Volatile
         var instance: NovaAccessibility? = null
 
         @Volatile
         var agentRunning: Boolean = false
 
-        private val blockedGoal = Regex(
-            "\\b(upi|paytm|phonepe|gpay|google pay|bank|payment|transfer|password|otp|paise|recharge|purchase|buy|delete account)\\b"
-        )
         private val payApps = listOf("paytm", "phonepe", "paisa", "bhim", "bank", "upi", "razorpay")
 
         private val adActionLabels = setOf(
-            "skip ad", "skip video", "close ad", "dismiss ad", "no thanks",
-            "not now", "maybe later", "skip for now", "continue to app", "close"
+            "skip ad", "skip ads", "skip video", "skip", "close ad", "dismiss ad", "no thanks",
+            "not now", "maybe later", "skip for now", "continue to app", "yay!", "yay", "close"
         )
 
         /** Identifies UI elements that dismiss ads, promotional interstitials, or cookie popups. */
         fun isAdOrDismissLabel(label: String, viewId: String = ""): Boolean {
-            val l = label.trim().lowercase()
-            val id = viewId.trim().lowercase()
+            val l = label.trim().lowercase(Locale.ROOT)
+            val id = viewId.trim().lowercase(Locale.ROOT)
             if (id.contains("ad_skip") || id.contains("skip_ad") || id.contains("ad_close") ||
-                id.contains("close_ad") || id.contains("interstitial_close") || id.contains("dismiss_ad")
+                id.contains("close_ad") || id.contains("interstitial_close") || id.contains("dismiss_ad") ||
+                id.contains("skip_button")
             ) return true
             if (l in adActionLabels) return true
             if (l.startsWith("skip ad") || l.startsWith("close ad")) return true
@@ -63,7 +77,17 @@ class NovaAccessibility : AccessibilityService() {
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var agentStop = false
+    @Volatile private var agentPaused = false
     @Volatile private var pendingConfirmSignal: Boolean? = null
+    @Volatile private var pendingUserInputValue: String? = null
+    @Volatile private var pendingUserInputCancelled: Boolean = false
+    private var lastVisionShotMs: Long = 0L
+
+    private var agentTts: TextToSpeech? = null
+    @Volatile private var agentTtsReady: Boolean = false
+    private var lastSpokenText: String = ""
+    private var lastSpokenAtMs: Long = 0L
+
     private var volDownLongPressFired = false
     private val volDownLongPressRunnable = Runnable {
         volDownLongPressFired = true
@@ -85,6 +109,54 @@ class NovaAccessibility : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        initAgentTts()
+    }
+
+    private fun initAgentTts() {
+        if (agentTts != null) return
+        runCatching {
+            agentTts = TextToSpeech(applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    agentTtsReady = true
+                    agentTts?.language = if (Prefs.replyLanguage(applicationContext) == "english") {
+                        Locale("en", "IN")
+                    } else {
+                        Locale("hi", "IN")
+                    }
+                    agentTts?.setSpeechRate(Prefs.ttsSpeed(applicationContext))
+                }
+            }
+        }
+    }
+
+    private fun speakProgressNonBlocking(ctx: Context, rawText: String, force: Boolean = false) {
+        val text = MarkdownFormatter.stripForSpeech(rawText).trim()
+        if (text.isBlank()) return
+        if (!force && (NovaState.autopilotVoiceMuted || Prefs.autopilotVoiceMuted(ctx))) return
+        val now = System.currentTimeMillis()
+        if (!force && text.equals(lastSpokenText, ignoreCase = true) && now - lastSpokenAtMs < 6000L) return
+        if (!force && now - lastSpokenAtMs < 2400L) return
+        lastSpokenText = text
+        lastSpokenAtMs = now
+
+        if (ListenService.running) {
+            runCatching {
+                ctx.startService(
+                    Intent(ctx, ListenService::class.java)
+                        .setAction(ListenService.ACTION_SPEAK_ALERT)
+                        .putExtra("message", text)
+                )
+            }
+            return
+        }
+        main.post {
+            if (!agentTtsReady) initAgentTts()
+            if (agentTtsReady) {
+                runCatching {
+                    agentTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "autopilot-${System.currentTimeMillis()}")
+                }
+            }
+        }
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -94,6 +166,9 @@ class NovaAccessibility : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        runCatching { agentTts?.stop(); agentTts?.shutdown() }
+        agentTts = null
+        agentTtsReady = false
         super.onDestroy()
     }
 
@@ -112,7 +187,6 @@ class NovaAccessibility : AccessibilityService() {
                         main.removeCallbacks(volDownLongPressRunnable)
                         main.postDelayed(volDownLongPressRunnable, 580L)
                     }
-                    // Allow normal short press volume change unless long-press already fired
                     return volDownLongPressFired
                 }
                 KeyEvent.ACTION_UP -> {
@@ -182,12 +256,49 @@ class NovaAccessibility : AccessibilityService() {
     }
 
     /** Returns a privacy-filtered readable snapshot of visible UI elements (skips password fields). */
-    fun captureReadableScreen(): String? = snapshot()?.text
+    fun captureReadableScreen(): String? =
+        UiScreenMapper.captureLiveScreen(this)?.graph?.promptText ?: snapshot()?.text
+
+    fun pauseAgent() {
+        if (!agentRunning) return
+        agentPaused = true
+        NovaState.updateAutopilotStatus(active = true, paused = true, actionLabel = "Paused")
+        FloatingOrbService.syncState(this)
+    }
+
+    fun resumeAgent() {
+        if (!agentRunning) return
+        agentPaused = false
+        NovaState.updateAutopilotStatus(active = true, paused = false, actionLabel = "Resuming...")
+        FloatingOrbService.syncState(this)
+    }
+
+    fun togglePauseAgent() {
+        if (agentPaused) resumeAgent() else pauseAgent()
+    }
+
+    fun submitUserInput(value: String) {
+        pendingUserInputValue = value.trim()
+        pendingUserInputCancelled = false
+        NovaState.clearInputPrompt()
+        FloatingOrbService.syncState(this)
+    }
+
+    fun cancelUserInput() {
+        pendingUserInputValue = null
+        pendingUserInputCancelled = true
+        NovaState.clearInputPrompt()
+        FloatingOrbService.syncState(this)
+    }
 
     fun stopAgent() {
         agentStop = true
+        agentPaused = false
         pendingConfirmSignal = false
+        pendingUserInputCancelled = true
         agentRunning = false
+        NovaState.updateAutopilotStatus(active = false)
+        NovaState.clearInputPrompt()
         NovaState.setOverlayGlow(false)
         FloatingOrbService.syncState(this)
     }
@@ -200,6 +311,8 @@ class NovaAccessibility : AccessibilityService() {
         customBaseUrl: String = Prefs.customAiBaseUrl(this),
         initialAppHint: String = "",
         extraContext: String = "",
+        subGoals: List<String> = emptyList(),
+        initialSpeech: String = "",
         onComplete: ((Boolean, String) -> Unit)? = null
     ) {
         if (agentRunning) {
@@ -208,216 +321,498 @@ class NovaAccessibility : AccessibilityService() {
             onComplete?.invoke(false, "Pehla kaam abhi chal raha hai.")
             return
         }
-        if (blockedGoal.containsMatchIn(goal.lowercase())) {
-            val msg = "Paise, bank, OTP, password jaise kaam safety ke liye Nova nahi karta."
+        if (SensitiveActionGuard.isHardBlockedGoal(goal)) {
+            val msg = "Paise transfer, UPI PIN, password, CVV ya factory reset jaise kaam safety ke liye Nova nahi karta."
             say(msg)
-            FloatingOrbService.postBubble(this, "Safety Block", msg, 6000L)
+            FloatingOrbService.postBubble(this, "Security Hard-Stop", msg, 6000L)
             onComplete?.invoke(false, msg)
             return
         }
+
         agentRunning = true
         agentStop = false
+        agentPaused = false
         pendingConfirmSignal = null
-        FloatingOrbService.setGlow(this, true)
-        FloatingOrbService.postBubble(this, "Nova kaam shuru kar raha hai...", goal.take(90), 12000L)
+        pendingUserInputValue = null
+        pendingUserInputCancelled = false
+
+        val appCtx = applicationContext
+        NovaState.clearSummaryCard()
+        NovaState.clearInputPrompt()
+        NovaState.autopilotVoiceMuted = Prefs.autopilotVoiceMuted(appCtx)
+        NovaState.updateAutopilotStatus(
+            active = true,
+            paused = false,
+            step = 0,
+            maxSteps = MAX_AGENT_STEPS,
+            actionLabel = "Planning...",
+            goalSummary = goal.take(80)
+        )
+        FloatingOrbService.setGlow(appCtx, true)
+        val openingMsg = initialSpeech.ifBlank { "Nova Autopilot shuru ho gaya..." }
+        FloatingOrbService.postBubble(appCtx, openingMsg, goal.take(90), 12_000L)
+        if (initialSpeech.isBlank()) {
+            speakProgressNonBlocking(appCtx, openingMsg)
+        }
 
         thread {
             val history = ArrayList<String>()
             var outcome = "Kaam poora nahi hua."
+            var summaryTitle = ""
+            var summaryBody = ""
             var succeeded = false
-            val appCtx = applicationContext
             val autoSend = Prefs.autoSendCrossApp(appCtx)
             val appIndex = AppIndex(appCtx).apply { refresh(true) }
             val resolvedContacts = runCatching { Contacts.lookupContactContext(appCtx, goal) }.getOrDefault("")
             val myName = Prefs.userName(appCtx)
             val contextBlock = buildString {
-                if (myName.isNotBlank()) append("User Name: ").append(myName).append('\n')
-                if (resolvedContacts.isNotBlank()) append(resolvedContacts).append('\n')
+                if (myName.isNotBlank()) append("User Profile Name: ").append(myName).append('\n')
+                if (resolvedContacts.isNotBlank()) append("Resolved Contacts:\n").append(resolvedContacts).append('\n')
                 if (extraContext.isNotBlank()) append(extraContext.trim()).append('\n')
             }.trim()
+
+            val goalMentionsAd = goal.lowercase(Locale.ROOT).let {
+                it.contains("sponsored") || it.contains("advertisement")
+            }
+            val goalAllowsPermissions = goal.lowercase(Locale.ROOT).let {
+                it.contains("install") || it.contains("login") || it.contains("setup") || it.contains("play store")
+            }
+            val isMusicGoal = goal.lowercase(Locale.ROOT).let {
+                it.contains("playlist") || it.contains("spotify") || it.contains("song") || it.contains("gaane") || it.contains("music")
+            }
 
             try {
                 var delegatedToWeb = false
                 if (initialAppHint.isNotBlank()) {
-                    val launched = openAppByName(appIndex, initialAppHint)
+                    val launched = launchInitialTarget(appCtx, appIndex, initialAppHint, goal)
                     if (launched != null) {
                         FloatingOrbService.postBubble(appCtx, "${launched.label} khol diya!", goal.take(80), 8000L)
                         history.add("step 0: opened initial app ${launched.label}")
                         Thread.sleep(1350)
                     } else {
-                        val fallbackUrl = guessWebUrlForService(initialAppHint)
+                        val fallbackUrl = guessWebUrlForService(initialAppHint) ?: NovaOrchestrator.extractWebsiteTarget(goal).ifBlank { null }
                         if (fallbackUrl != null) {
                             WebAgentActivity.launchAutonomous(appCtx, fallbackUrl, "$goal\n$extraContext".trim())
                             succeeded = true
                             outcome = "$initialAppHint app phone me nahi mila, Web Agent me $fallbackUrl khol diya hai."
+                            summaryTitle = "Web Agent Active"
+                            summaryBody = outcome
                             delegatedToWeb = true
                         }
                     }
                 }
 
                 var prevFingerprint = 0
-                var unchangedStreak = 0
+                var sameScreenStreak = 0
+                var transientUserPromptNote = ""
+                var wasMusicPlaying = false
 
-                loop@ for (step in 1..32) {
+                loop@ for (step in 1..MAX_AGENT_STEPS) {
                     if (delegatedToWeb) break@loop
-                    if (agentStop) {
-                        outcome = "Agent rok diya."
-                        break@loop
+                    while (agentPaused && !agentStop) {
+                        Thread.sleep(220)
                     }
-                    Thread.sleep(if (step == 1) 950L else 1150L)
                     if (agentStop) {
-                        outcome = "Agent rok diya."
+                        outcome = "Autopilot user ne rok diya."
                         break@loop
                     }
 
-                    val snap = snapshot() ?: continue@loop
-                    if (payApps.any { snap.pkg.contains(it) }) {
-                        outcome = "Payment/Banking screen aa gayi, safety ke liye ruk gaya."
+                    // Auto-mute Autopilot TTS if music started playing on a music task
+                    if (isMusicGoal && !wasMusicPlaying) {
+                        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                        if (am.isMusicActive) {
+                            wasMusicPlaying = true
+                            NovaState.autopilotVoiceMuted = true
+                        }
+                    }
+
+                    // --- 1. OBSERVE ---
+                    val live = UiScreenMapper.captureLiveScreen(this)
+                    if (live == null) {
+                        Thread.sleep(600)
+                        continue@loop
+                    }
+                    val graph = live.graph
+
+                    // Strict Hard Security Stop Check (UPI PIN, Payment Confirmation, CVV, Netbanking, Passwords, Factory Reset)
+                    val safety = SensitiveActionGuard.evaluateAutopilotScreen(
+                        packageName = graph.packageName,
+                        screenTitle = graph.screenTitle,
+                        screenText = graph.promptText
+                    )
+                    if (safety.risk != SensitiveActionGuard.AutopilotScreenRisk.SAFE) {
+                        succeeded = (safety.risk == SensitiveActionGuard.AutopilotScreenRisk.CHECKOUT_PAYMENT_STOP)
+                        outcome = safety.userSummaryMessage
+                        summaryTitle = if (succeeded) "Ready for Your Payment" else "Security Hard-Stop"
+                        summaryBody = buildCheckoutSummaryText(graph, safety.userSummaryMessage)
+                        NovaState.recordAgentStep("Autopilot", "step $step: security_stop", "stopped", safety.reason)
+                        speakProgressNonBlocking(appCtx, safety.userSummaryMessage, force = true)
                         break@loop
                     }
 
-                    // Proactively bypass ad/interstitial overlays before querying LLM
-                    val adNode = findBestAdDismissNode(snap)
-                    if (adNode != null && isLikelyAdScreen(snap.text)) {
-                        click(adNode)
-                        FloatingOrbService.postBubble(appCtx, "Ad skip kar diya ✨", "Main kaam par wapas aa raha hoon...", 6000L)
-                        NovaState.recordAgentStep("CrossAppAgent", "step $step: auto skip_ad", "ok", snap.pkg)
-                        history.add("step $step: auto_skip_ad clicked")
-                        Thread.sleep(800)
+                    // Sponsored Ad & Promotional Overlay Auto-Dismiss
+                    val dismissCandidate = findAutoDismissCandidate(graph, live.nodeLookup, goalAllowsPermissions)
+                    if (dismissCandidate != null) {
+                        val (targetNode, targetRect, badgeLabel) = dismissCandidate
+                        FloatingOrbService.postBubble(appCtx, badgeLabel, "Kaam par wapas aa raha hoon...", 6000L)
+                        NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, badgeLabel, goal.take(80))
+                        if (targetRect != null) {
+                            FloatingOrbService.flashTargetRect(appCtx, targetRect, "Skip", 260L)
+                            Thread.sleep(260)
+                        }
+                        click(targetNode)
+                        NovaState.recordAgentStep("Autopilot", "step $step: auto_dismiss", "ok", badgeLabel)
+                        history.add("step $step: auto_dismiss '$badgeLabel'")
+                        waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
                         continue@loop
                     }
 
-                    if (prevFingerprint != 0 && prevFingerprint == snap.fingerprint && history.lastOrNull()?.contains("wait") != true) {
-                        unchangedStreak++
-                        if (unchangedStreak >= 1) {
-                            history.add("note: screen did not change after previous step — verify target or try tap_xy/scroll/paste")
+                    // Detect same screen streak & recovery
+                    if (prevFingerprint != 0 && prevFingerprint == graph.fingerprint &&
+                        history.lastOrNull()?.contains("wait") != true
+                    ) {
+                        sameScreenStreak++
+                        if (sameScreenStreak == 3) {
+                            FloatingOrbService.postBubble(appCtx, "Niche scroll karke dekh raha hoon...", "Screen same thi", 5000L)
+                            swipeDirection("down")
+                            history.add("step $step: auto_recovery scroll down (screen unchanged 3 steps)")
+                            waitForScreenSettle(graph.fingerprint, minMs = 500L, maxMs = 1200L)
+                            continue@loop
+                        } else if (sameScreenStreak >= 4) {
+                            FloatingOrbService.postBubble(appCtx, "Ek step back karke try kar raha hoon", "Stuck recovery", 5000L)
+                            performGlobalAction(GLOBAL_ACTION_BACK)
+                            sameScreenStreak = 0
+                            history.add("step $step: auto_recovery back (stuck)")
+                            waitForScreenSettle(graph.fingerprint, minMs = 500L, maxMs = 1200L)
+                            continue@loop
                         }
                     } else {
-                        unchangedStreak = 0
+                        sameScreenStreak = 0
                     }
-                    prevFingerprint = snap.fingerprint
+                    prevFingerprint = graph.fingerprint
 
-                    val answer = GeminiClient.agentStep(
-                        key = key,
-                        model = model,
-                        goal = goal,
-                        history = history,
-                        screen = snap.text,
-                        provider = provider,
-                        customBaseUrl = customBaseUrl,
-                        resolvedContext = contextBlock,
-                        autoSend = autoSend,
-                        stepNum = step,
-                        maxSteps = 32
-                    ) ?: continue@loop
+                    if (graph.noResultsDetected) {
+                        val note = "OBSERVATION: Screen shows 'No results found' or item unavailable — pivot to an alternative item/query!"
+                        if (history.lastOrNull() != note) history.add(note)
+                    }
 
-                    val action = answer.optString("action").lowercase().trim()
-                    val reason = answer.optString("reason").trim()
-                    val proof = answer.optString("proof").trim()
-                    val bubble = answer.optString("bubble").trim()
-                    val idx = answer.optInt("index", -1)
-                    val tapX = answer.optDouble("x", 0.0).toFloat()
-                    val tapY = answer.optDouble("y", 0.0).toFloat()
-                    val waitMs = answer.optLong("waitMs", 2400L).coerceIn(900L, 4500L)
-                    val submit = answer.optBoolean("submit", false)
-                    val url = answer.optString("url").trim()
+                    // --- 2. THINK (Indexed Tree or Android 11+ Vision Fallback) ---
+                    NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, "Thinking...", goal.take(80))
+                    val useVisionFallback = Build.VERSION.SDK_INT >= 30 &&
+                        (graph.interactiveCount < 4 || sameScreenStreak >= 2) &&
+                        (System.currentTimeMillis() - lastVisionShotMs >= 1300L)
+
+                    val effectiveContext = buildString {
+                        if (contextBlock.isNotBlank()) append(contextBlock).append('\n')
+                        if (transientUserPromptNote.isNotBlank()) append(transientUserPromptNote).append('\n')
+                    }.trim()
+                    transientUserPromptNote = ""
+
+                    var answer: JSONObject? = null
+                    if (useVisionFallback) {
+                        val b64 = captureScreenBase64Jpeg(graph.screenWidth, graph.screenHeight)
+                        if (b64 != null) {
+                            FloatingOrbService.postBubble(appCtx, "Screen visually check kar raha hoon...", "Vision Fallback", 6000L)
+                            answer = GeminiClient.agentStepWithVision(
+                                context = appCtx,
+                                goal = goal,
+                                history = history,
+                                sparseScreen = graph.promptText,
+                                base64Jpeg = b64,
+                                resolvedContext = effectiveContext,
+                                stepNum = step,
+                                maxSteps = MAX_AGENT_STEPS,
+                                subGoals = subGoals
+                            )
+                        }
+                    }
+                    if (answer == null) {
+                        answer = GeminiClient.agentStep(
+                            key = key,
+                            model = model,
+                            goal = goal,
+                            history = history,
+                            screen = graph.promptText,
+                            provider = provider,
+                            customBaseUrl = customBaseUrl,
+                            resolvedContext = effectiveContext,
+                            autoSend = autoSend,
+                            stepNum = step,
+                            maxSteps = MAX_AGENT_STEPS,
+                            subGoals = subGoals
+                        )
+                    }
+                    if (answer == null) {
+                        Thread.sleep(600)
+                        continue@loop
+                    }
+
+                    val rawAction = answer.optString("action").lowercase(Locale.ROOT).trim()
+                    val action = normalizeActionName(rawAction)
+                    val nodeId = answer.optString("nodeId").trim().ifBlank {
+                        val legacyIdx = answer.optInt("index", -1)
+                        if (legacyIdx >= 0) "n${legacyIdx + 1}" else ""
+                    }
+                    val narration = HinglishConverter.toHinglish(
+                        answer.optString("narration").ifBlank { answer.optString("bubble") }.ifBlank { answer.optString("reason") }.trim()
+                    )
                     val text = HinglishConverter.toHinglish(answer.optString("text"))
-
-                    if (bubble.isNotBlank()) {
-                        FloatingOrbService.postBubble(appCtx, bubble, reason, 10_000L)
-                    } else if (reason.isNotBlank()) {
-                        FloatingOrbService.postBubble(appCtx, reason.take(64), "", 8_000L)
+                    val appArg = answer.optString("app").trim().ifBlank { text }
+                    val direction = answer.optString("direction").lowercase(Locale.ROOT).ifBlank {
+                        if (rawAction == "scroll_up") "up" else "down"
                     }
-                    NovaState.recordAgentStep("CrossAppAgent", "step $step: $action", "running", bubble.ifEmpty { reason })
-                    history.add("step $step: $action idx=$idx text=${text.take(40)} ($reason)")
+                    val submit = answer.optBoolean("submit", false)
+                    val waitMs = answer.optLong("ms", answer.optLong("waitMs", 1500L)).coerceIn(450L, 5000L)
+                    val url = answer.optString("url").trim()
 
+                    // Vision normalized coordinates (0..1000) or direct pixel coordinates
+                    val normX = answer.optDouble("normX", -1.0)
+                    val normY = answer.optDouble("normY", -1.0)
+                    val (tapX, tapY) = if (normX in 0.0..1000.0 && normY in 0.0..1000.0) {
+                        UiScreenMapper.normalizedToScreenPx(normX, normY, graph.screenWidth, graph.screenHeight)
+                    } else {
+                        answer.optDouble("x", 0.0).toFloat() to answer.optDouble("y", 0.0).toFloat()
+                    }
+
+                    val actionBadge = friendlyActionLabel(action, nodeId)
+                    NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, actionBadge, goal.take(80))
+                    if (narration.isNotBlank()) {
+                        FloatingOrbService.postBubble(appCtx, narration, actionBadge, 9_000L)
+                        if (action != "done" && action != "ask_user") {
+                            speakProgressNonBlocking(appCtx, narration)
+                        }
+                    }
+                    NovaState.recordAgentStep("Autopilot", "step $step: $action", "running", narration.ifEmpty { nodeId })
+                    history.add("step $step: $action node=$nodeId text=${text.take(36)} ($narration)")
+
+                    // --- 3. ACT & 4. VERIFY ---
                     when (action) {
-                        "click" -> {
-                            val node = snap.nodes.getOrNull(idx)
-                            if (node != null) click(node)
-                            else if (tapX > 0f && tapY > 0f) tap(tapX, tapY)
+                        "tap_node" -> {
+                            val indexed = graph.findNode(nodeId)
+                            if (indexed != null && indexed.adMarker && !goalMentionsAd) {
+                                history.add("Blocked tap on Sponsored/Ad card [$nodeId] — scrolling past to real result")
+                                FloatingOrbService.postBubble(appCtx, "Sponsored ad skip kar raha hoon", "Asli result par ja raha hoon", 5000L)
+                                swipeDirection("down")
+                                waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1200L)
+                                continue@loop
+                            }
+                            val targetNode = indexed?.let { live.nodeLookup[it.id] }
+                            val rect = indexed?.let { live.rectLookup[it.id] }
+                            if (rect != null) {
+                                FloatingOrbService.flashTargetRect(appCtx, rect, "Tap", 300L)
+                                Thread.sleep(280)
+                            }
+                            val tapped = when {
+                                targetNode != null -> click(targetNode)
+                                indexed != null -> tap(indexed.cx.toFloat(), indexed.cy.toFloat())
+                                tapX > 0f && tapY > 0f -> tap(tapX, tapY)
+                                else -> false
+                            }
+                            if (!tapped && indexed != null) {
+                                tap(indexed.cx.toFloat(), indexed.cy.toFloat())
+                            }
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1400L)
                         }
-                        "tap_xy" -> if (tapX > 0f && tapY > 0f) tap(tapX, tapY)
+
+                        "tap_xy" -> {
+                            if (tapX > 0f && tapY > 0f) {
+                                FloatingOrbService.flashTargetPoint(appCtx, tapX, tapY, "Tap", 300L)
+                                Thread.sleep(280)
+                                tap(tapX, tapY)
+                            }
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1400L)
+                        }
+
                         "long_press" -> {
-                            val node = snap.nodes.getOrNull(idx)
-                            if (node != null) longPressNode(node)
+                            val indexed = graph.findNode(nodeId)
+                            val targetNode = indexed?.let { live.nodeLookup[it.id] }
+                            val rect = indexed?.let { live.rectLookup[it.id] }
+                            if (rect != null) {
+                                FloatingOrbService.flashTargetRect(appCtx, rect, "Hold", 300L)
+                                Thread.sleep(280)
+                            }
+                            if (targetNode != null) longPressNode(targetNode)
                             else if (tapX > 0f && tapY > 0f) longPressXY(tapX, tapY)
+                            waitForScreenSettle(graph.fingerprint, minMs = 500L, maxMs = 1300L)
                         }
-                        "type" -> {
-                            val target = if (idx >= 0) snap.nodes.getOrNull(idx)
-                            else snap.nodes.firstOrNull { it.isEditable && it.isFocused }
-                                ?: snap.nodes.firstOrNull { it.isEditable }
+
+                        "type_text" -> {
+                            val indexed = if (nodeId.isNotBlank()) graph.findNode(nodeId) else null
+                            var target = indexed?.let { live.nodeLookup[it.id] }
+                            var rect = indexed?.let { live.rectLookup[it.id] }
+                            if (target == null) {
+                                val fallbackEdit = graph.nodes.firstOrNull { it.editable && it.focused }
+                                    ?: graph.nodes.firstOrNull { it.editable }
+                                target = fallbackEdit?.let { live.nodeLookup[it.id] }
+                                rect = fallbackEdit?.let { live.rectLookup[it.id] }
+                            }
                             if (target != null && !target.isPassword) {
+                                if (rect != null) {
+                                    FloatingOrbService.flashTargetRect(appCtx, rect, "Type", 280L)
+                                    Thread.sleep(260)
+                                }
                                 typeIntoTarget(target, text, submit)
                             }
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1300L)
                         }
-                        "scroll_down" -> {
-                            val ok = snap.nodes.firstOrNull { it.isScrollable }
-                                ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
-                            if (!ok) swipeVertical(down = true)
+
+                        "scroll" -> {
+                            val ok = when (direction) {
+                                "up" -> live.nodeLookup.values.firstOrNull { it.isScrollable }
+                                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == true
+                                "down" -> live.nodeLookup.values.firstOrNull { it.isScrollable }
+                                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+                                else -> false
+                            }
+                            if (!ok) swipeDirection(direction)
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
                         }
-                        "scroll_up" -> {
-                            val ok = snap.nodes.firstOrNull { it.isScrollable }
-                                ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == true
-                            if (!ok) swipeVertical(down = false)
-                        }
+
                         "enter" -> {
-                            val n = snap.nodes.firstOrNull { it.isEditable && it.isFocused }
-                                ?: snap.nodes.firstOrNull { it.isEditable }
+                            val n = live.nodeLookup.values.firstOrNull { it.isEditable && it.isFocused }
+                                ?: live.nodeLookup.values.firstOrNull { it.isEditable }
                             if (Build.VERSION.SDK_INT >= 30 && n != null) {
                                 n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
                             }
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1200L)
                         }
-                        "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
-                        "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
+
+                        "back" -> {
+                            performGlobalAction(GLOBAL_ACTION_BACK)
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
+                        }
+
+                        "home" -> {
+                            performGlobalAction(GLOBAL_ACTION_HOME)
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
+                        }
+
                         "open_app" -> {
-                            val appName = text.ifBlank { reason }
-                            val hit = openAppByName(appIndex, appName)
+                            val hit = openAppByName(appIndex, appArg)
                             if (hit != null) {
-                                FloatingOrbService.postBubble(appCtx, "${hit.label} open ho gaya!", "", 8000L)
-                                Thread.sleep(1200)
+                                FloatingOrbService.postBubble(appCtx, "${hit.label} open ho gaya!", "", 7000L)
+                                Thread.sleep(1100)
                             } else {
-                                val fallbackUrl = guessWebUrlForService(appName)
+                                val fallbackUrl = guessWebUrlForService(appArg)
                                 if (fallbackUrl != null) {
                                     WebAgentActivity.launchAutonomous(appCtx, fallbackUrl, goal)
                                     succeeded = true
-                                    outcome = "$appName app phone me nahi tha, Nova Web Agent me $fallbackUrl khol diya hai."
+                                    outcome = "$appArg app phone me nahi tha, Web Agent me $fallbackUrl khol diya hai."
+                                    summaryTitle = "Web Agent Active"
+                                    summaryBody = outcome
                                     break@loop
                                 }
                             }
                         }
+
                         "open_url" -> {
                             val dest = url.ifBlank { text }.ifBlank { "https://www.google.com" }
                             val normalizedUrl = if (dest.startsWith("http")) dest else "https://$dest"
                             WebAgentActivity.launchAutonomous(appCtx, normalizedUrl, goal)
                             succeeded = true
                             outcome = "Website $normalizedUrl Nova Web Agent me khol diya hai."
+                            summaryTitle = "Web Agent Active"
+                            summaryBody = outcome
                             break@loop
                         }
+
                         "share_last_image" -> {
                             val shared = shareLatestSavedImage(appIndex, text)
                             history.add("share_last_image result=$shared target=$text")
-                            Thread.sleep(1400)
+                            Thread.sleep(1300)
                         }
+
                         "skip_ad" -> {
-                            val node = snap.nodes.getOrNull(idx) ?: findBestAdDismissNode(snap)
+                            val indexed = if (nodeId.isNotBlank()) graph.findNode(nodeId) else null
+                            val node = indexed?.let { live.nodeLookup[it.id] }
+                                ?: findAutoDismissCandidate(graph, live.nodeLookup, goalAllowsPermissions)?.first
                             if (node != null) click(node)
                             else if (tapX > 0f && tapY > 0f) tap(tapX, tapY)
                             else performGlobalAction(GLOBAL_ACTION_BACK)
-                            Thread.sleep(800)
+                            Thread.sleep(750)
                         }
+
                         "wait" -> {
-                            val detail = reason.ifEmpty { "Wait kar raha hoon..." }
-                            FloatingOrbService.postBubble(appCtx, bubble.ifEmpty { "Generating / Loading..." }, detail, waitMs + 2500L)
+                            val waitMsg = narration.ifBlank { "Thoda time lag raha hai, check kar raha hoon..." }
+                            FloatingOrbService.postBubble(appCtx, waitMsg, "Loading...", waitMs + 2500L)
                             Thread.sleep(waitMs)
                         }
+
+                        "ask_user" -> {
+                            val prompt = HinglishConverter.toHinglish(
+                                answer.optString("prompt").ifBlank { narration }.ifBlank { "Aage badhne ke liye input ya OTP bata dijiye..." }
+                            )
+                            val inputType = answer.optString("inputType", "otp").lowercase(Locale.ROOT)
+                            pendingUserInputValue = null
+                            pendingUserInputCancelled = false
+
+                            NovaState.updateAutopilotStatus(true, true, step, MAX_AGENT_STEPS, "Waiting Input", goal.take(80))
+                            NovaState.postInputPrompt(
+                                prompt = prompt,
+                                inputType = inputType,
+                                onInput = { v -> submitUserInput(v) },
+                                onCancel = { cancelUserInput() }
+                            )
+                            // Also allow voice/chat response in Nova
+                            ActionExecutor.pending = ActionExecutor.PendingConfirmation(
+                                prompt = prompt,
+                                onConfirm = {
+                                    submitUserInput("yes")
+                                    "Confirmed! Resume kar raha hoon."
+                                },
+                                onChoice = { spoken ->
+                                    submitUserInput(spoken)
+                                    "Input mil gaya, resume kar raha hoon."
+                                },
+                                onCancel = {
+                                    cancelUserInput()
+                                    "Cancel kar diya."
+                                }
+                            )
+                            FloatingOrbService.syncState(appCtx)
+                            speakProgressNonBlocking(appCtx, prompt, force = true)
+
+                            val deadline = System.currentTimeMillis() + 90_000L
+                            while (pendingUserInputValue == null && !pendingUserInputCancelled && !agentStop && System.currentTimeMillis() < deadline) {
+                                Thread.sleep(250)
+                            }
+                            ActionExecutor.pending = null
+                            NovaState.clearInputPrompt()
+                            NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, "Resuming...", goal.take(80))
+
+                            val provided = pendingUserInputValue
+                            if (agentStop || pendingUserInputCancelled || provided.isNullOrBlank()) {
+                                outcome = if (pendingUserInputCancelled) {
+                                    "User ne input cancel kar diya — screen par pause kar diya hai."
+                                } else {
+                                    "Input timeout (90s) — screen yahin chhod di hai."
+                                }
+                                break@loop
+                            }
+
+                            val mask = SensitiveActionGuard.shouldMaskInputInLogs(inputType, prompt, provided)
+                            history.add("step $step: ask_user resolved=${if (mask) "[USER_OTP_PROVIDED]" else provided}")
+                            // If a target nodeId or editable field is visible for OTP/text, enter it immediately or pass to next Think step
+                            val otpTarget = graph.findNode(nodeId)?.let { live.nodeLookup[it.id] }
+                                ?: graph.nodes.firstOrNull { it.editable && it.focused }?.let { live.nodeLookup[it.id] }
+                                ?: if (inputType == "otp") graph.nodes.firstOrNull { it.editable }?.let { live.nodeLookup[it.id] } else null
+                            if (otpTarget != null && !otpTarget.isPassword) {
+                                typeIntoTarget(otpTarget, provided, submit = false)
+                                transientUserPromptNote = "User provided input ($inputType) and it was typed into the field; verify and tap Continue/Verify if needed."
+                            } else {
+                                transientUserPromptNote = "EPHEMERAL USER INPUT ($inputType): \"$provided\" — use this immediately on the current screen."
+                            }
+                            FloatingOrbService.postBubble(appCtx, "Input mil gaya! Aage badh raha hoon...", "", 6000L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1200L)
+                        }
+
                         "ask_confirm" -> {
-                            val sendNode = snap.nodes.getOrNull(idx)
-                            val sendRect = Rect()
-                            sendNode?.getBoundsInScreen(sendRect)
-                            val cx = if (sendRect.width() > 0) sendRect.exactCenterX() else tapX
-                            val cy = if (sendRect.height() > 0) sendRect.exactCenterY() else tapY
-                            val confirmPrompt = bubble.ifEmpty { "Sab ready hai! Final Send kar doon?" }
+                            val indexed = graph.findNode(nodeId)
+                            val sendNode = indexed?.let { live.nodeLookup[it.id] }
+                            val sendRect = indexed?.let { live.rectLookup[it.id] }
+                            val cx = sendRect?.exactCenterX() ?: tapX
+                            val cy = sendRect?.exactCenterY() ?: tapY
+                            val confirmPrompt = narration.ifEmpty { "Sab ready hai! Final Send kar doon?" }
                             pendingConfirmSignal = null
 
                             ActionExecutor.pending = ActionExecutor.PendingConfirmation(
@@ -434,15 +829,13 @@ class NovaAccessibility : AccessibilityService() {
                             FloatingOrbService.postConfirm(
                                 context = appCtx,
                                 title = confirmPrompt,
-                                detail = reason.ifEmpty { goal.take(120) },
+                                detail = goal.take(120),
                                 confirmLabel = "Confirm Send",
                                 cancelLabel = "Cancel",
                                 onConfirm = { pendingConfirmSignal = true },
                                 onCancel = { pendingConfirmSignal = false }
                             )
-                            if (!Prefs.liveBubbleEnabled(appCtx)) {
-                                say("$confirmPrompt — Haan ya Cancel bolo.")
-                            }
+                            speakProgressNonBlocking(appCtx, confirmPrompt, force = true)
 
                             val deadline = System.currentTimeMillis() + 65_000L
                             while (pendingConfirmSignal == null && !agentStop && System.currentTimeMillis() < deadline) {
@@ -459,28 +852,33 @@ class NovaAccessibility : AccessibilityService() {
                                 break@loop
                             }
 
-                            val fresh = snapshot()
-                            val freshNode = if (idx >= 0) fresh?.nodes?.getOrNull(idx) else null
                             var clicked = false
-                            if (freshNode != null) {
-                                clicked = click(freshNode)
-                            }
-                            if (!clicked && cx > 0f && cy > 0f) {
-                                clicked = tap(cx, cy)
-                            }
+                            if (sendNode != null) clicked = click(sendNode)
+                            if (!clicked && cx > 0f && cy > 0f) clicked = tap(cx, cy)
                             history.add("step $step: confirmed_send clicked=$clicked")
-                            FloatingOrbService.postBubble(appCtx, "Send kar raha hoon...", "Delivery verify ho rahi hai", 8000L)
-                            Thread.sleep(1800)
+                            FloatingOrbService.postBubble(appCtx, "Send kar raha hoon...", "Verify ho raha hai", 8000L)
+                            Thread.sleep(1600)
                         }
+
                         "done" -> {
                             succeeded = true
-                            val msg = proof.ifBlank { reason }.ifBlank { "Kaam poora ho gaya." }
-                            outcome = if (bubble.isNotBlank() && bubble != msg) "$bubble — $msg" else msg
+                            summaryTitle = HinglishConverter.toHinglish(
+                                answer.optString("summaryTitle").trim()
+                            ).ifBlank { "Kaam Poora Ho Gaya" }
+                            summaryBody = HinglishConverter.toHinglish(
+                                answer.optString("summaryBody").ifBlank { answer.optString("proof") }.ifBlank { narration }.trim()
+                            )
+                            val spoken = HinglishConverter.toHinglish(
+                                answer.optString("spokenReply").ifBlank { narration }.ifBlank { summaryBody }.trim()
+                            ).ifBlank { "Kaam poora ho gaya." }
+                            outcome = if (summaryBody.isNotBlank() && summaryBody != spoken) "$spoken — $summaryBody" else spoken
+                            speakProgressNonBlocking(appCtx, spoken)
                             break@loop
                         }
+
                         "fail" -> {
                             succeeded = false
-                            outcome = reason.ifBlank { "Screen par aage nahi badh paya." }
+                            outcome = narration.ifBlank { "Screen par aage nahi badh paya." }
                             break@loop
                         }
                     }
@@ -489,22 +887,198 @@ class NovaAccessibility : AccessibilityService() {
                 outcome = "Error: ${e.message}"
             } finally {
                 agentRunning = false
+                agentPaused = false
+                NovaState.updateAutopilotStatus(active = false)
+                NovaState.clearInputPrompt()
                 NovaState.setOverlayGlow(false)
-                val title = if (succeeded) "Kaam poora ho gaya ✅" else "Agent Update"
-                FloatingOrbService.postBubble(appCtx, title, outcome, 11_000L)
+
+                val finalTitle = summaryTitle.ifBlank { if (succeeded) "Kaam poora ho gaya" else "Autopilot Update" }
+                val finalBody = summaryBody.ifBlank { outcome }
+                if (succeeded || summaryBody.isNotBlank()) {
+                    NovaState.postSummaryCard(finalTitle, finalBody)
+                }
+                FloatingOrbService.postBubble(appCtx, finalTitle, outcome, 11_000L)
+                FloatingOrbService.syncState(appCtx)
                 NovaState.recordAgentStep(
-                    "CrossAppAgent",
+                    "Autopilot",
                     if (succeeded) "Completed" else "Stopped",
                     if (succeeded) "done" else "info",
                     outcome
                 )
                 if (onComplete != null) {
                     main.post { onComplete.invoke(succeeded, outcome) }
-                } else {
+                } else if (summaryTitle.isBlank()) {
                     say(outcome)
                 }
             }
         }
+    }
+
+    private fun normalizeActionName(raw: String): String = when (raw) {
+        "click" -> "tap_node"
+        "type" -> "type_text"
+        "scroll_down", "scroll_up" -> "scroll"
+        else -> raw
+    }
+
+    private fun friendlyActionLabel(action: String, nodeId: String): String = when (action) {
+        "tap_node" -> if (nodeId.isNotBlank()) "Tap $nodeId..." else "Tap Node..."
+        "tap_xy" -> "Tap Screen..."
+        "type_text" -> "Type Text..."
+        "scroll" -> "Scrolling..."
+        "open_app" -> "Opening App..."
+        "wait" -> "Checking..."
+        "ask_user" -> "Need Input..."
+        "ask_confirm" -> "Confirm?"
+        "done" -> "Done"
+        else -> action.replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
+    }
+
+    /**
+     * Polls every ~220ms between [minMs] and [maxMs] until UI tree changes and finishes loading.
+     * Narrates calmly if screen stays loading past [maxMs].
+     */
+    private fun waitForScreenSettle(prevFingerprint: Int, minMs: Long = 450L, maxMs: Long = 1400L) {
+        Thread.sleep(minMs.coerceAtLeast(300L))
+        val deadline = System.currentTimeMillis() + (maxMs - minMs).coerceAtLeast(200L)
+        while (!agentStop && System.currentTimeMillis() < deadline) {
+            val snap = UiScreenMapper.captureLiveScreen(this)
+            if (snap != null && snap.graph.fingerprint != prevFingerprint && !snap.graph.isLoading) {
+                return
+            }
+            Thread.sleep(220)
+        }
+        val latest = UiScreenMapper.captureLiveScreen(this)
+        if (latest?.graph?.isLoading == true) {
+            FloatingOrbService.postBubble(applicationContext, "Ek second, check kar raha hoon...", "Loading...", 5000L)
+            speakProgressNonBlocking(applicationContext, "Ek second, check kar raha hoon")
+        }
+    }
+
+    private fun findAutoDismissCandidate(
+        graph: IndexedScreenGraph,
+        nodeLookup: Map<String, AccessibilityNodeInfo>,
+        allowPermissions: Boolean
+    ): Triple<AccessibilityNodeInfo, Rect?, String>? {
+        // 1. Video Skip Ads / Promo Popups
+        for (n in graph.nodes) {
+            if (!n.clickable) continue
+            if (UiScreenMapper.isVideoSkipAdLabel(n.label, n.viewId)) {
+                val acc = nodeLookup[n.id] ?: continue
+                return Triple(acc, Rect(n.bounds.left, n.bounds.top, n.bounds.right, n.bounds.bottom), "Ad skip kar diya ✨")
+            }
+        }
+        val screenLower = graph.promptText.lowercase(Locale.ROOT)
+        val hasPromoContext = screenLower.contains("sponsored") || screenLower.contains("advertisement") ||
+            screenLower.contains("yay!") || screenLower.contains("not now") ||
+            screenLower.contains("maybe later") || screenLower.contains("no thanks")
+        if (hasPromoContext) {
+            for (n in graph.nodes) {
+                if (!n.clickable) continue
+                if (UiScreenMapper.shouldAutoDismissOverlay(n.label, n.viewId)) {
+                    val acc = nodeLookup[n.id] ?: continue
+                    return Triple(acc, Rect(n.bounds.left, n.bounds.top, n.bounds.right, n.bounds.bottom), "Popup dismiss kiya ✨")
+                }
+            }
+        }
+        // 2. System Permission / Autofill allow when user asked to install/login
+        if (allowPermissions) {
+            for (n in graph.nodes) {
+                if (!n.clickable) continue
+                if (UiScreenMapper.isSystemPermissionAllow(graph.packageName, n.label)) {
+                    val acc = nodeLookup[n.id] ?: continue
+                    return Triple(acc, Rect(n.bounds.left, n.bounds.top, n.bounds.right, n.bounds.bottom), "Permission allow kar raha hoon")
+                }
+            }
+        }
+        return null
+    }
+
+    private fun buildCheckoutSummaryText(graph: IndexedScreenGraph, guardMsg: String): String {
+        val highlights = graph.nodes
+            .map { it.label.trim() }
+            .filter { it.length in 3..64 }
+            .filter { lbl ->
+                val l = lbl.lowercase(Locale.ROOT)
+                l.contains("₹") || l.contains("rs") || l.contains("total") || l.contains("item") ||
+                    l.contains("save") || l.contains("deliver") || l.contains("address") ||
+                    l.contains("cart") || l.contains("off")
+            }
+            .distinct()
+            .take(5)
+        return if (highlights.isEmpty()) guardMsg
+        else "$guardMsg\n\nVisible Details:\n• ${highlights.joinToString("\n• ")}"
+    }
+
+    private fun launchInitialTarget(ctx: Context, index: AppIndex, appHint: String, goal: String): AppInfo? {
+        val hintLower = appHint.trim().lowercase(Locale.ROOT)
+        // If user specifically mentions a domain (e.g. Naukri.com) and we are opening Chrome, open the URL directly in Chrome!
+        if (hintLower.contains("chrome") || hintLower.contains("browser")) {
+            val siteUrl = NovaOrchestrator.extractWebsiteTarget(goal)
+            val chrome = index.byPackage("com.android.chrome") ?: index.bestMatch("chrome")?.first
+            if (siteUrl.isNotBlank()) {
+                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(siteUrl)).apply {
+                    if (chrome != null) setPackage(chrome.pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { ctx.startActivity(viewIntent) }.isSuccess) {
+                    return chrome ?: AppInfo("Chrome", "com.android.chrome")
+                }
+            }
+        }
+        return openAppByName(index, appHint)
+    }
+
+    /**
+     * Android 11+ Vision Fallback screenshot capture via AccessibilityService.takeScreenshot().
+     * Downscales cleanly to <= 1080px and returns JPEG Base64.
+     */
+    private fun captureScreenBase64Jpeg(screenWidth: Int, screenHeight: Int): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        lastVisionShotMs = System.currentTimeMillis()
+        val latch = CountDownLatch(1)
+        var encoded: String? = null
+        runCatching {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        runCatching {
+                            val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                            screenshot.hardwareBuffer.close()
+                            if (hw != null) {
+                                val swBmp = hw.copy(Bitmap.Config.ARGB_8888, false)
+                                hw.recycle()
+                                if (swBmp != null) {
+                                    val maxDim = maxOf(swBmp.width, swBmp.height).coerceAtLeast(1)
+                                    val scale = if (maxDim > 1080) 1080f / maxDim.toFloat() else 1f
+                                    val outBmp = if (scale < 0.99f) {
+                                        Bitmap.createScaledBitmap(
+                                            swBmp,
+                                            (swBmp.width * scale).toInt().coerceAtLeast(1),
+                                            (swBmp.height * scale).toInt().coerceAtLeast(1),
+                                            true
+                                        ).also { swBmp.recycle() }
+                                    } else swBmp
+                                    val baos = ByteArrayOutputStream()
+                                    outBmp.compress(Bitmap.CompressFormat.JPEG, 72, baos)
+                                    outBmp.recycle()
+                                    encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                                }
+                            }
+                        }
+                        latch.countDown()
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        latch.countDown()
+                    }
+                }
+            )
+            latch.await(2500, TimeUnit.MILLISECONDS)
+        }
+        return encoded
     }
 
     private fun snapshot(): Snap? {
@@ -554,33 +1128,21 @@ class NovaAccessibility : AccessibilityService() {
         return Snap(pkg, header, nodes, header.hashCode())
     }
 
-    private fun isLikelyAdScreen(screenText: String): Boolean {
-        val low = screenText.lowercase()
-        return low.contains("sponsored") || low.contains("advertisement") ||
-            low.contains("google ads") || low.contains("ad_skip") ||
-            low.contains("skip ad") || low.contains("close ad") ||
-            low.contains("interstitial")
-    }
-
-    private fun findBestAdDismissNode(snap: Snap): AccessibilityNodeInfo? {
-        for (n in snap.nodes) {
-            if (!n.isVisibleToUser) continue
-            val t = n.text?.toString().orEmpty()
-            val d = n.contentDescription?.toString().orEmpty()
-            val id = n.viewIdResourceName.orEmpty()
-            if (isAdOrDismissLabel(t, id) || isAdOrDismissLabel(d, id)) {
-                return n
-            }
-        }
-        return null
-    }
-
     private fun typeIntoTarget(node: AccessibilityNodeInfo, text: String, submit: Boolean): Boolean {
         if (node.isPassword) return false
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         Thread.sleep(140)
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         Thread.sleep(120)
+        // Clear existing text if present before typing new value
+        val prevText = node.text?.toString().orEmpty()
+        if (prevText.isNotEmpty() && prevText != text) {
+            val clearArgs = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+            }
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs)
+            Thread.sleep(90)
+        }
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
@@ -589,7 +1151,6 @@ class NovaAccessibility : AccessibilityService() {
         node.refresh()
         val after = node.text?.toString().orEmpty()
         if (!ok || (text.isNotEmpty() && after.isBlank())) {
-            // Compose / WebView fields often require an actual coordinate tap before accepting focus/paste
             val r = Rect()
             node.getBoundsInScreen(r)
             if (r.width() > 0 && r.height() > 0) {
@@ -609,22 +1170,22 @@ class NovaAccessibility : AccessibilityService() {
         if (ok && submit) {
             Thread.sleep(260)
             var sent = false
-            val root = rootInActiveWindow
-            if (root != null) {
-                val btn = findNode(root) { n ->
-                    if (!n.isVisibleToUser || !n.isClickable || n.isPassword) return@findNode false
-                    val d = n.contentDescription?.toString()?.lowercase().orEmpty()
-                    val t = n.text?.toString()?.lowercase().orEmpty()
-                    d.contains("send") || d.contains("generate") || d.contains("submit") ||
-                        t in setOf("send", "search", "go", "submit", "generate", "create") ||
-                        d in setOf("search", "go", "create")
-                }
-                if (btn != null) {
-                    sent = click(btn)
-                }
+            if (Build.VERSION.SDK_INT >= 30) {
+                sent = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
             }
-            if (!sent && Build.VERSION.SDK_INT >= 30) {
-                node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            if (!sent) {
+                val root = rootInActiveWindow
+                if (root != null) {
+                    val btn = findNode(root) { n ->
+                        if (!n.isVisibleToUser || !n.isClickable || n.isPassword) return@findNode false
+                        val d = n.contentDescription?.toString()?.lowercase().orEmpty()
+                        val t = n.text?.toString()?.lowercase().orEmpty()
+                        d.contains("send") || d.contains("generate") || d.contains("submit") ||
+                            t in setOf("send", "search", "go", "submit", "generate", "create") ||
+                            d in setOf("search", "go", "create")
+                    }
+                    if (btn != null) sent = click(btn)
+                }
             }
         }
         return ok
@@ -645,12 +1206,17 @@ class NovaAccessibility : AccessibilityService() {
         return dispatchGesture(g, null, null)
     }
 
-    private fun swipeVertical(down: Boolean): Boolean {
+    private fun swipeDirection(direction: String): Boolean {
         val dm = resources.displayMetrics
-        val x = dm.widthPixels * 0.5f
-        val yStart = if (down) dm.heightPixels * 0.74f else dm.heightPixels * 0.28f
-        val yEnd = if (down) dm.heightPixels * 0.28f else dm.heightPixels * 0.74f
-        val p = Path().apply { moveTo(x, yStart); lineTo(x, yEnd) }
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        val (x1, y1, x2, y2) = when (direction.lowercase(Locale.ROOT)) {
+            "up" -> listOf(w * 0.5f, h * 0.28f, w * 0.5f, h * 0.74f)
+            "left" -> listOf(w * 0.80f, h * 0.5f, w * 0.20f, h * 0.5f)
+            "right" -> listOf(w * 0.20f, h * 0.5f, w * 0.80f, h * 0.5f)
+            else -> listOf(w * 0.5f, h * 0.74f, w * 0.5f, h * 0.28f)
+        }
+        val p = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(p, 0, 320))
             .build()
@@ -658,8 +1224,9 @@ class NovaAccessibility : AccessibilityService() {
     }
 
     private fun openAppByName(index: AppIndex, query: String): AppInfo? {
-        val clean = query.trim().lowercase()
+        val clean = query.trim().lowercase(Locale.ROOT)
         val resolved = when {
+            clean.contains("play store") || clean.contains("playstore") -> index.byPackage("com.android.vending")
             clean.contains("gemini") -> index.byPackage("com.google.android.apps.bard")
                 ?: index.bestMatch("gemini")?.takeIf { it.second >= 0.68 }?.first
             clean.contains("meta ai") -> index.byPackage("com.facebook.stella")
@@ -677,8 +1244,13 @@ class NovaAccessibility : AccessibilityService() {
             clean.contains("spotify") -> index.byPackage("com.spotify.music")
             clean.contains("youtube music") -> index.byPackage("com.google.android.apps.youtube.music")
             clean.contains("youtube") -> index.byPackage("com.google.android.youtube")
+            clean.contains("swiggy") -> index.byPackage("in.swiggy.android")
+            clean.contains("zomato") -> index.byPackage("com.application.zomato")
+            clean.contains("naukri") -> index.byPackage("naukriApp.appModules.login")
+            clean.contains("chrome") -> index.byPackage("com.android.chrome")
+            clean.contains("phonepe") -> index.byPackage("com.phonepe.app")
             else -> null
-        } ?: index.bestMatch(clean)?.takeIf { it.second >= 0.62 }?.first
+        } ?: index.bestMatch(Normalizer.key(clean))?.takeIf { it.second >= 0.62 }?.first
             ?: return null
         val launch = packageManager.getLaunchIntentForPackage(resolved.pkg) ?: return null
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -686,8 +1258,11 @@ class NovaAccessibility : AccessibilityService() {
     }
 
     private fun guessWebUrlForService(name: String): String? {
-        val k = name.trim().lowercase()
+        val k = name.trim().lowercase(Locale.ROOT)
         return when {
+            k.contains("naukri") -> "https://www.naukri.com"
+            k.contains("swiggy") -> "https://www.swiggy.com"
+            k.contains("zomato") -> "https://www.zomato.com"
             k.contains("chatgpt") -> "https://chatgpt.com"
             k.contains("meta ai") -> "https://www.meta.ai"
             k.contains("gemini") -> "https://gemini.google.com"
@@ -774,7 +1349,7 @@ class NovaAccessibility : AccessibilityService() {
         return dispatchGesture(g, null, null)
     }
 
-    // ---- Nova v8.0 Ultimate Hands-Free System & Screen Control ----
+    // ---- Nova v8.0+ Hands-Free System & Screen Control ----
     fun performBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
     fun performHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
     fun performRecents(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
@@ -794,31 +1369,23 @@ class NovaAccessibility : AccessibilityService() {
             val act = if (down) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
             if (scrollable.performAction(act)) return true
         }
-        val dm = resources.displayMetrics
-        val cx = dm.widthPixels * 0.5f
-        val y1 = dm.heightPixels * (if (down) 0.72f else 0.28f)
-        val y2 = dm.heightPixels * (if (down) 0.28f else 0.72f)
-        val p = Path().apply { moveTo(cx, y1); lineTo(cx, y2) }
-        val g = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(p, 0, 260))
-            .build()
-        return dispatchGesture(g, null, null)
+        return swipeDirection(if (down) "down" else "up")
     }
 
     fun clickByText(query: String): Boolean {
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.ROOT)
         if (q.isEmpty()) return false
         val root = rootInActiveWindow ?: return false
-        val pkg = root.packageName?.toString()?.lowercase().orEmpty()
+        val pkg = root.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
         if (payApps.any { pkg.contains(it) }) return false
         val exact = findNode(root) { n ->
-            val t = n.text?.toString()?.trim()?.lowercase().orEmpty()
-            val d = n.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+            val t = n.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val d = n.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
             (t == q || d == q) && !n.isPassword
         }
         val fuzzy = exact ?: findNode(root) { n ->
-            val t = n.text?.toString()?.trim()?.lowercase().orEmpty()
-            val d = n.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+            val t = n.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val d = n.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
             (t.contains(q) || d.contains(q)) && !n.isPassword
         }
         return if (fuzzy != null) click(fuzzy) else false
@@ -826,7 +1393,7 @@ class NovaAccessibility : AccessibilityService() {
 
     fun typeIntoFocused(textToType: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        val pkg = root.packageName?.toString()?.lowercase().orEmpty()
+        val pkg = root.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
         if (payApps.any { pkg.contains(it) }) return false
         val target = findNode(root) { it.isEditable && it.isFocused && !it.isPassword }
             ?: findNode(root) { it.isEditable && !it.isPassword }
@@ -837,39 +1404,28 @@ class NovaAccessibility : AccessibilityService() {
         return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
     }
 
-
-
-    /**
-     * Universal Screen Text Typing (Nova v12.0):
-     * - Matches editable field by optional hint/label/id/desc (e.g. "search", "name", "message")
-     *   or falls back to focused / first visible non-password editable node.
-     * - Tries ACTION_SET_TEXT first, safely retries once via Clipboard ACTION_PASTE if unsupported.
-     * - Optionally presses IME Enter / clicks Search/Submit button when [submit] is true.
-     * - Strictly blocks password fields and payment apps.
-     */
     fun typeIntoField(fieldHint: String?, textToType: String, submit: Boolean = false): Boolean {
         val root = rootInActiveWindow ?: return false
-        val pkg = root.packageName?.toString()?.lowercase().orEmpty()
+        val pkg = root.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
         if (payApps.any { pkg.contains(it) }) return false
 
-        val hintLow = fieldHint?.trim()?.lowercase().orEmpty()
+        val hintLow = fieldHint?.trim()?.lowercase(Locale.ROOT).orEmpty()
         var target: AccessibilityNodeInfo? = null
         if (hintLow.isNotEmpty()) {
             target = findNode(root) { n ->
                 if (!n.isEditable || n.isPassword || !n.isVisibleToUser) return@findNode false
-                val id = n.viewIdResourceName?.lowercase().orEmpty()
-                val t = n.text?.toString()?.lowercase().orEmpty()
-                val d = n.contentDescription?.toString()?.lowercase().orEmpty()
-                val h = if (Build.VERSION.SDK_INT >= 26) n.hintText?.toString()?.lowercase().orEmpty() else ""
+                val id = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                val h = if (Build.VERSION.SDK_INT >= 26) n.hintText?.toString()?.lowercase(Locale.ROOT).orEmpty() else ""
                 id.contains(hintLow) || t.contains(hintLow) || d.contains(hintLow) || h.contains(hintLow)
             }
-            // If user asked for "search box", tap any Search button/icon first to open editable search bar!
             if (target == null && (hintLow.contains("search") || hintLow.contains("find"))) {
                 val searchBtn = findNode(root) { n ->
                     if (!n.isVisibleToUser || n.isPassword) return@findNode false
-                    val id = n.viewIdResourceName?.lowercase().orEmpty()
-                    val d = n.contentDescription?.toString()?.lowercase().orEmpty()
-                    val t = n.text?.toString()?.lowercase().orEmpty()
+                    val id = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                    val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                    val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
                     (id.contains("search") || d.contains("search") || t.contains("search")) && (n.isClickable || n.isEditable)
                 }
                 if (searchBtn != null) {
@@ -893,7 +1449,6 @@ class NovaAccessibility : AccessibilityService() {
         b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, textToType)
         var typed = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
         if (!typed) {
-            // Safe retry via Clipboard ACTION_PASTE for WebViews / custom text inputs
             runCatching {
                 val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("nova_type", textToType))
@@ -909,8 +1464,8 @@ class NovaAccessibility : AccessibilityService() {
             if (!submitted) {
                 val submitBtn = findNode(rootInActiveWindow ?: root) { n ->
                     if (!n.isVisibleToUser || !n.isClickable || n.isPassword) return@findNode false
-                    val d = n.contentDescription?.toString()?.lowercase().orEmpty()
-                    val t = n.text?.toString()?.lowercase().orEmpty()
+                    val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                    val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
                     d in setOf("search", "go", "submit", "send") || t in setOf("search", "go", "submit")
                 }
                 if (submitBtn != null) click(submitBtn)
@@ -934,7 +1489,7 @@ class NovaAccessibility : AccessibilityService() {
 
     fun copySelectedText(): Boolean {
         val root = rootInActiveWindow ?: return false
-        val pkg = root.packageName?.toString()?.lowercase().orEmpty()
+        val pkg = root.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
         if (payApps.any { pkg.contains(it) }) return false
         val target = findNode(root) { it.isFocused && !it.isPassword }
             ?: findNode(root) { it.isEditable && !it.isPassword }
@@ -951,7 +1506,7 @@ class NovaAccessibility : AccessibilityService() {
 
     fun pasteFromClipboard(): Boolean {
         val root = rootInActiveWindow ?: return false
-        val pkg = root.packageName?.toString()?.lowercase().orEmpty()
+        val pkg = root.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
         if (payApps.any { pkg.contains(it) }) return false
         val target = findNode(root) { it.isEditable && it.isFocused && !it.isPassword }
             ?: findNode(root) { it.isEditable && !it.isPassword }
@@ -988,14 +1543,6 @@ class NovaAccessibility : AccessibilityService() {
 
     fun performPowerDialog(): Boolean = performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
 
-    /**
-     * Hands-free Quick Settings Tile toggle for Android 10-16 (OriginOS, FuntouchOS, MIUI, OneUI, AOSP):
-     *   1) Opens Quick Settings shade
-     *   2) Searches page 1 (and swipes to page 2 if not found) for any matching tile alias
-     *   3) Inspects current ON/OFF state (checked/selected/stateDescription/subtitle)
-     *   4) Toggles ONLY if needed, supports Android 12+ combined "Internet" panel for Wi-Fi / Mobile Data,
-     *      and closes the shade cleanly back to the user's app.
-     */
     fun toggleQuickSettingTile(
         aliases: List<String>,
         label: String,
@@ -1013,7 +1560,6 @@ class NovaAccessibility : AccessibilityService() {
                 tile = findTileInCurrentWindow(aliases)
             }
 
-            // Android 12+ combined "Internet" tile fallback for Wi-Fi / Mobile Data
             if (tile == null && tryInternetSubmenu) {
                 val internetTile = findTileInCurrentWindow(listOf("internet"))
                 if (internetTile != null) {
@@ -1061,11 +1607,11 @@ class NovaAccessibility : AccessibilityService() {
     private fun detectTileOnState(node: AccessibilityNodeInfo): Boolean? {
         if (node.isCheckable) return node.isChecked
         val stateDesc = if (Build.VERSION.SDK_INT >= 30) {
-            node.stateDescription?.toString()?.lowercase().orEmpty()
+            node.stateDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
         } else ""
         val combined = buildString {
             append(stateDesc).append(' ')
-            append(node.contentDescription?.toString()?.lowercase().orEmpty()).append(' ')
+            append(node.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()).append(' ')
             append(collectNodeTexts(node))
         }
         if (Regex("\\b(not activated|turned off|disabled|disconnected|unavailable|off)\\b").containsMatchIn(combined)) {
@@ -1081,8 +1627,8 @@ class NovaAccessibility : AccessibilityService() {
     private fun collectNodeTexts(n: AccessibilityNodeInfo, depth: Int = 0): String {
         if (depth > 3) return ""
         val sb = StringBuilder()
-        n.text?.toString()?.let { sb.append(it.lowercase()).append(' ') }
-        n.contentDescription?.toString()?.let { sb.append(it.lowercase()).append(' ') }
+        n.text?.toString()?.let { sb.append(it.lowercase(Locale.ROOT)).append(' ') }
+        n.contentDescription?.toString()?.let { sb.append(it.lowercase(Locale.ROOT)).append(' ') }
         for (i in 0 until n.childCount) {
             val c = n.getChild(i) ?: continue
             sb.append(collectNodeTexts(c, depth + 1))
@@ -1092,20 +1638,18 @@ class NovaAccessibility : AccessibilityService() {
 
     private fun findTileInCurrentWindow(aliases: List<String>): AccessibilityNodeInfo? {
         val root = rootInActiveWindow ?: return null
-        val lowerAliases = aliases.map { it.lowercase() }
-        // First pass: clickable tile whose own text/desc matches
+        val lowerAliases = aliases.map { it.lowercase(Locale.ROOT) }
         val exact = findNode(root) { n ->
             if (!n.isVisibleToUser || n.isPassword) return@findNode false
-            val t = n.text?.toString()?.trim()?.lowercase().orEmpty()
-            val d = n.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+            val t = n.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val d = n.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
             lowerAliases.any { a -> t == a || d == a || d.startsWith("$a,") || d.startsWith("$a ") || t.startsWith("$a ") }
         }
         if (exact != null) return exact
-        // Second pass: substring match
         return findNode(root) { n ->
             if (!n.isVisibleToUser || n.isPassword) return@findNode false
-            val t = n.text?.toString()?.trim()?.lowercase().orEmpty()
-            val d = n.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+            val t = n.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val d = n.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
             lowerAliases.any { a -> t.contains(a) || d.contains(a) }
         }
     }
@@ -1130,5 +1674,4 @@ class NovaAccessibility : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_BACK)
         }
     }
-
 }
