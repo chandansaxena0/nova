@@ -289,7 +289,7 @@ class NovaV17UnitTests {
 
     @Test
     fun testMathEvaluatorComplexExpressions() {
-        val r1 = MathEvaluator.tryEvaluate("25 * 4 + 10")
+        val r1 = MathEvaluator.trySolve("25 * 4 + 10")
         assertNotNull(r1)
         assertTrue(r1!!.contains("110"))
     }

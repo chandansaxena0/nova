@@ -11,9 +11,9 @@ import java.net.URL
 import java.net.UnknownHostException
 
 /**
- * Gemini AI client for Nova v7.0.
- * - Preserves working 3.x-first fallback (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-3.6-flash`,
- *   `gemini-2.5-flash-lite`, `gemini-2.5-flash`) and dual auth (`x-goog-api-key` + `Authorization: Bearer`)
+ * Gemini AI client for Nova v17.0.
+ * - Uses verified production fallback (`gemini-2.5-flash-lite`, `gemini-2.5-flash`, `gemini-2.5-pro`)
+ *   and dual auth (`x-goog-api-key` + `Authorization: Bearer`)
  *   for both `AQ...` and `AIza...` Google AI Studio keys.
  * - Supports Multi-Agent system prompts, Google Search Grounding with source links, and Multimodal Vision.
  */
@@ -628,7 +628,7 @@ $mem
             m.contains("HTTP 429") || m.contains("RESOURCE_EXHAUSTED", true) || m.contains("quota", true) ->
                 "Is key ka free quota/limit abhi khatam ho gaya hai (HTTP 429). Thodi der baad try karo."
             m.contains("HTTP 404") ->
-                "Selected model uplabdh nahi hai (HTTP 404). Model box me 'gemini-3.5-flash-lite' likhkar save karo."
+                "Selected model uplabdh nahi hai (HTTP 404). Model box me 'gemini-2.5-flash-lite' likhkar save karo."
             else -> "Gemini error: ${m.take(150)}"
         }
     }
