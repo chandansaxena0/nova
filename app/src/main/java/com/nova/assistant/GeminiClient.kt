@@ -760,19 +760,23 @@ $mem
         rawText: String,
         apps: List<AppInfo>,
         provider: String = OpenAiCompat.GEMINI,
-        customBaseUrl: String = OpenAiCompat.CUSTOM_DEFAULT_BASE_URL
+        customBaseUrl: String = OpenAiCompat.CUSTOM_DEFAULT_BASE_URL,
+        screenContext: String = ""
     ): JSONObject? {
         val sys = autopilotPlannerPrompt(apps.map { it.label })
+        val userPayload = if (screenContext.isNotBlank()) {
+            "$rawText\n\nActive Screen Snapshot (use this when user refers to 'isko', 'ispe', 'yeh wala', 'scroll'):\n${screenContext.take(2200)}"
+        } else rawText
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
-            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", rawText)))))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPayload)))))
             .put("generationConfig", generationConfig(model, 0.0, 420, jsonMode = true))
 
         return if (provider == OpenAiCompat.GEMINI) {
             extractJson(postWithRetry(key.trim(), model, body))
         } else {
             jsonFromText(
-                OpenAiCompat.chat(provider, key, model, sys, listOf("user" to rawText), 0.0, 480, null, customBaseUrl)
+                OpenAiCompat.chat(provider, key, model, sys, listOf("user" to userPayload), 0.0, 480, null, customBaseUrl)
             )
         }
     }

@@ -910,35 +910,64 @@ class ListenService : Service(), VoskListener {
 
         stopAllRecognizers()
         isProcessingCommand = true
-        updateOverlayPill("Thinking: $effectiveText")
-        NovaState.update(mode = ListenMode.PROCESSING, status = "Processing: $effectiveText", heard = effectiveText, micActive = false)
+
+        if (NovaAccessibility.agentRunning) {
+            val low = effectiveText.lowercase(Locale.ROOT).trim()
+            val acc = NovaAccessibility.instance
+            when {
+                low in setOf("ruko", "pause", "hold on", "ek second", "ek minute") || low.startsWith("pause ") -> {
+                    acc?.pauseAgent()
+                    finishCommandReply(effectiveText, "Autopilot pause kar diya.", appPkg = null)
+                    return
+                }
+                low in setOf("resume", "chalo", "continue", "aage badho", "start") -> {
+                    acc?.resumeAgent()
+                    finishCommandReply(effectiveText, "Autopilot resume kar diya.", appPkg = null)
+                    return
+                }
+                else -> {
+                    val repaired = VoiceIntentRepair.repair(effectiveText, index.apps, Contacts.listDisplayNames(this))
+                    acc?.injectLiveUserCorrection(repaired.repaired)
+                    finishCommandReply(effectiveText, "Samajh gaya, live update kar diya.", appPkg = null)
+                    return
+                }
+            }
+        }
+
+        val repair = VoiceIntentRepair.repair(effectiveText, index.apps, Contacts.listDisplayNames(this))
+        val repairedText = repair.repaired
+        if (repair.badgeText.isNotBlank()) {
+            FloatingOrbService.postBubble(this, repair.badgeText, repairedText, 4500L)
+        }
+        updateOverlayPill(if (repair.badgeText.isNotBlank()) repair.badgeText else "Thinking: $repairedText")
+        NovaState.update(mode = ListenMode.PROCESSING, status = "Processing: $repairedText", heard = repairedText, micActive = false)
 
         if (ActionExecutor.hasActivePending()) {
-            ActionExecutor.handleConfirmationInput(effectiveText) { confirmReply ->
+            ActionExecutor.handleConfirmationInput(repairedText) { confirmReply ->
                 if (confirmReply.isNotEmpty()) {
-                    finishCommandReply(effectiveText, confirmReply, appPkg = null)
+                    finishCommandReply(repairedText, confirmReply, appPkg = null)
                 } else {
                     ActionExecutor.clearPending()
-                    dispatchToResolver(effectiveText)
+                    dispatchToResolver(repairedText)
                 }
             }
             return
         }
 
         if (VoiceFlashcardManager.active) {
-            val fcReply = VoiceFlashcardManager.handleAnswer(effectiveText)
+            val fcReply = VoiceFlashcardManager.handleAnswer(repairedText)
             if (fcReply.isNotEmpty()) {
-                finishCommandReply(effectiveText, fcReply, appPkg = null)
+                finishCommandReply(repairedText, fcReply, appPkg = null)
                 return
             }
         }
 
         if (InterviewVivaManager.active) {
             thread {
-                val vivaReply = InterviewVivaManager.handleAnswer(this, effectiveText)
+                val vivaReply = InterviewVivaManager.handleAnswer(this, repairedText)
                 main.post {
-                    if (vivaReply.isNotEmpty()) finishCommandReply(effectiveText, vivaReply, appPkg = null)
-                    else dispatchToResolver(effectiveText)
+                    if (vivaReply.isNotEmpty()) finishCommandReply(repairedText, vivaReply, appPkg = null)
+                    else dispatchToResolver(repairedText)
                 }
             }
             return
@@ -946,16 +975,16 @@ class ListenService : Service(), VoskListener {
 
         if (NovaOrchestrator.hasActiveTask()) {
             thread {
-                val taskReply = NovaOrchestrator.tryContinueActiveTask(this, effectiveText)
+                val taskReply = NovaOrchestrator.tryContinueActiveTask(this, repairedText)
                 main.post {
-                    if (taskReply != null) finishCommandReply(effectiveText, taskReply, appPkg = null)
-                    else dispatchToResolver(effectiveText)
+                    if (taskReply != null) finishCommandReply(repairedText, taskReply, appPkg = null)
+                    else dispatchToResolver(repairedText)
                 }
             }
             return
         }
 
-        dispatchToResolver(effectiveText)
+        dispatchToResolver(repairedText)
     }
 
     private fun dispatchToResolver(text: String) {

@@ -1,7 +1,18 @@
-# Changelog — Nova v18.2 Ultra Autopilot
+# Changelog — Nova v18.3 Ultra Autopilot Pro
 
-**Version:** `18.2` (`versionCode = 29`)  
+**Version:** `18.3` (`versionCode = 30`)  
 **Package:** `com.nova.assistant`
+
+## v18.3 Ultra Autopilot Pro Upgrades
+- **Module 1 (`VoiceIntentRepair.kt`, `Contacts.kt`, `ListenService.kt`, `MainActivity.kt`, `Resolver.kt`):**
+  - Mid-sentence self-correction detection (`"nahi nahi"`, `"sorry"`, `"mera matlab"`, `"galti se bol diya"`, `"actually"`, `"X nahi, Y"`) keeping only the intended command.
+  - Phonetic & Damerau-Levenshtein (`<= 2`) typo repair against installed `AppIndex` labels, `Contacts.listDisplayNames`, and Indian terms (`"askey"` -> `"Ashke"`, `"phoenpe"` -> `"PhonePe"`, `"swigi"` -> `"Swiggy"`, `"soptify"` -> `"Spotify"`, `"naukari"` -> `"Naukri"`, `"yootube"` -> `"YouTube"`, `"whatsap"` -> `"WhatsApp"`, `"insta"` -> `"Instagram"`), with subtle `Fixed: ...` orb bubble badges.
+  - Screen-aware deictic detection (`"isko play karo"`, `"yeh wala cart mein add karo"`, `"upar scroll karo"`) attaching the live `UiScreenMapper` snapshot to AI prompts (`GeminiClient.planAutopilot` & `AutopilotPlan.screenContext`).
+- **Module 4 (`NovaAccessibility.kt`, `UiScreenMapper.kt`, `ListenService.kt`):**
+  - Play Store Smart Install Waiter (`isPlayStoreInstallPending` / `isPlayStoreReadyToOpen`) polling up to 90s during `"Pending..."` / `"Downloading..."` / `"Installing..."` without burning the 45-step budget until `"Open"` appears.
+  - Food-delivery `"Replace cart item? -> Yes"` auto-confirm (`findReplaceCartConfirmNodeId`), mid-task voice pause/resume/live course-correction (`injectLiveUserCorrection`), and step-3 keyboard dismiss + Vision fallback recovery.
+- **Module 7 (`NovaNotificationListener.kt`, `EditorialHubSheets.kt`):**
+  - Strictly 1:1-only WhatsApp Away Auto-Reply & Remote Trigger enforced via 3-signal `detectWhatsAppGroupChat` (`EXTRA_IS_GROUP_CONVERSATION`, `EXTRA_CONVERSATION_TITLE != sender`, and `:` / `messages)` / `@` group formats) with no group override toggle.
 
 ## v18.2 Play Store, PhonePe Login & Overlay Fixes
 - **`SensitiveActionGuard.kt` (Play Store & Wallet Onboarding Immunity):**
@@ -56,5 +67,5 @@
 
 ### Module 7 & 8: v17+ Foundation Integrity, CI & Verification
 - Preserved OkHttp 4.12.0 `HttpClient.kt`, `AiRouter.kt` 5-min circuit breaker, `GeminiClient.kt` 2.5 models, `ChatThreadAdapter.kt` + `MarkdownFormatter.kt`, R8 release shrinking (`app/proguard-rules.pro`), and `SecureVault.kt`.
-- Updated `app/build.gradle.kts` to `versionCode = 29`, `versionName = "18.2"` and updated `.github/workflows/build.yml` for v18.2 builds & releases.
-- Added `NovaV18AutopilotTests.kt` (35 pure-JVM unit tests); full unit test suite passes (91/91 tests across `NovaUnitTests`, `NovaV17UnitTests`, and `NovaV18AutopilotTests`) and debug APK compiles cleanly.
+- Updated `app/build.gradle.kts` to `versionCode = 30`, `versionName = "18.3"` and updated `.github/workflows/build.yml` for v18.3 builds & releases.
+- Added `NovaV18AutopilotTests.kt` (44 pure-JVM unit tests); full unit test suite passes (100/100 tests across `NovaUnitTests`, `NovaV17UnitTests`, and `NovaV18AutopilotTests`) and debug APK compiles cleanly.

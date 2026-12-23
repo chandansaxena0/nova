@@ -884,4 +884,212 @@ class NovaV18AutopilotTests {
         )
         assertEquals(SensitiveActionGuard.AutopilotScreenRisk.CHECKOUT_PAYMENT_STOP, phonePeDashboard.risk)
     }
+
+    // -------------------------------------------------------------------------
+    // MODULE 1 (v18.3 Pro): VoiceIntentRepair Self-Corrections, Phonetics & Deictics
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `voiceIntentRepair handles mid sentence self corrections accurately`() {
+        val msgFix = VoiceIntentRepair.repair("Rahul ko — nahi nahi, Amit ko message bhejo")
+        assertTrue(msgFix.usedSelfCorrection)
+        assertEquals("Amit ko message bhejo", msgFix.repaired)
+
+        val foodFix = VoiceIntentRepair.repair("Pizza nahi, Biryani order karo")
+        assertTrue(foodFix.usedSelfCorrection)
+        assertEquals("Biryani order karo", foodFix.repaired)
+        assertTrue(foodFix.badgeText.contains("Fixed:"))
+
+        val alarmFix = VoiceIntentRepair.repair("5 baje — sorry 6 baje ka alarm lagao")
+        assertTrue(alarmFix.usedSelfCorrection)
+        assertEquals("6 baje ka alarm lagao", alarmFix.repaired)
+
+        val spotifyFix = VoiceIntentRepair.repair("Spotify pe Arijit nahi, mera matlab Diljit ke gaane chalao", sampleInstalledApps)
+        assertTrue(spotifyFix.usedSelfCorrection)
+        assertEquals("Spotify pe Diljit ke gaane chalao", spotifyFix.repaired)
+    }
+
+    @Test
+    fun `voiceIntentRepair does not falsely rewrite normal negation commands`() {
+        val res = VoiceIntentRepair.repair("Flashlight band mat karo", sampleInstalledApps)
+        assertFalse(res.usedSelfCorrection)
+        assertEquals("Flashlight band mat karo", res.repaired)
+    }
+
+    @Test
+    fun `voiceIntentRepair repairs phonetic and STT typos with correction badge`() {
+        val songFix = VoiceIntentRepair.repair("Spotify par askey song play karo", sampleInstalledApps)
+        assertTrue(songFix.repaired.contains("Ashke"))
+        assertTrue(songFix.badgeText.contains("\"askey\" -> \"Ashke\""))
+
+        val appsFix = VoiceIntentRepair.repair(
+            "phoenpe, swigi, soptify, naukari, yootube, whatsap, insta",
+            sampleInstalledApps
+        )
+        assertTrue(appsFix.repaired.contains("PhonePe"))
+        assertTrue(appsFix.repaired.contains("Swiggy"))
+        assertTrue(appsFix.repaired.contains("Spotify"))
+        assertTrue(appsFix.repaired.contains("Naukri"))
+        assertTrue(appsFix.repaired.contains("YouTube"))
+        assertTrue(appsFix.repaired.contains("WhatsApp"))
+        assertTrue(appsFix.repaired.contains("Instagram"))
+    }
+
+    @Test
+    fun `voiceIntentRepair fuzzy matches installed apps and user contacts within levenshtein distance 2`() {
+        val customApps = sampleInstalledApps + AppInfo("Zomato", "com.application.zomato")
+        val contacts = listOf("Shubham Verma", "Priyanka")
+
+        val appTypo = VoiceIntentRepair.repair("Zomto kholo", customApps, contacts)
+        assertTrue("Expected Zomato in: ${appTypo.repaired}", appTypo.repaired.contains("Zomato"))
+        assertTrue(appTypo.badgeText.contains("Fixed:"))
+
+        val contactTypo = VoiceIntentRepair.repair("Shubam ko call karo", customApps, contacts)
+        assertTrue("Expected Shubham in: ${contactTypo.repaired}", contactTypo.repaired.contains("Shubham"))
+    }
+
+    @Test
+    fun `voiceIntentRepair flags screen aware deictic commands cleanly`() {
+        val deicticPrompts = listOf(
+            "isko play karo",
+            "is par reply kar do",
+            "yeh wala cart mein add karo",
+            "upar scroll karo"
+        )
+        for (p in deicticPrompts) {
+            val res = VoiceIntentRepair.repair(p, sampleInstalledApps)
+            assertTrue("Expected deictic flag for: $p", res.isDeictic)
+            assertTrue("Expected AI routing for deictic command: $p", Resolver.isComplexOrAutopilotIntent(p, parser.parse(p), sampleInstalledApps))
+        }
+        assertFalse(VoiceIntentRepair.repair("flashlight on karo").isDeictic)
+    }
+
+    // -------------------------------------------------------------------------
+    // MODULE 4 (v18.3 Pro): Play Store Install Waiter & Replace Cart Confirm
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `uiScreenMapper detects Play Store pending download vs ready to open state`() {
+        val pendingGraph = UiScreenMapper.buildIndexedGraph(
+            packageName = "com.android.vending",
+            screenTitle = "PhonePe",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            keyboardVisible = false,
+            rawNodes = listOf(
+                RawUiNode(role = "TEXT", text = "Installing... 74% of 57 MB", bounds = ScreenRect(50, 200, 700, 260)),
+                RawUiNode(role = "BUTTON", text = "Cancel", bounds = ScreenRect(600, 300, 980, 400), clickable = true)
+            )
+        )
+        assertTrue(UiScreenMapper.isPlayStoreInstallPending(pendingGraph))
+        assertFalse(UiScreenMapper.isPlayStoreReadyToOpen(pendingGraph))
+
+        val readyGraph = UiScreenMapper.buildIndexedGraph(
+            packageName = "com.android.vending",
+            screenTitle = "PhonePe",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            keyboardVisible = false,
+            rawNodes = listOf(
+                RawUiNode(role = "BUTTON", text = "Uninstall", bounds = ScreenRect(60, 300, 460, 400), clickable = true),
+                RawUiNode(role = "BUTTON", text = "Open", bounds = ScreenRect(520, 300, 980, 400), clickable = true)
+            )
+        )
+        assertFalse(UiScreenMapper.isPlayStoreInstallPending(readyGraph))
+        assertTrue(UiScreenMapper.isPlayStoreReadyToOpen(readyGraph))
+    }
+
+    @Test
+    fun `uiScreenMapper detects food delivery Replace Cart dialog Yes node`() {
+        val swiggyCartDialog = UiScreenMapper.buildIndexedGraph(
+            packageName = "in.swiggy.android",
+            screenTitle = "Replace cart item?",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            keyboardVisible = false,
+            rawNodes = listOf(
+                RawUiNode(role = "TEXT", text = "Replace cart item? Your cart contains dishes from another restaurant.", bounds = ScreenRect(80, 900, 1000, 1040), inDialog = true),
+                RawUiNode(role = "BUTTON", text = "No", bounds = ScreenRect(100, 1100, 480, 1200), clickable = true, inDialog = true),
+                RawUiNode(role = "BUTTON", text = "Yes", bounds = ScreenRect(540, 1100, 960, 1200), clickable = true, inDialog = true)
+            )
+        )
+        val yesId = UiScreenMapper.findReplaceCartConfirmNodeId(swiggyCartDialog)
+        assertNotNull(yesId)
+        assertEquals("Yes", swiggyCartDialog.findNode(yesId!!)?.label)
+    }
+
+    // -------------------------------------------------------------------------
+    // MODULE 7 (v18.3 Pro): Strict 1:1-Only WhatsApp Auto-Reply Group Detection
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `whatsapp 3 signal group detector rejects ALL group chat formats cleanly`() {
+        // Signal 1: EXTRA_IS_GROUP_CONVERSATION == true
+        assertTrue(
+            NovaNotificationListener.detectWhatsAppGroupChat(
+                title = "Tony Stark",
+                sender = "Tony Stark",
+                messageText = "Hello",
+                extraIsGroupConversation = true
+            )
+        )
+        // Signal 2: EXTRA_CONVERSATION_TITLE differing from sender
+        assertTrue(
+            NovaNotificationListener.detectWhatsAppGroupChat(
+                title = "Tony Stark",
+                sender = "Tony Stark",
+                messageText = "Hello",
+                extraIsGroupConversation = false,
+                conversationTitle = "Avengers Squad"
+            )
+        )
+        // Signal 3a: Colon group title "Group: Sender"
+        assertTrue(
+            NovaNotificationListener.detectWhatsAppGroupChat(
+                title = "Avengers: Tony Stark",
+                sender = "Avengers: Tony Stark",
+                messageText = "Assemble!"
+            )
+        )
+        // Signal 3b: "(N messages)" group format
+        assertTrue(
+            NovaNotificationListener.detectWhatsAppGroupChat(
+                title = "Family (4 messages): Mom",
+                sender = "Family (4 messages): Mom",
+                messageText = "Dinner ready"
+            )
+        )
+        // Signal 3c: "@" group format "Sender @ Group"
+        assertTrue(
+            NovaNotificationListener.detectWhatsAppGroupChat(
+                title = "Tony @ Avengers",
+                sender = "Tony @ Avengers",
+                messageText = "On my way"
+            )
+        )
+        // Valid 1:1 personal chat passes
+        assertFalse(
+            NovaNotificationListener.detectWhatsAppGroupChat(
+                title = "Tony Stark",
+                sender = "Tony Stark",
+                messageText = "Hey call me free hote hi",
+                extraIsGroupConversation = false,
+                conversationTitle = "Tony Stark"
+            )
+        )
+    }
+
+    @Test
+    fun `whatsapp away auto reply strictly rejects group chats even if allowGroups parameter is true`() {
+        val groupRejected = NovaNotificationListener.evaluateAwayAutoReply(
+            pkg = "com.whatsapp",
+            sender = "Avengers",
+            messageText = "Meeting at 5",
+            isGroup = true,
+            allowGroups = true,
+            awayEnabled = true,
+            nowMs = 50_000L
+        )
+        assertFalse("Group chats must NEVER get auto-replies even with legacy allowGroups=true", groupRejected.shouldReply)
+    }
 }

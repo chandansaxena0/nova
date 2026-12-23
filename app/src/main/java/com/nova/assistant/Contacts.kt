@@ -222,4 +222,27 @@ object Contacts {
         }
         return null
     }
+
+    /** Returns up to [limit] distinct contact display names for fast VoiceIntentRepair fuzzy matching. */
+    fun listDisplayNames(context: Context, limit: Int = 120): List<String> {
+        val out = LinkedHashSet<String>()
+        val nameCol = ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(nameCol), null, null, null
+            )?.use { c ->
+                val ni = c.getColumnIndex(nameCol)
+                while (c.moveToNext() && out.size < limit) {
+                    val name = c.getString(ni)?.trim().orEmpty()
+                    if (name.length >= 2) {
+                        out.add(HinglishConverter.toHinglish(name))
+                    }
+                }
+            }
+        } catch (_: SecurityException) {
+            return emptyList()
+        }
+        return out.toList()
+    }
 }

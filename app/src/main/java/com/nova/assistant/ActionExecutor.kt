@@ -825,6 +825,7 @@ object ActionExecutor {
                     provider = provider,
                     customBaseUrl = customUrl,
                     initialAppHint = initialAppHint,
+                    extraContext = plan?.screenContext.orEmpty(),
                     subGoals = plan?.subGoals.orEmpty(),
                     initialSpeech = plan?.initialSpeech.orEmpty()
                 )

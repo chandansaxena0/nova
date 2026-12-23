@@ -17,6 +17,7 @@
 -keep public class com.nova.assistant.IndexedScreenGraph { *; }
 -keep public class com.nova.assistant.IndexedUiNode { *; }
 -keep public class com.nova.assistant.AutopilotPlan { *; }
+-keep public class com.nova.assistant.VoiceIntentRepair { *; }
 
 # Keep WebView JavascriptInterface methods
 -keepclassmembers class * {

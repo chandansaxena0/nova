@@ -177,6 +177,46 @@ object UiScreenMapper {
         return label.trim().lowercase(Locale.ROOT) in SYSTEM_PERMISSION_ALLOW_LABELS
     }
 
+    /** Detects active Play Store download/install progress ("Pending...", "Downloading...", "Installing...", "% of"). */
+    fun isPlayStoreInstallPending(graph: IndexedScreenGraph): Boolean {
+        if (!graph.packageName.equals("com.android.vending", ignoreCase = true)) return false
+        if (isPlayStoreReadyToOpen(graph)) return false
+        val hasPendingSignals = graph.nodes.any { n ->
+            val l = n.label.lowercase(Locale.ROOT)
+            l.contains("pending") || l.contains("downloading") || l.contains("installing") ||
+                l.contains("waiting for") || l.contains("% of") || Regex("\\b\\d{1,3}%").containsMatchIn(l)
+        }
+        val hasCancelAndNoInstall = graph.nodes.any { it.clickable && it.label.equals("Cancel", ignoreCase = true) } &&
+            graph.nodes.none { it.clickable && it.label.equals("Install", ignoreCase = true) }
+        return hasPendingSignals || hasCancelAndNoInstall
+    }
+
+    /** Detects when Play Store installation finished and clickable "Open" / "Play" button is ready. */
+    fun isPlayStoreReadyToOpen(graph: IndexedScreenGraph): Boolean {
+        if (!graph.packageName.equals("com.android.vending", ignoreCase = true)) return false
+        val hasOpenOrPlay = graph.nodes.any {
+            it.clickable && (it.label.equals("Open", ignoreCase = true) || it.label.equals("Play", ignoreCase = true))
+        }
+        val stillInstall = graph.nodes.any { it.clickable && it.label.equals("Install", ignoreCase = true) }
+        return hasOpenOrPlay && !stillInstall
+    }
+
+    /** Detects food-delivery "Replace cart item?" confirmation dialogs and returns the Yes/Replace button nodeId. */
+    fun findReplaceCartConfirmNodeId(graph: IndexedScreenGraph): String? {
+        val pkg = graph.packageName.lowercase(Locale.ROOT)
+        if (!pkg.contains("swiggy") && !pkg.contains("zomato") && !pkg.contains("blinkit") && !pkg.contains("zepto")) {
+            return null
+        }
+        val fullText = graph.nodes.joinToString(" ") { it.label }.lowercase(Locale.ROOT)
+        val hasReplaceDialog = fullText.contains("replace cart") || fullText.contains("items already in cart") ||
+            fullText.contains("clear previous") || fullText.contains("clear your cart") ||
+            fullText.contains("start a fresh cart")
+        if (!hasReplaceDialog) return null
+        return graph.nodes.firstOrNull { n ->
+            n.clickable && n.label.trim().lowercase(Locale.ROOT) in setOf("yes", "replace", "replace item", "clear & add", "ok", "yes, replace")
+        }?.id
+    }
+
     /** Converts Vision 1000x1000 normalized coordinates to real screen pixels. */
     fun normalizedToScreenPx(
         normX: Double,

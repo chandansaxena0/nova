@@ -1,9 +1,11 @@
-# Nova Assistant — v18.2 Ultra Autopilot
+# Nova Assistant — v18.3 Ultra Autopilot Pro
 
 An AI-first, bilingual (Hindi/Hinglish/English) Android voice assistant and autonomous **any-app phone operator** (`com.nova.assistant`).
 
 ## Key Capabilities (v18.0)
 
+- **Live Voice Error & Pronunciation Auto-Repair (`VoiceIntentRepair.kt`):**
+  - Resolves mid-sentence self-corrections (*"Rahul ko — nahi nahi, Amit ko"*, *"Pizza nahi, Biryani"*), repairs phonetic/STT typos against installed apps & contacts (`"askey"` → `"Ashke"`, `"swigi"` → `"Swiggy"`), displays subtle `Fixed: ...` correction badges, and attaches live screen context for deictic commands (*"isko play karo"*, *"yeh wala cart mein add karo"*).
 - **AI-First Natural Speech Understanding (`Resolver.kt`, `NovaOrchestrator.kt`, `GeminiClient.kt`):**
   - Understands casual, rambling, multi-step Hindi/Hinglish voice requests (Spotify wedding playlists, Naukri.com job applications, Swiggy checkout prep, WhatsApp group creation, Instagram reels commenting, Play Store install + login) via structured `AutopilotPlan` execution.
   - Keeps 1-step offline device commands (flashlight, timer, alarm, Wi-Fi/settings) instant and local.
@@ -30,4 +32,4 @@ An AI-first, bilingual (Hindi/Hinglish/English) Android voice assistant and auto
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-- Verified `91` unit tests passing (`NovaUnitTests`: 18, `NovaV17UnitTests`: 38, `NovaV18AutopilotTests`: 35; 0 failures, 0 skipped) and debug APK (`versionCode = 29`, `versionName = "18.2"`) compiled cleanly.
+- Verified `100` unit tests passing (`NovaUnitTests`: 18, `NovaV17UnitTests`: 38, `NovaV18AutopilotTests`: 44; 0 failures, 0 skipped) and debug APK (`versionCode = 30`, `versionName = "18.3"`) compiled cleanly.

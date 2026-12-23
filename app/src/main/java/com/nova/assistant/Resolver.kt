@@ -12,7 +12,8 @@ data class AutopilotPlan(
     val goal: String,
     val targetApp: String,
     val subGoals: List<String>,
-    val initialSpeech: String
+    val initialSpeech: String,
+    val screenContext: String = ""
 )
 
 /**
@@ -63,6 +64,7 @@ object Resolver {
         // Unified multi-step app-interaction phrases MUST go to AI Autopilot Planner even if
         // CommandParser partially guessed OPEN / SEARCH / PLAY / WEB_AUTOMATE / TRAVEL_PLAN
         if (NovaOrchestrator.isUnifiedAutopilotSentence(lower)) return true
+        if (VoiceIntentRepair.repair(rawText, installedApps).isDeictic) return true
 
         // Multi-sentence or rich multi-clause rambling commands with app/action intent
         val wordCount = lower.split(Regex("\\s+")).count { it.isNotBlank() }
@@ -146,17 +148,23 @@ object Resolver {
         )
     }
 
+    @JvmOverloads
     fun resolve(
         context: Context,
         index: AppIndex,
         parser: CommandParser,
         rawText: String,
+        screenContext: String = "",
         done: (Command) -> Unit
     ) {
-        val cleanText = HinglishConverter.toHinglish(rawText)
+        val repair = VoiceIntentRepair.repair(rawText, index.apps)
+        val cleanText = repair.repaired
+        val effectiveScreenCtx = screenContext.ifBlank {
+            if (repair.isDeictic) NovaAccessibility.instance?.captureReadableScreen().orEmpty() else ""
+        }
         val local = parser.parse(cleanText)
 
-        if (!isComplexOrAutopilotIntent(cleanText, local, index.apps)) {
+        if (!isComplexOrAutopilotIntent(cleanText, local, index.apps) && !repair.isDeictic) {
             done(local)
             return
         }
@@ -175,7 +183,7 @@ object Resolver {
                     val key = Prefs.aiKey(context, provider)
                     val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.REASONING)
                     val json = try {
-                        GeminiClient.planAutopilot(key, model, cleanText, apps, provider, customUrl)
+                        GeminiClient.planAutopilot(key, model, cleanText, apps, provider, customUrl, effectiveScreenCtx)
                     } catch (_: Exception) {
                         null
                     }
@@ -183,7 +191,8 @@ object Resolver {
                         if (provider == OpenAiCompat.GEMINI) {
                             GeminiClient.syncResolvedGeminiModel(context, key)
                         }
-                        val plan = parseAutopilotPlanJson(json, cleanText, apps)
+                        val parsedPlan = parseAutopilotPlanJson(json, cleanText, apps)
+                        val plan = parsedPlan?.copy(screenContext = effectiveScreenCtx)
                         if (plan != null) {
                             plannedCmd = when (plan.mode) {
                                 "ui_autopilot" -> {

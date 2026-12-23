@@ -977,23 +977,11 @@ object EditorialHubSheets {
             addActionRow(
                 activity,
                 box,
-                "WhatsApp Away Auto-Reply Mode",
-                "Polite 1:1 Hinglish AI replies with 20s anti-loop cooldown (max 5/contact)",
+                "WhatsApp Away Auto-Reply Mode (1:1 Only)",
+                "Polite Hinglish AI replies on 1:1 chats only (strictly disabled on all group chats, 20s cooldown, max 5/contact)",
                 if (awayOn) "ON" else "OFF"
             ) {
                 Prefs.setWhatsappAwayAutoReplyEnabled(activity, !awayOn)
-                dlg.dismiss()
-                showWhatsAppAutomationSheet(activity)
-            }
-            val grpOn = Prefs.whatsappAwayAllowGroups(activity)
-            addActionRow(
-                activity,
-                box,
-                "Allow Auto-Reply in Groups",
-                "Keep OFF to auto-reply only to 1:1 personal chats",
-                if (grpOn) "ON" else "OFF"
-            ) {
-                Prefs.setWhatsappAwayAllowGroups(activity, !grpOn)
                 dlg.dismiss()
                 showWhatsAppAutomationSheet(activity)
             }

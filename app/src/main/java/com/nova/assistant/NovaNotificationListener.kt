@@ -85,11 +85,36 @@ class NovaNotificationListener : NotificationListenerService() {
         fun isLikelyGroupTitle(title: String, messageText: String = ""): Boolean {
             val t = title.trim()
             if (t.isEmpty()) return false
-            // WhatsApp group notifications commonly appear as "Group Name: Sender" or "Group (3 messages): Sender"
+            // WhatsApp group notifications commonly appear as:
+            // - "Group Name: Sender" or "Sender @ Group Name"
+            // - "Group (3 messages): Sender" or "(3 messages)"
+            // - "~Sender: text" in BIG_TEXT
             if (Regex("^.+\\(\\d+\\s+messages?\\).*$", RegexOption.IGNORE_CASE).containsMatchIn(t)) return true
             if (t.contains(": ") && !t.startsWith("http", ignoreCase = true)) return true
+            if (t.contains(" @ ") || Regex("^[^@]+@[^@]+$").matches(t) && !t.contains(".com", ignoreCase = true)) return true
             if (Regex("^~?[A-Za-z0-9 ._]{2,30}:\\s+.+").containsMatchIn(messageText.trim())) return true
             return false
+        }
+
+        /**
+         * Pure-JVM 3-signal group chat detector (Nova v18.3 strict 1:1 guard):
+         * Returns true if ANY of the 3 WhatsApp group signals holds:
+         *  1) Notification.EXTRA_IS_GROUP_CONVERSATION == true
+         *  2) Non-empty Notification.EXTRA_CONVERSATION_TITLE differing from sender/title
+         *  3) Title/body contains `:`, `messages)`, or `@` group notification formatting
+         */
+        fun detectWhatsAppGroupChat(
+            title: String,
+            sender: String,
+            messageText: String = "",
+            extraIsGroupConversation: Boolean = false,
+            conversationTitle: String = ""
+        ): Boolean {
+            if (extraIsGroupConversation) return true
+            val conv = conversationTitle.trim()
+            val snd = sender.trim()
+            if (conv.isNotEmpty() && !conv.equals(snd, ignoreCase = true)) return true
+            return isLikelyGroupTitle(title, messageText) || isLikelyGroupTitle(snd, messageText)
         }
 
         fun isSystemOrSelfNotification(sender: String, messageText: String): Boolean {
@@ -187,8 +212,8 @@ class NovaNotificationListener : NotificationListenerService() {
         )
 
         /**
-         * Pure-JVM evaluator for WhatsApp Away Auto-Reply Mode with anti-loop & rate-limit guards:
-         * - Ignores group chats unless [allowGroups] is true
+         * Pure-JVM evaluator for WhatsApp Away Auto-Reply Mode (STRICTLY 1:1 PERSONAL CHATS ONLY):
+         * - ALWAYS blocks ALL group chats (no override allowed)
          * - Ignores self/system/OTP/bot-loop messages
          * - Enforces 20-second cooldown and max 5 auto-replies per contact per session
          */
@@ -197,13 +222,13 @@ class NovaNotificationListener : NotificationListenerService() {
             sender: String,
             messageText: String,
             isGroup: Boolean,
-            allowGroups: Boolean,
+            allowGroups: Boolean = false, // Deprecated/ignored: groups are ALWAYS blocked for safety
             awayEnabled: Boolean,
             nowMs: Long = System.currentTimeMillis()
         ): AwayReplyDecision {
             if (!awayEnabled) return AwayReplyDecision(false, "Away mode off")
             if (!isWhatsAppPackage(pkg)) return AwayReplyDecision(false, "Not WhatsApp")
-            if (isGroup && !allowGroups) return AwayReplyDecision(false, "Group chat ignored")
+            if (isGroup) return AwayReplyDecision(false, "Group chats strictly blocked for auto-reply")
             if (isSystemOrSelfNotification(sender, messageText)) return AwayReplyDecision(false, "System/self/OTP ignored")
             if (isLikelyAutoReplyLoop(messageText)) return AwayReplyDecision(false, "Auto-reply anti-loop guard")
 
@@ -439,13 +464,22 @@ class NovaNotificationListener : NotificationListenerService() {
         }
 
         if (allowAutomation && !Prefs.privacyPaused(this) && isWhatsAppPackage(pkg)) {
-            val isGroup = (Build.VERSION.SDK_INT >= 28 && extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)) ||
-                isLikelyGroupTitle(title, text)
+            val extraIsGroup = Build.VERSION.SDK_INT >= 28 &&
+                extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)
+            val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
+            val isGroup = detectWhatsAppGroupChat(
+                title = title,
+                sender = title,
+                messageText = text,
+                extraIsGroupConversation = extraIsGroup,
+                conversationTitle = convTitle
+            )
             processWhatsAppAutomation(chatMsg, isGroup)
         }
     }
 
     private fun processWhatsAppAutomation(chatMsg: ChatMessage, isGroup: Boolean) {
+        if (isGroup) return // Hard block: never auto-reply or remote-trigger on group chats
         val now = System.currentTimeMillis()
         val dedupHash = "${chatMsg.sender.lowercase(Locale.ROOT)}|${chatMsg.messageText.trim()}"
         val prevAt = recentDispatchedHashes[dedupHash]
@@ -454,7 +488,7 @@ class NovaNotificationListener : NotificationListenerService() {
 
         val appCtx = applicationContext
 
-        // 1) Opt-in WhatsApp Remote Command Trigger
+        // 1) Opt-in WhatsApp Remote Command Trigger (1:1 trusted senders only)
         val remoteDecision = evaluateRemoteTrigger(
             pkg = chatMsg.pkg,
             sender = chatMsg.sender,
@@ -468,14 +502,17 @@ class NovaNotificationListener : NotificationListenerService() {
             thread {
                 runCatching {
                     val idx = AppIndex(appCtx).apply { refresh(true) }
+                    val contacts = Contacts.listDisplayNames(appCtx)
+                    val repaired = VoiceIntentRepair.repair(remoteDecision.commandText, idx.apps, contacts)
                     val parser = CommandParser(idx)
+                    val badgeTitle = if (repaired.badgeText.isNotBlank()) repaired.badgeText else "WhatsApp Trigger (${chatMsg.sender})"
                     FloatingOrbService.postBubble(
                         appCtx,
-                        "WhatsApp Trigger (${chatMsg.sender})",
-                        remoteDecision.commandText.take(80),
+                        badgeTitle,
+                        repaired.repaired.take(80),
                         8_000L
                     )
-                    Resolver.resolve(appCtx, idx, parser, remoteDecision.commandText) { cmd ->
+                    Resolver.resolve(appCtx, idx, parser, repaired.repaired) { cmd ->
                         thread {
                             val reply = ActionExecutor.executeSync(appCtx, idx, cmd)
                             NovaState.recordAgentStep("WhatsAppRemote", chatMsg.sender, "EXECUTED", reply.take(120))
@@ -486,13 +523,13 @@ class NovaNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 2) Opt-in WhatsApp Away Auto-Reply Mode
+        // 2) Opt-in WhatsApp Away Auto-Reply Mode (Strictly 1:1 personal chats only)
         val awayDecision = evaluateAwayAutoReply(
             pkg = chatMsg.pkg,
             sender = chatMsg.sender,
             messageText = chatMsg.messageText,
             isGroup = isGroup,
-            allowGroups = Prefs.whatsappAwayAllowGroups(appCtx),
+            allowGroups = false,
             awayEnabled = Prefs.whatsappAwayAutoReplyEnabled(appCtx),
             nowMs = now
         )

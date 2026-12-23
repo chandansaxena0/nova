@@ -47,6 +47,11 @@ class NovaAccessibility : AccessibilityService() {
         @Volatile
         var agentRunning: Boolean = false
 
+        @Volatile
+        private var lastVisionForceStep: Boolean = false
+
+        private val liveCorrectionQueue = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
         private val payApps = listOf("paytm", "phonepe", "paisa", "bhim", "bank", "upi", "razorpay")
 
         private val adActionLabels = setOf(
@@ -277,6 +282,16 @@ class NovaAccessibility : AccessibilityService() {
         if (agentPaused) resumeAgent() else pauseAgent()
     }
 
+    /** Injects a live mid-task spoken correction directly into the running Autopilot loop without restarting. */
+    fun injectLiveUserCorrection(rawCorrection: String) {
+        if (!agentRunning) return
+        val repaired = VoiceIntentRepair.repair(rawCorrection).repaired
+        if (repaired.isBlank()) return
+        liveCorrectionQueue.add(repaired)
+        FloatingOrbService.postBubble(applicationContext, "Voice Course-Correction", repaired.take(80), 6500L)
+        NovaState.recordAgentStep("Autopilot", "voice_correction", "ok", repaired.take(80))
+    }
+
     fun submitUserInput(value: String) {
         pendingUserInputValue = value.trim()
         pendingUserInputCancelled = false
@@ -458,7 +473,15 @@ class NovaAccessibility : AccessibilityService() {
                         break@loop
                     }
 
-                    // Sponsored Ad & Promotional Overlay Auto-Dismiss
+                    // Drain any live mid-task voice corrections spoken by the user
+                    while (true) {
+                        val corr = liveCorrectionQueue.poll() ?: break
+                        val msg = "LIVE USER VOICE COURSE-CORRECTION (OBEY IMMEDIATELY): \"$corr\""
+                        history.add(msg)
+                        transientUserPromptNote = "$transientUserPromptNote\n$msg".trim()
+                    }
+
+                    // Sponsored Ad, Promo Popup & Food Cart Replace Auto-Dismiss
                     val dismissCandidate = findAutoDismissCandidate(graph, live.nodeLookup, goalAllowsPermissions)
                     if (dismissCandidate != null) {
                         val (targetNode, targetRect, badgeLabel) = dismissCandidate
@@ -475,15 +498,47 @@ class NovaAccessibility : AccessibilityService() {
                         continue@loop
                     }
 
-                    // Detect same screen streak & recovery
+                    // Play Store 90s Smart Install Waiter: polls until "Open"/"Play" appears without wasting 45-step budget
+                    if (UiScreenMapper.isPlayStoreInstallPending(graph)) {
+                        val waitStartMs = System.currentTimeMillis()
+                        FloatingOrbService.postBubble(appCtx, "App download/install ho raha hai...", "Open button aate hi aage badhunga", 8000L)
+                        while (!agentStop && System.currentTimeMillis() - waitStartMs < 90_000L) {
+                            while (agentPaused && !agentStop) Thread.sleep(220)
+                            if (agentStop) break
+                            val elapsedSec = ((System.currentTimeMillis() - waitStartMs) / 1000L).toInt()
+                            NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, "Installing... ${elapsedSec}s", goal.take(80))
+                            var slept = 0L
+                            while (slept < 3000L && !agentStop && !agentPaused) {
+                                Thread.sleep(250)
+                                slept += 250L
+                            }
+                            val latest = UiScreenMapper.captureLiveScreen(this)
+                            if (latest != null && (UiScreenMapper.isPlayStoreReadyToOpen(latest.graph) || !UiScreenMapper.isPlayStoreInstallPending(latest.graph))) {
+                                break
+                            }
+                        }
+                        if (!agentStop) {
+                            history.add("step $step: play_store_install_wait completed")
+                            continue@loop
+                        }
+                    }
+
+                    // Detect same screen streak & recovery (Step 3: dismiss keyboard/scroll + trigger Vision fallback)
                     if (prevFingerprint != 0 && prevFingerprint == graph.fingerprint &&
                         history.lastOrNull()?.contains("wait") != true
                     ) {
                         sameScreenStreak++
                         if (sameScreenStreak == 3) {
-                            FloatingOrbService.postBubble(appCtx, "Niche scroll karke dekh raha hoon...", "Screen same thi", 5000L)
-                            swipeDirection("down")
-                            history.add("step $step: auto_recovery scroll down (screen unchanged 3 steps)")
+                            if (graph.keyboardVisible) {
+                                FloatingOrbService.postBubble(appCtx, "Keyboard band karke screen check kar raha hoon...", "Stuck recovery", 5000L)
+                                performGlobalAction(GLOBAL_ACTION_BACK)
+                                history.add("step $step: auto_recovery dismiss keyboard (screen unchanged 3 steps)")
+                            } else {
+                                FloatingOrbService.postBubble(appCtx, "Niche scroll karke dekh raha hoon...", "Screen same thi", 5000L)
+                                swipeDirection("down")
+                                history.add("step $step: auto_recovery scroll down (screen unchanged 3 steps)")
+                            }
+                            lastVisionForceStep = true
                             waitForScreenSettle(graph.fingerprint, minMs = 500L, maxMs = 1200L)
                             continue@loop
                         } else if (sameScreenStreak >= 4) {
@@ -506,8 +561,10 @@ class NovaAccessibility : AccessibilityService() {
 
                     // --- 2. THINK (Indexed Tree or Android 11+ Vision Fallback) ---
                     NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, "Thinking...", goal.take(80))
+                    val forceVision = lastVisionForceStep
+                    lastVisionForceStep = false
                     val useVisionFallback = Build.VERSION.SDK_INT >= 30 &&
-                        (graph.interactiveCount < 4 || sameScreenStreak >= 2) &&
+                        (forceVision || graph.interactiveCount < 4 || sameScreenStreak >= 2) &&
                         (System.currentTimeMillis() - lastVisionShotMs >= 1300L)
 
                     val effectiveContext = buildString {
@@ -1054,7 +1111,20 @@ class NovaAccessibility : AccessibilityService() {
                 }
             }
         }
-        // 2. System Permission / Autofill allow when user asked to install/login
+        // 2. Food Delivery "Replace cart item? -> Yes" confirmation when switching restaurants
+        val replaceCartNodeId = UiScreenMapper.findReplaceCartConfirmNodeId(graph)
+        if (replaceCartNodeId != null) {
+            val acc = nodeLookup[replaceCartNodeId]
+            val idxNode = graph.findNode(replaceCartNodeId)
+            if (acc != null && idxNode != null) {
+                return Triple(
+                    acc,
+                    Rect(idxNode.bounds.left, idxNode.bounds.top, idxNode.bounds.right, idxNode.bounds.bottom),
+                    "Cart replace confirm kar diya"
+                )
+            }
+        }
+        // 3. System Permission / Autofill allow when user asked to install/login
         if (allowPermissions) {
             for (n in graph.nodes) {
                 if (!n.clickable) continue

@@ -1194,13 +1194,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun executeCommand(rawText: String, isVoice: Boolean) {
-        val hinglish = HinglishConverter.toHinglish(rawText)
-        if (hinglish.isBlank()) return
+        val preClean = HinglishConverter.toHinglish(rawText)
+        if (preClean.isBlank()) return
 
-        if (WakeStopDetector.isStopCommand(hinglish)) {
+        if (WakeStopDetector.isStopCommand(preClean)) {
             stopAllActiveAiAndSpeech()
             appendAssistantReply("Stopped.", OpenAiCompat.label(Prefs.aiProvider(this)), speak = false)
             return
+        }
+        val repair = VoiceIntentRepair.repair(preClean, index.apps, Contacts.listDisplayNames(this))
+        val hinglish = repair.repaired.ifBlank { preClean }
+        if (repair.badgeText.isNotBlank()) {
+            FloatingOrbService.postBubble(this, repair.badgeText, hinglish, 4500L)
         }
         AiRouter.resetCancellation()
 
