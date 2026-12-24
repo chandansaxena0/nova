@@ -281,7 +281,13 @@ object UiScreenMapper {
             val onScreen = b.right > 0 && b.bottom > 0 && b.left < sw && b.top < sh
             if (!validSize || !onScreen) return@forEachIndexed
 
-            val label = bestLabel(raw)
+            val shortId = shortViewId(raw.viewId)
+            val label = bestLabel(raw).ifBlank { readableLabelFromViewId(shortId) }
+            val isGiantBackgroundShell = b.width >= (sw * 0.92f).toInt() && b.height >= (sh * 0.65f).toInt() &&
+                !raw.editable && !raw.scrollable && bestLabel(raw).isBlank()
+            if (isGiantBackgroundShell) return@forEachIndexed
+            val isAnonymousClickable = raw.clickable && label.isBlank() && shortId.isBlank() && !raw.editable && !raw.scrollable
+            if (isAnonymousClickable) return@forEachIndexed
             val meaningful = raw.clickable || raw.editable || raw.scrollable || label.isNotBlank()
             if (!meaningful) return@forEachIndexed
 
@@ -328,6 +334,8 @@ object UiScreenMapper {
                 if (lbl.isNotBlank()) append(" \"").append(lbl).append('"')
                 append(" (").append(cx).append(", ").append(cy).append(')')
                 if (raw.editable) append(" editable focused=").append(raw.focused)
+                val sid = shortViewId(raw.viewId)
+                if (sid.isNotBlank() && (raw.clickable || raw.editable)) append(" id=").append(sid.take(36))
                 if (raw.clickable) append(" clickable")
                 if (raw.scrollable) append(" scrollable")
                 if (raw.selected) append(" selected")
@@ -389,6 +397,27 @@ object UiScreenMapper {
             fingerprint = header.hashCode(),
             promptText = header.trimEnd()
         )
+    }
+
+    fun shortViewId(viewId: String): String {
+        val clean = viewId.trim()
+        if (clean.isBlank()) return ""
+        return clean.substringAfterLast('/').substringAfterLast(':').trim()
+    }
+
+    private fun readableLabelFromViewId(shortId: String): String {
+        if (shortId.isBlank()) return ""
+        val low = shortId.lowercase(Locale.ROOT)
+        // Skip generic layout container IDs so they never masquerade as buttons
+        if (low in setOf("container", "root", "content", "frame", "wrapper", "overlay", "background", "layout", "view")) return ""
+        val keywords = listOf(
+            "like", "comment", "share", "subscribe", "follow", "search", "reel", "clips",
+            "home", "profile", "shorts", "play", "pause", "next", "back", "close", "send",
+            "message", "save", "bookmark", "menu", "more", "settings", "add", "create"
+        )
+        return if (keywords.any { low.contains(it) }) {
+            shortId.replace('_', ' ').replace(Regex("\s+"), " ").trim().take(36)
+        } else ""
     }
 
     private fun bestLabel(raw: RawUiNode): String {

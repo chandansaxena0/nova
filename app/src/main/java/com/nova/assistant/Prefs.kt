@@ -631,40 +631,6 @@ object Prefs {
         p(c).edit().putBoolean("live_hands_free_mode", enabled).apply()
     }
 
-    // ---- Nova v21.0 Apex Neural TTS Preferences ----
-    fun ttsProvider(c: Context): String =
-        p(c).getString("tts_provider", NeuralTtsEngine.PROVIDER_SYSTEM) ?: NeuralTtsEngine.PROVIDER_SYSTEM
-
-    fun setTtsProvider(c: Context, provider: String) {
-        val clean = when (provider.trim().lowercase()) {
-            NeuralTtsEngine.PROVIDER_OPENAI,
-            NeuralTtsEngine.PROVIDER_ELEVENLABS,
-            NeuralTtsEngine.PROVIDER_CUSTOM -> provider.trim().lowercase()
-            else -> NeuralTtsEngine.PROVIDER_SYSTEM
-        }
-        p(c).edit().putString("tts_provider", clean).apply()
-    }
-
-    fun ttsNeuralVoice(c: Context): String = p(c).getString("tts_neural_voice", "nova").orEmpty().trim()
-    fun setTtsNeuralVoice(c: Context, voice: String) {
-        p(c).edit().putString("tts_neural_voice", voice.trim().take(80)).apply()
-    }
-
-    fun ttsCustomUrl(c: Context): String = p(c).getString("tts_custom_url", "").orEmpty().trim()
-    fun setTtsCustomUrl(c: Context, url: String) {
-        p(c).edit().putString("tts_custom_url", url.trim().take(240)).apply()
-    }
-
-    fun neuralTtsApiKey(c: Context): String = SecureVault.decrypt(p(c).getString("neural_tts_key", "").orEmpty()).trim()
-    fun setNeuralTtsApiKey(c: Context, key: String) {
-        p(c).edit().putString("neural_tts_key", SecureVault.encrypt(key.trim())).apply()
-    }
-
-    fun autoMuteTtsOnMedia(c: Context): Boolean = p(c).getBoolean("auto_mute_tts_media", true)
-    fun setAutoMuteTtsOnMedia(c: Context, enabled: Boolean) {
-        p(c).edit().putBoolean("auto_mute_tts_media", enabled).apply()
-    }
-
     /** Clears all locally stored keys, memories, history, expenses, vault docs, and user profile. */
     fun clearAllLocalData(c: Context) {
         runCatching { GeminiClient.clearChatHistory() }
@@ -691,9 +657,6 @@ object Prefs {
             .remove("emergency_number")
             .remove("whatsapp_trusted_senders")
             .remove("whatsapp_away_custom_msg")
-            .remove("neural_tts_key")
-            .remove("tts_custom_url")
-            .putString("tts_provider", NeuralTtsEngine.PROVIDER_SYSTEM)
             .putBoolean("whatsapp_remote_trigger_enabled", false)
             .putBoolean("whatsapp_away_autoreply_enabled", false)
             .apply()

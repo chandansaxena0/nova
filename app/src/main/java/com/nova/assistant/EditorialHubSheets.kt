@@ -247,14 +247,6 @@ object EditorialHubSheets {
                 dlg.dismiss()
                 showLiveControlAndAudioSheet(activity)
             }
-            addActionRow(activity, box, "Learned Playbooks (0-Token Replay)", "View, replay or clear cached task playbooks") {
-                dlg.dismiss()
-                showPlaybooksSheet(activity, onRunCommand)
-            }
-            addActionRow(activity, box, "Natural Neural Voice (TTS)", "System Offline TTS, OpenAI, ElevenLabs & Custom Endpoints") {
-                dlg.dismiss()
-                showNeuralTtsSheet(activity)
-            }
 
             addSectionLabel(activity, box, "Specialist Hubs")
             addActionRow(activity, box, "Services & 12 Agents", "Lens, Screen Translate/Reply, News, Weather, RailRadar, SOS") {
@@ -1077,106 +1069,6 @@ object EditorialHubSheets {
                 }
                 dlg.dismiss()
                 showLiveControlAndAudioSheet(activity)
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ 15. Learned Playbooks Sheet (v21.0 Apex)
-    fun showPlaybooksSheet(activity: Activity, onReplayGoal: (String) -> Unit) {
-        openBaseSheet(activity, "Learned Playbook Cache", "0-token instant replay with self-healing AI fallback") { dlg, box ->
-            val items = PlaybookCacheStore.listPlaybooks(activity)
-            val appHealthSummary = AppHealthTracker.getTelemetrySummary(activity)
-            addInfoBox(
-                activity,
-                box,
-                "Saved Playbooks: ${items.size}\n$appHealthSummary"
-            )
-            if (items.isEmpty()) {
-                addInfoBox(activity, box, "Complete any multi-step Autopilot task once — Nova automatically learns & caches it for 0-token instant replay next time.")
-            } else {
-                addSectionLabel(activity, box, "Cached Playbooks (Tap to Replay)")
-                items.take(25).forEach { pb ->
-                    val pkgShort = pb.targetPackage.substringAfterLast('.').ifBlank { "App" }
-                    addActionRow(
-                        activity,
-                        box,
-                        pb.rawGoal,
-                        "$pkgShort · ${pb.steps.size} steps · Replayed ${pb.successCount}x",
-                        "Run"
-                    ) {
-                        dlg.dismiss()
-                        onReplayGoal(pb.rawGoal)
-                    }
-                }
-                addPrimaryButton(activity, box, "Clear All Cached Playbooks") {
-                    PlaybookCacheStore.clearPlaybooks(activity)
-                    dlg.dismiss()
-                    showPlaybooksSheet(activity, onReplayGoal)
-                }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ 16. Neural TTS Engine Sheet (v21.0 Apex)
-    fun showNeuralTtsSheet(activity: Activity) {
-        openBaseSheet(activity, "Neural Voice (TTS)", "Human-like cloud voice with 2.5s latency fallback to Android TTS") { dlg, box ->
-            val currentProvider = Prefs.ttsProvider(activity)
-            val autoMute = Prefs.autoMuteTtsOnMedia(activity)
-            val infoBox = addInfoBox(
-                activity,
-                box,
-                "Active TTS Provider: ${NeuralTtsEngine.providerLabel(currentProvider)}\n" +
-                    "Voice ID / Name: ${Prefs.ttsNeuralVoice(activity).ifBlank { "nova" }}\n" +
-                    "Auto-Mute on YouTube/Spotify Playback: ${if (autoMute) "ON" else "OFF"}"
-            )
-
-            addSectionLabel(activity, box, "Select TTS Provider")
-            listOf(
-                NeuralTtsEngine.PROVIDER_SYSTEM to "System Android TTS (Offline Default)",
-                NeuralTtsEngine.PROVIDER_OPENAI to "OpenAI TTS (/v1/audio/speech)",
-                NeuralTtsEngine.PROVIDER_ELEVENLABS to "ElevenLabs Multilingual v2",
-                NeuralTtsEngine.PROVIDER_CUSTOM to "Custom Neural TTS URL"
-            ).forEach { (id, label) ->
-                addActionRow(activity, box, label, "", if (currentProvider == id) "Active" else "") {
-                    Prefs.setTtsProvider(activity, id)
-                    dlg.dismiss()
-                    showNeuralTtsSheet(activity)
-                }
-            }
-
-            addSectionLabel(activity, box, "Voice, API Key & Media Auto-Mute")
-            val voiceEt = addFlatInputRow(activity, box, "Voice (e.g. nova, alloy, shimmer or ElevenLabs ID)", "Save Voice") { v ->
-                if (v.isNotBlank()) {
-                    Prefs.setTtsNeuralVoice(activity, v)
-                    infoBox.text = "Saved Neural Voice: $v"
-                }
-            }
-            voiceEt.setText(Prefs.ttsNeuralVoice(activity))
-
-            val keyEt = addFlatInputRow(activity, box, "Dedicated Neural TTS Key (optional; OpenAI reuses AI Key)", "Save Key") { k ->
-                Prefs.setNeuralTtsApiKey(activity, k)
-                infoBox.text = if (k.isBlank()) "Neural TTS key cleared." else "Neural TTS key encrypted cleanly in Keystore."
-            }
-            keyEt.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-
-            if (currentProvider == NeuralTtsEngine.PROVIDER_CUSTOM) {
-                val urlEt = addFlatInputRow(activity, box, "Custom TTS POST URL (e.g. http://127.0.0.1:8880/v1/audio/speech)", "Save URL") { u ->
-                    Prefs.setTtsCustomUrl(activity, u)
-                    infoBox.text = "Saved Custom TTS URL: $u"
-                }
-                urlEt.setText(Prefs.ttsCustomUrl(activity))
-            }
-
-            addActionRow(
-                activity,
-                box,
-                "Auto-Mute Narration During Media Playback",
-                "Automatically silences autopilot speech once music/video plays",
-                if (autoMute) "ON" else "OFF"
-            ) {
-                Prefs.setAutoMuteTtsOnMedia(activity, !autoMute)
-                dlg.dismiss()
-                showNeuralTtsSheet(activity)
             }
         }
     }

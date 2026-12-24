@@ -2,8 +2,8 @@
 <resources>
     <style name="Theme.Nova" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/nova_surface</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@color/nova_surface</item>
+        <item name="android:navigationBarColor">@color/nova_surface</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="colorPrimary">@color/nova_primary</item>
         <item name="colorOnPrimary">@color/nova_on_primary</item>

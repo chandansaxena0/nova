@@ -334,7 +334,6 @@ class ListenService : Service(), VoskListener {
                 MacroStore.cancelActiveWorkflow()
                 NovaOrchestrator.clearActiveTask()
                 NovaAccessibility.instance?.stopAgent()
-                NeuralTtsEngine.stop()
                 tts?.stop()
                 isSpeakingReply = false
                 if (inCommandSession) endCommandSession(announce = false)
@@ -361,7 +360,7 @@ class ListenService : Service(), VoskListener {
         if (!foregroundStarted) {
             try {
                 ServiceCompat.startForeground(
-                    this, NOTIF_ID, buildNotification("Nova v21.0 Apex initializing wake engines..."),
+                    this, NOTIF_ID, buildNotification("Nova v18.0 initializing wake engines..."),
                     if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
                 )
                 foregroundStarted = true
@@ -439,7 +438,6 @@ class ListenService : Service(), VoskListener {
         releaseAudioDucking()
         hideOverlayPill()
         stopAllRecognizers()
-        NeuralTtsEngine.stop()
         runCatching { tts?.stop() }
         runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         foregroundStarted = false
@@ -451,7 +449,6 @@ class ListenService : Service(), VoskListener {
     private fun interruptAndListenNow() {
         invalidateActiveStream()
         AiRouter.cancelActiveRequest()
-        NeuralTtsEngine.stop()
         tts?.stop()
         isSpeakingReply = false
         afterSpeechAction = null
@@ -1322,7 +1319,9 @@ class ListenService : Service(), VoskListener {
         if (Prefs.edgeGlowEnabled(this)) {
             FloatingOrbService.setGlow(this, true)
         }
-        FloatingOrbService.postBubble(this, text, "", 9_000L)
+        if (Prefs.liveBubbleEnabled(this)) {
+            FloatingOrbService.postBubble(this, text, "", 9_000L)
+        }
         main.post {
             val old = pillView ?: return@post
             pillView = null
@@ -1332,8 +1331,10 @@ class ListenService : Service(), VoskListener {
     }
 
     private fun updateOverlayPill(text: String) {
-        if (Settings.canDrawOverlays(this) && !NovaAccessibility.agentRunning) {
-            FloatingOrbService.postBubble(this, text, "", 9_000L)
+        if (Settings.canDrawOverlays(this) && Prefs.liveBubbleEnabled(this)) {
+            if (!NovaAccessibility.agentRunning) {
+                FloatingOrbService.postBubble(this, text, "", 9_000L)
+            }
         }
     }
 
@@ -1377,49 +1378,32 @@ class ListenService : Service(), VoskListener {
         currentCooldownMs = cooldownMs
         stopAllRecognizers()
 
-        val cleanSpeech = MarkdownFormatter.stripForSpeech(message).ifBlank { message }
-        if (cleanSpeech.isBlank()) {
+        val engine = tts
+        if (!ttsReady || engine == null || message.isBlank()) {
             isSpeakingReply = false
             main.postDelayed(onDone, 250L)
             return
         }
-
+        val id = "nova-${SystemClock.elapsedRealtime()}"
+        activeSpeechId = id
+        afterSpeechAction = onDone
         NovaState.update(mode = ListenMode.SPEAKING, micActive = false)
-        NeuralTtsEngine.speakOrFallback(
-            context = this,
-            rawText = cleanSpeech,
-            fallbackToSystemTts = { textToSpeak ->
-                val engine = tts
-                if (!ttsReady || engine == null || textToSpeak.isBlank()) {
-                    isSpeakingReply = false
-                    main.postDelayed(onDone, 250L)
-                    return@speakOrFallback
-                }
-                val id = "nova-${SystemClock.elapsedRealtime()}"
-                activeSpeechId = id
-                afterSpeechAction = onDone
 
-                val estimatedMs = (textToSpeak.length * 95L).coerceIn(3000L, 60_000L)
-                main.postDelayed({ if (activeSpeechId == id) onTtsFinished() }, estimatedMs)
+        val estimatedMs = (message.length * 95L).coerceIn(3000L, 60_000L)
+        main.postDelayed({ if (activeSpeechId == id) onTtsFinished() }, estimatedMs)
 
-                try {
-                    val res = engine.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, id)
-                    if (res == TextToSpeech.ERROR) {
-                        onTtsFinished()
-                    } else if (textToSpeak.length >= 45 && Prefs.bargeInEnabled(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)) {
-                        startBargeInListener()
-                    }
-                } catch (_: Exception) {
-                    onTtsFinished()
-                }
-            },
-            onComplete = {
-                main.postDelayed({
-                    isSpeakingReply = false
-                    onDone()
-                }, cooldownMs)
+        val cleanSpeech = MarkdownFormatter.stripForSpeech(message).ifBlank { message }
+        try {
+            val res = engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, id)
+            if (res == TextToSpeech.ERROR) {
+                onTtsFinished()
+            } else if (cleanSpeech.length >= 45 && Prefs.bargeInEnabled(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)) {
+                // Echo-safe Hands-Free Barge-In: sharper 45-char threshold while earbuds/headset are connected
+                startBargeInListener()
             }
-        )
+        } catch (_: Exception) {
+            onTtsFinished()
+        }
     }
 
     private fun startBargeInListener() {
@@ -1546,7 +1530,7 @@ class ListenService : Service(), VoskListener {
         )
         return NotificationCompat.Builder(this, CH_LISTEN)
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("Nova v21.0 Apex")
+            .setContentTitle("Nova v18.0 Ultra Autopilot")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
@@ -1602,7 +1586,6 @@ class ListenService : Service(), VoskListener {
         stopAllRecognizers()
         runCatching { wakeEngine?.release() }
         wakeEngine = null
-        NeuralTtsEngine.stop()
         runCatching { tts?.stop(); tts?.shutdown() }
         tts = null
         runCatching { voskModel?.close() }

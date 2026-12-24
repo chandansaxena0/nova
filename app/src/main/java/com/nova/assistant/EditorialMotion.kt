@@ -52,8 +52,8 @@ object EditorialMotion {
                     animX.spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
                     animY.spring.stiffness = SpringForce.STIFFNESS_HIGH
                     animY.spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
-                    animX.animateToFinalPosition(0.96f)
-                    animY.animateToFinalPosition(0.96f)
+                    animX.animateToFinalPosition(0.95f)
+                    animY.animateToFinalPosition(0.95f)
                     val doHaptic = hapticsEnabled?.invoke() ?: Prefs.tactileHaptics(v.context)
                     if (doHaptic) {
                         val flag = if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.KEYBOARD_PRESS else HapticFeedbackConstants.KEYBOARD_TAP
@@ -162,28 +162,5 @@ object EditorialMotion {
         } else {
             thumb.translationX = targetTx
         }
-    }
-
-    /** Smoothly animates composer Send button presence/scale as user types. */
-    fun attachComposerMorph(input: android.widget.EditText, sendBtn: View) {
-        fun updateVisual(hasText: Boolean) {
-            val targetAlpha = if (hasText) 1.0f else 0.72f
-            val targetScale = if (hasText) 1.0f else 0.92f
-            sendBtn.animate()
-                .alpha(targetAlpha)
-                .scaleX(targetScale)
-                .scaleY(targetScale)
-                .setDuration(140L)
-                .setInterpolator(editorialInterpolator)
-                .start()
-        }
-        updateVisual(!input.text.isNullOrBlank())
-        input.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                updateVisual(!s.isNullOrBlank())
-            }
-            override fun afterTextChanged(s: android.text.Editable?) {}
-        })
     }
 }

@@ -78,28 +78,6 @@ object HttpClient {
         }
     }
 
-    fun postBinaryWithTimeout(
-        url: String,
-        jsonBody: String,
-        headers: Map<String, String> = emptyMap(),
-        timeoutMs: Long = 2500L
-    ): ByteArray? {
-        val builder = Request.Builder()
-            .url(url)
-            .post(jsonBody.toRequestBody(JSON_MEDIA))
-        headers.forEach { (k, v) -> builder.header(k, v) }
-        val timedClient = shared.newBuilder()
-            .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-            .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
-            .build()
-        val call = timedClient.newCall(builder.build())
-        return runCatching {
-            call.execute().use { resp ->
-                if (!resp.isSuccessful) null else resp.body?.bytes()
-            }
-        }.getOrNull()
-    }
-
     /**
      * Streams Server-Sent Events (SSE) over HTTP/2 pooled OkHttp connection.
      * Invokes [onDataLine] for every `data: ...` payload line until `[DONE]` or cancellation.

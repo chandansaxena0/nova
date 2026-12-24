@@ -132,6 +132,23 @@ class NovaV17UnitTests {
     }
 
     @Test
+    fun testUiScreenMapperFiltersGiantUnlabeledShellAndExposesInstagramButtonId() {
+        val graph = UiScreenMapper.buildIndexedGraph(
+            packageName = "com.instagram.android",
+            screenTitle = "Reels",
+            screenWidth = 1080,
+            screenHeight = 2400,
+            keyboardVisible = false,
+            rawNodes = listOf(
+                RawUiNode(role = "VIEW", bounds = ScreenRect(0, 0, 1080, 2300), clickable = true),
+                RawUiNode(role = "BUTTON", viewId = "com.instagram.android:id/row_feed_button_like", bounds = ScreenRect(940, 1400, 1040, 1500), clickable = true)
+            )
+        )
+        assertEquals(1, graph.nodes.size)
+        assertTrue(graph.promptText.contains("id=row_feed_button_like"))
+    }
+
+    @Test
     fun testGeminiRestoreChatHistoryPopulatesPairs() {
         GeminiClient.restoreChatHistory(
             listOf(

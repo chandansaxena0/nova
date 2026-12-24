@@ -274,8 +274,9 @@ object GeminiClient {
                 val msg = e.message.orEmpty()
                 val is404 = msg.contains("HTTP 404")
                 val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
-                if (!is404 && !is429) throw e
-                if (is429) sawRateLimit = true
+                val is503 = msg.contains("HTTP 503") || msg.contains("UNAVAILABLE", true) || msg.contains("high demand", true)
+                if (!is404 && !is429 && !is503) throw e
+                if (is429 || is503) sawRateLimit = true
                 lastFallbackError = e
             }
         }
@@ -294,8 +295,9 @@ object GeminiClient {
                 val msg = e.message.orEmpty()
                 val is404 = msg.contains("HTTP 404")
                 val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
-                if (!is404 && !is429) throw e
-                if (is429) sawRateLimit = true
+                val is503 = msg.contains("HTTP 503") || msg.contains("UNAVAILABLE", true) || msg.contains("high demand", true)
+                if (!is404 && !is429 && !is503) throw e
+                if (is429 || is503) sawRateLimit = true
                 lastFallbackError = e
             }
         }
@@ -385,7 +387,7 @@ Reply with ONE valid JSON object ONLY:
 
 Core Autopilot Rules:
 1. OBSERVE -> THINK -> ACT -> VERIFY: Inspect Current Screen + Previous Steps first. Never assume a previous tap or type worked unless the current screen reflects it!
-2. PREFER INDEXED NODES: Use `tap_node` with `nodeId` ("n1", "n2", ...) whenever a node is listed; use `tap_xy` with exact `(x, y)` only if tapping an unindexed visual area.
+2. PREFER INDEXED NODES + YOUTUBE/INSTAGRAM PRECISION: Use `tap_node` with `nodeId` ("n1", "n2", ...) ONLY when its quoted label OR `id=` clearly matches the target button (e.g. `id=like_button`, `id=row_feed_button_like`, `id=comment_button`, `id=search_button`, `id=subscribe_button`, `id=follow_button`). NEVER randomly tap an unrelated or unlabeled container; if the exact button isn't visible yet, `scroll` or `wait` instead of guessing.
 3. TYPE ACCURATELY: For `type_text`, specify target `nodeId` (or "" for focused field), text in `text`, and `submit: true` for searches/prompts.
 4. SPONSORED AD & POPUP IMMUNITY:
    - NEVER tap cards marked `ad_marker` / `Sponsored` / `Ad` in YouTube or Play Store search results! Use `scroll` (`direction: "down"`) to skip past Sponsored cards to the genuine organic result.

@@ -70,7 +70,7 @@ class NovaMemoryDb private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "nova_memory_v10.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 3
 
         @Volatile
         private var instance: NovaMemoryDb? = null
@@ -180,34 +180,6 @@ class NovaMemoryDb private constructor(context: Context) :
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc ON kb_chunks(doc_id)")
         ensureFts5Table(db)
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS playbooks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                intent_key TEXT NOT NULL UNIQUE,
-                raw_goal TEXT NOT NULL,
-                target_package TEXT NOT NULL,
-                steps_json TEXT NOT NULL,
-                success_count INTEGER NOT NULL DEFAULT 1,
-                last_used_ms INTEGER NOT NULL
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_playbooks_used ON playbooks(last_used_ms DESC)")
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS app_health (
-                package_name TEXT PRIMARY KEY,
-                consecutive_failures INTEGER NOT NULL DEFAULT 0,
-                total_successes INTEGER NOT NULL DEFAULT 0,
-                total_failures INTEGER NOT NULL DEFAULT 0,
-                vision_first INTEGER NOT NULL DEFAULT 0,
-                last_updated_ms INTEGER NOT NULL
-            )
-            """.trimIndent()
-        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -544,122 +516,5 @@ class NovaMemoryDb private constructor(context: Context) :
         writableDatabase.delete("kb_chunks", null, null)
         runCatching { writableDatabase.delete("kb_chunks_fts", null, null) }
         writableDatabase.delete("kb_documents", null, null)
-    }
-
-    // ---- Learned Playbook Cache (v21.0 Apex) ----
-    fun upsertPlaybook(intentKey: String, rawGoal: String, targetPackage: String, stepsJson: String): Long {
-        val now = System.currentTimeMillis()
-        val cv = ContentValues().apply {
-            put("intent_key", intentKey)
-            put("raw_goal", rawGoal)
-            put("target_package", targetPackage)
-            put("steps_json", stepsJson)
-            put("last_used_ms", now)
-        }
-        val db = writableDatabase
-        val updated = db.update("playbooks", cv, "intent_key = ?", arrayOf(intentKey))
-        if (updated > 0) {
-            db.rawQuery("SELECT id FROM playbooks WHERE intent_key = ?", arrayOf(intentKey)).use { c ->
-                if (c.moveToFirst()) return c.getLong(0)
-            }
-        }
-        cv.put("success_count", 1)
-        return db.insertWithOnConflict("playbooks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-    }
-
-    fun getPlaybooks(limit: Int = 80): List<PlaybookEntry> {
-        val out = ArrayList<PlaybookEntry>()
-        readableDatabase.rawQuery(
-            "SELECT id, intent_key, raw_goal, target_package, steps_json, success_count, last_used_ms FROM playbooks ORDER BY last_used_ms DESC LIMIT ?",
-            arrayOf(limit.toString())
-        ).use { c ->
-            while (c.moveToNext()) {
-                out.add(
-                    PlaybookEntry(
-                        id = c.getLong(0),
-                        intentKey = c.getString(1),
-                        rawGoal = c.getString(2),
-                        targetPackage = c.getString(3),
-                        steps = PlaybookCacheStore.stepsFromJson(c.getString(4)),
-                        successCount = c.getInt(5),
-                        lastUsedMs = c.getLong(6)
-                    )
-                )
-            }
-        }
-        return out
-    }
-
-    fun incrementPlaybookSuccess(id: Long) {
-        writableDatabase.execSQL(
-            "UPDATE playbooks SET success_count = success_count + 1, last_used_ms = ? WHERE id = ?",
-            arrayOf(System.currentTimeMillis(), id)
-        )
-    }
-
-    fun deletePlaybook(id: Long) {
-        writableDatabase.delete("playbooks", "id = ?", arrayOf(id.toString()))
-    }
-
-    fun clearPlaybooks() {
-        writableDatabase.delete("playbooks", null, null)
-    }
-
-    // ---- Per-App Health Telemetry (v21.0 Apex) ----
-    fun getAppHealth(packageName: String): AppHealthRecord? {
-        readableDatabase.rawQuery(
-            "SELECT package_name, consecutive_failures, total_successes, total_failures, vision_first, last_updated_ms FROM app_health WHERE package_name = ?",
-            arrayOf(packageName)
-        ).use { c ->
-            if (c.moveToFirst()) {
-                return AppHealthRecord(
-                    packageName = c.getString(0),
-                    consecutiveFailures = c.getInt(1),
-                    totalSuccesses = c.getInt(2),
-                    totalFailures = c.getInt(3),
-                    visionFirst = c.getInt(4) == 1,
-                    lastUpdatedMs = c.getLong(5)
-                )
-            }
-        }
-        return null
-    }
-
-    fun upsertAppHealth(record: AppHealthRecord) {
-        val cv = ContentValues().apply {
-            put("package_name", record.packageName)
-            put("consecutive_failures", record.consecutiveFailures)
-            put("total_successes", record.totalSuccesses)
-            put("total_failures", record.totalFailures)
-            put("vision_first", if (record.visionFirst) 1 else 0)
-            put("last_updated_ms", record.lastUpdatedMs)
-        }
-        writableDatabase.insertWithOnConflict("app_health", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-    }
-
-    fun getAllAppHealth(limit: Int = 50): List<AppHealthRecord> {
-        val out = ArrayList<AppHealthRecord>()
-        readableDatabase.rawQuery(
-            "SELECT package_name, consecutive_failures, total_successes, total_failures, vision_first, last_updated_ms FROM app_health ORDER BY last_updated_ms DESC LIMIT ?",
-            arrayOf(limit.toString())
-        ).use { c ->
-            while (c.moveToNext()) {
-                out.add(
-                    AppHealthRecord(
-                        packageName = c.getString(0),
-                        consecutiveFailures = c.getInt(1),
-                        totalSuccesses = c.getInt(2),
-                        totalFailures = c.getInt(3),
-                        visionFirst = c.getInt(4) == 1,
-                        lastUpdatedMs = c.getLong(5)
-                    )
-                )
-            }
-        }
-        return out
-    }
-
-    fun deleteAppHealth(packageName: String) {
-        writableDatabase.delete("app_health", "package_name = ?", arrayOf(packageName))
     }
 }

@@ -7,11 +7,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -47,10 +49,6 @@ import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -105,10 +103,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeVoiceStatusLabel: TextView
     private lateinit var homeActiveModelPill: TextView
     private lateinit var homeWaveform: VoiceWaveformView
-    private lateinit var quickActionLiveControl: TextView
-    private lateinit var quickActionAiHealth: TextView
-    private lateinit var quickActionPlaybooks: TextView
-    private lateinit var quickActionVoiceWake: TextView
     private lateinit var homeCommandInput: EditText
     private lateinit var btnHomeSend: ImageButton
 
@@ -141,7 +135,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settingsProfileSubtitle: TextView
     private lateinit var settingsModelValue: TextView
     private lateinit var settingsWakeValue: TextView
-    private lateinit var settingsTtsValue: TextView
     private lateinit var settingsPermCount: TextView
     private lateinit var settingsOfflineValue: TextView
     private lateinit var settingsThemeValue: TextView
@@ -287,14 +280,19 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
-        applySystemBarAppearance()
+        findViewById<View>(R.id.mainRoot)?.let { rootV ->
+            ViewCompat.setOnApplyWindowInsetsListener(rootV) { v, insets ->
+                val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                v.setPadding(sysBars.left, sysBars.top, sysBars.right, sysBars.bottom)
+                insets
+            }
+        }
 
         index = AppIndex(this)
         parser = CommandParser(index)
         initLocalTts()
 
         bindAllViews()
-        applyEdgeToEdgeInsets()
         setupEditorialMotionAndActions()
         setupBackNavigation()
         restorePersistentAiContext()
@@ -402,10 +400,6 @@ class MainActivity : AppCompatActivity() {
         homeVoiceStatusLabel = findViewById(R.id.homeVoiceStatusLabel)
         homeActiveModelPill = findViewById(R.id.homeActiveModelPill)
         homeWaveform = findViewById(R.id.homeWaveform)
-        quickActionLiveControl = findViewById(R.id.quickActionLiveControl)
-        quickActionAiHealth = findViewById(R.id.quickActionAiHealth)
-        quickActionPlaybooks = findViewById(R.id.quickActionPlaybooks)
-        quickActionVoiceWake = findViewById(R.id.quickActionVoiceWake)
         homeCommandInput = findViewById(R.id.homeCommandInput)
         btnHomeSend = findViewById(R.id.btnHomeSend)
 
@@ -440,7 +434,6 @@ class MainActivity : AppCompatActivity() {
         settingsProfileSubtitle = findViewById(R.id.settingsProfileSubtitle)
         settingsModelValue = findViewById(R.id.settingsModelValue)
         settingsWakeValue = findViewById(R.id.settingsWakeValue)
-        settingsTtsValue = findViewById(R.id.settingsTtsValue)
         settingsPermCount = findViewById(R.id.settingsPermCount)
         settingsOfflineValue = findViewById(R.id.settingsOfflineValue)
         settingsThemeValue = findViewById(R.id.settingsThemeValue)
@@ -609,29 +602,6 @@ class MainActivity : AppCompatActivity() {
         homeWaveform.setOnClickListener { openVoiceListening(Screen.HOME) }
         findViewById<View>(R.id.btnHomeMic).setOnClickListener { openVoiceListening(Screen.HOME) }
 
-        quickActionLiveControl.setOnClickListener {
-            val next = !NovaState.liveControlActive
-            Prefs.setLiveHandsFreeMode(this, next)
-            val act = if (next) ListenService.ACTION_START_LIVE_CONTROL else ListenService.ACTION_STOP_LIVE_CONTROL
-            runCatching {
-                ContextCompat.startForegroundService(this, Intent(this, ListenService::class.java).setAction(act))
-            }
-            NovaState.setLiveControl(next, false)
-            refreshHomeUi()
-        }
-        quickActionAiHealth.setOnClickListener {
-            EditorialHubSheets.showDiagnosticsAndOfflineSheet(this) { navigateTo(Screen.PERMISSIONS, forward = true) }
-        }
-        quickActionPlaybooks.setOnClickListener {
-            EditorialHubSheets.showPlaybooksSheet(this) { goal -> executeCommand(goal, isVoice = false) }
-        }
-        quickActionVoiceWake.setOnClickListener {
-            navigateTo(Screen.VOICE_WAKE, forward = true)
-        }
-
-        EditorialMotion.attachComposerMorph(homeCommandInput, btnHomeSend)
-        EditorialMotion.attachComposerMorph(chatCommandInput, btnChatSend)
-
         findViewById<View>(R.id.rowPrompt1).setOnClickListener {
             executeCommand(findViewById<TextView>(R.id.homePrompt1Text).text.toString(), isVoice = false)
         }
@@ -713,9 +683,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.settingsProfileRow).setOnClickListener { showEditProfileDialog() }
         findViewById<View>(R.id.rowAiModel).setOnClickListener { navigateTo(Screen.MODELS, forward = true) }
         findViewById<View>(R.id.rowVoiceWake).setOnClickListener { navigateTo(Screen.VOICE_WAKE, forward = true) }
-        findViewById<View>(R.id.rowNeuralTts).setOnClickListener {
-            EditorialHubSheets.showNeuralTtsSheet(this)
-        }
         findViewById<View>(R.id.rowPermissions).setOnClickListener { navigateTo(Screen.PERMISSIONS, forward = true) }
         findViewById<View>(R.id.rowHubTools).setOnClickListener { openHubDirectorySheet() }
         findViewById<View>(R.id.rowOfflineLlm).setOnClickListener {
@@ -1573,52 +1540,6 @@ class MainActivity : AppCompatActivity() {
 
         val p = Prefs.aiProvider(this)
         homeActiveModelPill.text = if (!PhoneInfoHelper.isOnline(this)) "Offline Engine" else Prefs.aiModel(this, p).ifEmpty { OpenAiCompat.label(p) }
-        val liveActive = NovaState.liveControlActive
-        quickActionLiveControl.text = if (liveActive) "Live Control · ON" else "Live Control"
-        val pbCount = PlaybookCacheStore.listPlaybooks(this).size
-        quickActionPlaybooks.text = if (pbCount > 0) "Playbooks ($pbCount)" else "Playbooks"
-    }
-
-    private fun applySystemBarAppearance() {
-        val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val ctrl = WindowInsetsControllerCompat(window, window.decorView)
-        ctrl.isAppearanceLightStatusBars = !isNight
-        ctrl.isAppearanceLightNavigationBars = !isNight
-    }
-
-    private fun applyEdgeToEdgeInsets() {
-        val containers = listOf(
-            screenSplash,
-            screenHome,
-            screenVoice,
-            screenConversation,
-            screenHistory,
-            screenSettings,
-            screenModels,
-            screenVoiceWake,
-            screenPermissions
-        )
-        for (v in containers) {
-            val baseL = v.paddingLeft
-            val baseT = v.paddingTop
-            val baseR = v.paddingRight
-            val baseB = v.paddingBottom
-            ViewCompat.setOnApplyWindowInsetsListener(v) { view, windowInsets ->
-                val sysBars = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-                )
-                val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
-                val bottomInset = maxOf(sysBars.bottom, ime.bottom)
-                view.setPadding(
-                    baseL + sysBars.left,
-                    baseT + sysBars.top,
-                    baseR + sysBars.right,
-                    baseB + bottomInset
-                )
-                windowInsets
-            }
-            ViewCompat.requestApplyInsets(v)
-        }
     }
 
     private fun refreshLiveState() {
@@ -1763,7 +1684,6 @@ class MainActivity : AppCompatActivity() {
             "hey_nova" -> "Hey Nova"
             else -> "Hey / Hi / Okay Nova"
         }
-        settingsTtsValue.text = NeuralTtsEngine.providerLabel(Prefs.ttsProvider(this))
         val permGranted = countGrantedPermissions()
         settingsPermCount.text = "$permGranted of 7"
         val ggufCount = OfflineModelManager.installedModels(this).size

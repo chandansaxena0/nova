@@ -25,21 +25,12 @@ data class AutopilotPlan(
  */
 object Resolver {
 
+    // Strictly unmistakable offline hardware/system shortcuts only — everything else goes to Gemini 4 Hydrogen AI Brain!
     private val ONE_STEP_SAFE_KINDS = setOf(
         Kind.FLASHLIGHT, Kind.CONNECTIVITY, Kind.TIMER, Kind.ALARM, Kind.REMINDER,
-        Kind.DATE_TIME, Kind.WEATHER, Kind.PHONE_INFO, Kind.MUSIC_CONTROL,
-        Kind.PRIVACY_PAUSE, Kind.EMERGENCY, Kind.SMART_TV, Kind.ROBLOX,
-        Kind.STORY, Kind.JOKE, Kind.SHAYARI, Kind.TRAIN_STATUS, Kind.TRAVEL_CHECKLIST,
-        Kind.EXPENSE, Kind.UTILITY, Kind.CURRENCY_CONVERT, Kind.OPEN_SETTINGS,
-        Kind.CLIPBOARD, Kind.DAILY_BRIEFING, Kind.CALL_CONTROL, Kind.MISSED_CALL,
-        Kind.FOCUS_MODE, Kind.WORKFLOW_HISTORY, Kind.KB_SAVE, Kind.KB_LIST, Kind.KB_COMPARE,
-        Kind.KB_FLASHCARDS, Kind.EXAM_SYLLABUS, Kind.STUDY_PROGRESS, Kind.VOICE_FLASHCARD,
-        Kind.VIVA_INTERVIEW, Kind.SUMMARIZE_NOTIFICATIONS, Kind.READ_WHATSAPP, Kind.UNREAD_DIGEST,
-        Kind.IMAGE_GEN, Kind.VIDEO_STUDIO, Kind.DOC_GENERATE, Kind.CODING, Kind.DEEP_RESEARCH,
-        Kind.CAMERA_LENS, Kind.SCREEN_ANALYZE, Kind.SCREEN_TRANSLATE, Kind.SCREEN_REPLY,
-        Kind.TRANSLATE, Kind.STUDY, Kind.NEARBY, Kind.NAVIGATE, Kind.MACRO_SAVE, Kind.ROUTINE_RUN,
-        Kind.TASK_MANAGE, Kind.CALENDAR, Kind.NOTE, Kind.SHOPPING_LIST, Kind.HABIT_TRACKER,
-        Kind.MEMORY_SAVE, Kind.MEMORY_LIST, Kind.MEMORY_SEARCH, Kind.FILE_ANALYZE, Kind.WEB_RESEARCH
+        Kind.DATE_TIME, Kind.PHONE_INFO, Kind.MUSIC_CONTROL,
+        Kind.PRIVACY_PAUSE, Kind.EMERGENCY, Kind.OPEN_SETTINGS,
+        Kind.CLIPBOARD, Kind.CALL_CONTROL, Kind.MISSED_CALL, Kind.FOCUS_MODE
     )
 
     /**
@@ -81,17 +72,19 @@ object Resolver {
             return true
         }
 
-        // Crisp 1-step OPEN ("YouTube kholo") stays local; multi-step OPEN ("Instagram kholo, follow karo...") goes AI!
+        // Crisp 1-step OPEN ("YouTube kholo") stays local; anything longer goes straight to AI Brain!
         if (local.kind == Kind.OPEN && local.app != null) {
-            return wordCount > 5 || hasMultiClause
+            return wordCount > 3 || hasMultiClause
         }
 
-        // Crisp 1-step SEARCH ("YouTube par kahani search karo") stays local; longer app tasks go AI!
-        if (local.kind == Kind.SEARCH && local.app != null) {
-            return wordCount > 8 || hasMultiClause
+        // Send SEARCH/PLAY/complex Hinglish queries to AI Brain so natural speech is never hijacked by regexes
+        if (local.kind == Kind.SEARCH || local.kind == Kind.PLAY) {
+            return wordCount >= 4 || hasMultiClause
         }
 
         if (local.kind in ONE_STEP_SAFE_KINDS) return false
+        // Natural multi-word Hinglish/English speech (4+ words) always goes to Gemini 4 Hydrogen first
+        if (wordCount >= 4) return true
         return needsAi(local)
     }
 
