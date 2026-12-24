@@ -318,11 +318,7 @@ class FloatingOrbService : Service() {
             background = dotBg
             visibility = View.GONE
             setOnClickListener {
-                NovaAccessibility.requestStop()
-                NovaState.stopLiveControl()
-                NovaState.setTaskRunning(false)
-                NovaState.clearBubble()
-                refreshUi()
+                stopAllAutopilotImmediately()
             }
         }
         val dotLp = WindowManager.LayoutParams(
