@@ -416,7 +416,7 @@ object UiScreenMapper {
             "message", "save", "bookmark", "menu", "more", "settings", "add", "create"
         )
         return if (keywords.any { low.contains(it) }) {
-            shortId.replace('_', ' ').replace(Regex("\s+"), " ").trim().take(36)
+            shortId.replace('_', ' ').replace(Regex("\\s+"), " ").trim().take(36)
         } else ""
     }
 
