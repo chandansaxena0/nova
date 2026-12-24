@@ -176,6 +176,7 @@ object Prefs {
         val m = p(c).getString("gemini_model", "")?.trim().orEmpty()
         val deprecated = setOf(
             "",
+            "gemini-3.5-flash-lite", "gemini-3.5-flash",
             "gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite",
             "gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.5-flash-8b", "gemini-pro", "gemini-1.0-pro"
         )

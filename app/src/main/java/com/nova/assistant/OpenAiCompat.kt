@@ -44,6 +44,7 @@ object OpenAiCompat {
     /** Official developer console URL where users can generate their own API key (no auto-fill). */
     fun apiKeyPageUrl(providerId: String): String? = when (providerId) {
         GEMINI -> "https://aistudio.google.com/app/apikey"
+        GROQ -> "https://console.groq.com/keys"
         OPENROUTER -> "https://openrouter.ai/keys"
         else -> null
     }
@@ -251,11 +252,16 @@ object OpenAiCompat {
                 messages.put(JSONObject().put("role", r).put("content", text))
             }
         }
+        val resolvedModel = model.trim().ifEmpty { defaultModel(provider) }
+        val lowerModel = resolvedModel.lowercase()
         val body = JSONObject()
-            .put("model", model.trim().ifEmpty { defaultModel(provider) })
+            .put("model", resolvedModel)
             .put("messages", messages)
             .put("temperature", temp)
-            .put("max_tokens", maxOf(maxTokens, 800))
+            .put("max_tokens", maxOf(maxTokens, 1024))
+        if (provider == GROQ && (lowerModel.contains("qwen") || lowerModel.contains("gpt-oss") || lowerModel.contains("deepseek") || lowerModel.contains("muse"))) {
+            body.put("reasoning_format", "hidden")
+        }
         if (stream) body.put("stream", true)
         return body.toString().toByteArray(Charsets.UTF_8)
     }

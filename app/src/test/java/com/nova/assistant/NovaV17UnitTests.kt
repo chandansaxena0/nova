@@ -102,11 +102,33 @@ class NovaV17UnitTests {
     // --- 2. GeminiClient Models & Persistent Context Restore ---
 
     @Test
-    fun testGeminiDefaultModelUsesLatestFlashLiteWithMultiGenerationFallbacks() {
-        assertEquals("gemini-3.5-flash-lite", GeminiClient.DEFAULT_MODEL)
-        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.5-flash-lite"))
+    fun testGeminiDefaultModelUsesLatestHydrogenWithMultiGenerationFallbacks() {
+        assertEquals("gemini-4-hydrogen", GeminiClient.DEFAULT_MODEL)
+        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-4-hydrogen"))
         assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.8-flash"))
+        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.5-flash-lite"))
         assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-2.5-flash"))
+    }
+
+    @Test
+    fun testGemini4HydrogenConfigUsesThinkingLevelAndOmitsTemperature() {
+        val cfg = GeminiClient.buildGenerationConfig("gemini-4-hydrogen", 0.5, 512, jsonMode = true, thinkingLevel = "HIGH")
+        assertFalse(cfg.has("temperature"))
+        assertEquals("HIGH", cfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertTrue(cfg.getInt("maxOutputTokens") >= 2048)
+        assertEquals("application/json", cfg.getString("responseMimeType"))
+    }
+
+    @Test
+    fun testAiRouterUpgradesGeminiFlashLiteToHydrogenAndExposesGroqKeyUrl() {
+        assertEquals(
+            "gemini-4-hydrogen",
+            AiRouter.resolveModelForTask(OpenAiCompat.GEMINI, "gemini-3.5-flash-lite", AiTaskType.REASONING)
+        )
+        assertEquals(
+            "https://console.groq.com/keys",
+            OpenAiCompat.apiKeyPageUrl(OpenAiCompat.GROQ)
+        )
     }
 
     @Test

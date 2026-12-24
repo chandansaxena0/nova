@@ -19,11 +19,13 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object GeminiClient {
 
-    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+    const val DEFAULT_MODEL = "gemini-4-hydrogen"
+    const val FAST_MODEL = "gemini-3.5-flash-lite"
     val FALLBACK_MODELS = listOf(
-        "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen",
         "gemini-3.8-flash",
         "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite",
         "gemini-2.5-flash",
@@ -86,32 +88,72 @@ object GeminiClient {
 
     fun chatHistorySize(): Int = synchronized(chatHistory) { chatHistory.size }
 
-    private fun generationConfig(model: String, temp: Double, maxTokens: Int, jsonMode: Boolean = false): JSONObject {
+    private fun isGemini4ReasoningModel(model: String): Boolean {
         val low = model.lowercase(Locale.ROOT)
+        return low.contains("gemini-4")
+    }
+
+    fun buildGenerationConfig(
+        model: String,
+        temp: Double,
+        maxTokens: Int,
+        jsonMode: Boolean = false,
+        thinkingLevel: String = "MEDIUM"
+    ): JSONObject {
+        val low = model.lowercase(Locale.ROOT)
+        val isGemini4 = isGemini4ReasoningModel(low)
         val is25NonPro = low.contains("2.5") && !low.contains("pro")
         val cfg = JSONObject()
-            .put("temperature", temp)
-            .put("maxOutputTokens", if (is25NonPro) maxTokens else maxOf(maxTokens, 1024))
-        if (jsonMode) cfg.put("responseMimeType", "application/json")
-        if (is25NonPro) {
-            cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+        if (isGemini4) {
+            // Gemini 4 Hydrogen uses thinkingLevel (LOW|MEDIUM|HIGH|XHIGH) and omits temperature/topP/topK
+            val safeLevel = when (thinkingLevel.uppercase(Locale.ROOT)) {
+                "LOW", "MEDIUM", "HIGH", "XHIGH" -> thinkingLevel.uppercase(Locale.ROOT)
+                else -> "MEDIUM"
+            }
+            cfg.put("maxOutputTokens", maxOf(maxTokens, 2048))
+            cfg.put("thinkingConfig", JSONObject().put("thinkingLevel", safeLevel))
+        } else {
+            cfg.put("temperature", temp)
+            cfg.put("maxOutputTokens", if (is25NonPro) maxTokens else maxOf(maxTokens, 1536))
+            if (is25NonPro) {
+                cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            }
         }
+        if (jsonMode) cfg.put("responseMimeType", "application/json")
         return cfg
     }
+
+    private fun generationConfig(
+        model: String,
+        temp: Double,
+        maxTokens: Int,
+        jsonMode: Boolean = false,
+        thinkingLevel: String = "MEDIUM"
+    ): JSONObject = buildGenerationConfig(model, temp, maxTokens, jsonMode, thinkingLevel)
 
     private fun adaptBodyForModel(body: JSONObject, targetModel: String): JSONObject {
         val copy = JSONObject(body.toString())
         val cfg = copy.optJSONObject("generationConfig") ?: return copy
         val low = targetModel.lowercase(Locale.ROOT)
+        val isGemini4 = isGemini4ReasoningModel(low)
         val is25NonPro = low.contains("2.5") && !low.contains("pro")
-        if (is25NonPro) {
-            if (!cfg.has("thinkingConfig")) {
-                cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-            }
+        if (isGemini4) {
+            cfg.remove("temperature")
+            cfg.remove("topP")
+            cfg.remove("topK")
+            val curThinking = cfg.optJSONObject("thinkingConfig")
+            val level = curThinking?.optString("thinkingLevel")?.takeIf { it.isNotBlank() } ?: "MEDIUM"
+            cfg.put("thinkingConfig", JSONObject().put("thinkingLevel", level))
+            val curMax = cfg.optInt("maxOutputTokens", 2048)
+            if (curMax < 2048) cfg.put("maxOutputTokens", 2048)
+        } else if (is25NonPro) {
+            cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            if (!cfg.has("temperature")) cfg.put("temperature", 0.4)
         } else {
             cfg.remove("thinkingConfig")
-            val curMax = cfg.optInt("maxOutputTokens", 1024)
-            if (curMax < 1024) cfg.put("maxOutputTokens", 1024)
+            if (!cfg.has("temperature")) cfg.put("temperature", 0.4)
+            val curMax = cfg.optInt("maxOutputTokens", 1536)
+            if (curMax < 1536) cfg.put("maxOutputTokens", 1536)
         }
         return copy
     }
@@ -155,17 +197,18 @@ object GeminiClient {
 
             var score = 0
             when {
-                low.contains("gemini-4") -> score += 60
-                low.contains("gemini-3.8") -> score += 56
+                low.contains("gemini-4-hydrogen") -> score += 95
+                low.contains("gemini-4") -> score += 68
+                low.contains("gemini-3.8") -> score += 58
                 low.contains("gemini-3.6") -> score += 54
-                low.contains("gemini-3.5") -> score += 52
-                low.contains("gemini-3.1") -> score += 48
-                low.contains("gemini-3") -> score += 45
+                low.contains("gemini-3.5") -> score += 50
+                low.contains("gemini-3.1") -> score += 46
+                low.contains("gemini-3") -> score += 44
                 low.contains("gemini-2.5") -> score += 30
                 low.contains("gemini-flash-latest") || low.contains("gemini-flash-lite-latest") -> score += 40
             }
-            if (low.contains("flash-lite")) score += 26
-            else if (low.contains("flash")) score += 22
+            if (low.contains("flash-lite")) score += 20
+            else if (low.contains("flash")) score += 26
             else if (low.contains("pro")) score += 8
             if (!low.contains("exp") && !low.contains("preview")) score += 8
             if (low.contains("latest") && !low.contains("exp")) score += 6
@@ -216,35 +259,48 @@ object GeminiClient {
             .distinct()
 
         val tried = HashSet<String>()
-        var lastNotFound: Exception? = null
+        var lastFallbackError: Exception? = null
+        var sawRateLimit = false
 
         for (m in staticQueue) {
             if (!tried.add(m)) continue
             try {
                 val res = invoke(m)
-                workingModelByKey[keyHash] = m
+                if (!sawRateLimit) {
+                    workingModelByKey[keyHash] = m
+                }
                 return res
             } catch (e: Exception) {
-                if (e.message?.contains("HTTP 404") != true) throw e
-                lastNotFound = e
+                val msg = e.message.orEmpty()
+                val is404 = msg.contains("HTTP 404")
+                val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
+                if (!is404 && !is429) throw e
+                if (is429) sawRateLimit = true
+                lastFallbackError = e
             }
         }
 
-        // Static candidates all returned HTTP 404: query live ListModels for this key
+        // Static candidates all returned HTTP 404/429: query live ListModels for this key
         val liveModels = discoverLiveModels(key, forceRefresh = true)
         for (m in liveModels) {
             if (!tried.add(m)) continue
             try {
                 val res = invoke(m)
-                workingModelByKey[keyHash] = m
+                if (!sawRateLimit) {
+                    workingModelByKey[keyHash] = m
+                }
                 return res
             } catch (e: Exception) {
-                if (e.message?.contains("HTTP 404") != true) throw e
-                lastNotFound = e
+                val msg = e.message.orEmpty()
+                val is404 = msg.contains("HTTP 404")
+                val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
+                if (!is404 && !is429) throw e
+                if (is429) sawRateLimit = true
+                lastFallbackError = e
             }
         }
 
-        throw lastNotFound ?: RuntimeException("HTTP 404: No compatible Gemini model found.")
+        throw lastFallbackError ?: RuntimeException("HTTP 404: No compatible Gemini model found.")
     }
 
     private fun commandPrompt(labels: List<String>): String = """
@@ -381,11 +437,11 @@ Rules: Give exact `normX` (0..1000) and `normY` (0..1000) center of the visual b
         }
         val mem = SmartMemory.relevantMemorySummary(context, queryHint)
         return """
-You are Nova, an intelligent, warm personal AI voice assistant on an Android phone in India.
+You are Nova, a sharp, warm, human-like personal AI assistant on an Android phone in India.
 $langRule
-Remember previous turns in this conversation so follow-up questions work seamlessly.
-Keep replies concise (2 to 4 short sentences) unless the user asks for a story, detailed explanation, study notes, or step-by-step math.
-Do NOT use markdown stars, hashtags, or bullet symbols because your reply is read aloud by Text-to-Speech.
+Think deeply before answering: understand the user's real goal behind rough or casual Hinglish speech, catch context from previous turns and saved memory, and reason step-by-step internally so your answer feels natural, practical, and genuinely smart — never robotic or generic.
+Keep voice replies crisp (2 to 4 natural sentences) unless the user asks for a story, deep explanation, study notes, coding help, or step-by-step math.
+Do NOT use markdown stars, hashtags, or bullet symbols when replying for Text-to-Speech.
 $mem
 """.trimIndent()
     }
@@ -394,7 +450,7 @@ $mem
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", commandPrompt(apps.map { it.label })))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))))
-            .put("generationConfig", generationConfig(model, 0.0, 256, jsonMode = true))
+            .put("generationConfig", generationConfig(model, 0.0, 256, jsonMode = true, thinkingLevel = "LOW"))
 
         val j = (
             if (provider == OpenAiCompat.GEMINI) extractJson(postWithRetry(key.trim(), model, body))
@@ -770,7 +826,7 @@ $mem
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPayload)))))
-            .put("generationConfig", generationConfig(model, 0.0, 420, jsonMode = true))
+            .put("generationConfig", generationConfig(model, 0.0, 640, jsonMode = true, thinkingLevel = "HIGH"))
 
         return if (provider == OpenAiCompat.GEMINI) {
             extractJson(postWithRetry(key.trim(), model, body))
@@ -816,7 +872,7 @@ $mem
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", AGENT_PROMPT))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
-            .put("generationConfig", generationConfig(model, 0.0, 480, jsonMode = true))
+            .put("generationConfig", generationConfig(model, 0.0, 768, jsonMode = true, thinkingLevel = "HIGH"))
         return extractJson(postWithRetry(key, model, body))
     }
 
@@ -894,7 +950,7 @@ $mem
                 resolved = candidateModel
                 val body = JSONObject()
                     .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", "Say OK")))))
-                    .put("generationConfig", generationConfig(candidateModel, 0.0, 64))
+                    .put("generationConfig", generationConfig(candidateModel, 0.0, 64, thinkingLevel = "LOW"))
                 extractText(post(key, candidateModel, body))
             }
             if (txt.isNotBlank()) {
@@ -942,7 +998,7 @@ $mem
             m.contains("HTTP 429") || m.contains("RESOURCE_EXHAUSTED", true) || m.contains("quota", true) ->
                 "Is key ka free quota/limit abhi khatam ho gaya hai (HTTP 429). Thodi der baad try karo."
             m.contains("HTTP 404") ->
-                "Selected model uplabdh nahi hai (HTTP 404). Model box me 'gemini-3.5-flash-lite' ya 'gemini-3.8-flash' daal kar Test karein."
+                "Selected model uplabdh nahi hai (HTTP 404). Model box me 'gemini-4-hydrogen' ya 'gemini-3.8-flash' daal kar Test karein."
             else -> "Gemini error: ${m.take(150)}"
         }
     }
