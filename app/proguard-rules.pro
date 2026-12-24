@@ -1,4 +1,4 @@
-# Nova v20.0 Ultimate — Safe R8 / ProGuard Configuration
+# Nova v21.0 Apex — Safe R8 / ProGuard Configuration
 -optimizationpasses 2
 -dontobfuscate
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
@@ -21,6 +21,13 @@
 -keep public class com.nova.assistant.VirtualCursorOverlay { *; }
 -keep public class com.nova.assistant.FastScreenCommander { *; }
 -keep public class com.nova.assistant.ThreadMessage { *; }
+-keep public class com.nova.assistant.PlaybookCacheStore { *; }
+-keep public class com.nova.assistant.RecordedPlaybookStep { *; }
+-keep public class com.nova.assistant.PlaybookEntry { *; }
+-keep public class com.nova.assistant.AppHealthTracker { *; }
+-keep public class com.nova.assistant.AppHealthRecord { *; }
+-keep public class com.nova.assistant.NeuralTtsEngine { *; }
+-keep public class com.nova.assistant.StealthOverlayPolicy { *; }
 
 # Keep WebView JavascriptInterface methods
 -keepclassmembers class * {

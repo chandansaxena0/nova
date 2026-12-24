@@ -7,9 +7,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Application entry point (Nova v20.0 Ultimate):
+ * Application entry point (Nova v21.0 Apex):
+ * - Installs global UncaughtExceptionHandler to capture sanitized crash diagnostics cleanly.
  * - Applies saved Light / Auto / Dark editorial theme before any Activity renders.
- * - Pre-warms AppIndex, NovaMemoryDb chat context, and offline Vosk pack on Dispatchers.IO
+ * - Pre-warms AppIndex, NovaMemoryDb chat context + Playbooks, and offline Vosk pack on Dispatchers.IO
  *   so MainActivity cold-starts instantaneously with zero main-thread blocking.
  */
 class NovaApp : Application() {
@@ -18,8 +19,14 @@ class NovaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Prefs.applyThemeMode(this)
         val appCtx = applicationContext
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching { NovaDiagnostics.recordCrash(appCtx, throwable) }
+            previousHandler?.uncaughtException(thread, throwable)
+        }
+
+        Prefs.applyThemeMode(this)
         appScope.launch {
             runCatching { AppIndex(appCtx).refresh(force = true) }
             runCatching {

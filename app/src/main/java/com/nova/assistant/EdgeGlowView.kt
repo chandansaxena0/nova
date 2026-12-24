@@ -48,13 +48,10 @@ class EdgeGlowView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
 
-    // Graduated lush neon layers like Siri / Gemini edge aura: (strokeWidthDp, alphaMultiplier)
+    // Ultra-thin 3dp outer border aura so 0% of underlying app content is obstructed (v21.0 Apex)
     private val glowPasses = arrayOf(
-        46f to 0.10f,
-        30f to 0.18f,
-        18f to 0.34f,
-        9f to 0.62f,
-        3.5f to 1.0f
+        StealthOverlayPolicy.MAX_EDGE_GLOW_DP to 0.50f,
+        1.5f to 1.0f
     )
 
     fun setGlowActive(enable: Boolean) {
@@ -143,11 +140,11 @@ class EdgeGlowView @JvmOverloads constructor(
 
         val pulse = 0.88f + 0.12f * sin((now % 2200L) / 2200.0 * Math.PI * 2.0).toFloat()
         val density = resources.displayMetrics.density
-        val cornerRadius = 32f * density
+        val cornerRadius = 26f * density
 
         for ((widthDp, layerAlpha) in glowPasses) {
             val sw = widthDp * density
-            val inset = sw * 0.25f
+            val inset = sw * 0.5f
             rect.set(inset, inset, w - inset, h - inset)
             strokePaint.strokeWidth = sw
             strokePaint.alpha = (255f * layerAlpha * alphaLevel * pulse).toInt().coerceIn(0, 255)

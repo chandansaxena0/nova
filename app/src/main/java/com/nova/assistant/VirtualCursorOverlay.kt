@@ -29,6 +29,7 @@ class VirtualCursorOverlay @JvmOverloads constructor(
     private var cursorX: Float = -1f
     private var cursorY: Float = -1f
     private var cursorVisible: Boolean = false
+    private var cursorAlpha: Float = 1f
     private var rippleRadius: Float = 0f
     private var rippleAlpha: Float = 0f
     private var swipeTailX: Float = -1f
@@ -36,14 +37,12 @@ class VirtualCursorOverlay @JvmOverloads constructor(
 
     private var moveAnimator: ValueAnimator? = null
     private var rippleAnimator: ValueAnimator? = null
+    private var fadeAnimator: ValueAnimator? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pointerPath = Path()
 
     private val hideRunnable = Runnable {
-        if (!NovaState.liveControlActive && !NovaAccessibility.agentRunning) {
-            cursorVisible = false
-            visibility = INVISIBLE
-        }
+        fadeOutSmoothly()
     }
 
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -87,8 +86,10 @@ class VirtualCursorOverlay @JvmOverloads constructor(
             mainHandler.removeCallbacks(hideRunnable)
             ensureInitialPosition()
             moveAnimator?.cancel()
+            fadeAnimator?.cancel()
             swipeTailX = -1f
             swipeTailY = -1f
+            cursorAlpha = 1f
             cursorVisible = true
             visibility = VISIBLE
 
@@ -109,7 +110,7 @@ class VirtualCursorOverlay @JvmOverloads constructor(
                         cursorY = y
                         playTapRipple()
                         onArrived()
-                        mainHandler.postDelayed(hideRunnable, 2200L)
+                        mainHandler.postDelayed(hideRunnable, StealthOverlayPolicy.CURSOR_IDLE_FADE_MS)
                     }
                 })
             }
@@ -122,6 +123,8 @@ class VirtualCursorOverlay @JvmOverloads constructor(
         mainHandler.post {
             mainHandler.removeCallbacks(hideRunnable)
             moveAnimator?.cancel()
+            fadeAnimator?.cancel()
+            cursorAlpha = 1f
             cursorVisible = true
             visibility = VISIBLE
             cursorX = x1
@@ -144,13 +147,37 @@ class VirtualCursorOverlay @JvmOverloads constructor(
                         swipeTailY = -1f
                         invalidate()
                         onDone()
-                        mainHandler.postDelayed(hideRunnable, 2200L)
+                        mainHandler.postDelayed(hideRunnable, StealthOverlayPolicy.CURSOR_IDLE_FADE_MS)
                     }
                 })
             }
             moveAnimator = anim
             anim.start()
         }
+    }
+
+    private fun fadeOutSmoothly() {
+        if (!cursorVisible) return
+        fadeAnimator?.cancel()
+        val anim = ValueAnimator.ofFloat(cursorAlpha, 0f).apply {
+            duration = 180L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { va ->
+                cursorAlpha = va.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cursorAlpha <= 0.02f) {
+                        cursorVisible = false
+                        cursorAlpha = 1f
+                        visibility = INVISIBLE
+                    }
+                }
+            })
+        }
+        fadeAnimator = anim
+        anim.start()
     }
 
     private fun playTapRipple() {
@@ -175,7 +202,9 @@ class VirtualCursorOverlay @JvmOverloads constructor(
             mainHandler.removeCallbacks(hideRunnable)
             moveAnimator?.cancel()
             rippleAnimator?.cancel()
+            fadeAnimator?.cancel()
             cursorVisible = false
+            cursorAlpha = 1f
             rippleAlpha = 0f
             swipeTailX = -1f
             swipeTailY = -1f
@@ -187,21 +216,23 @@ class VirtualCursorOverlay @JvmOverloads constructor(
         mainHandler.removeCallbacksAndMessages(null)
         moveAnimator?.cancel()
         rippleAnimator?.cancel()
+        fadeAnimator?.cancel()
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (!cursorVisible || cursorX < 0f || cursorY < 0f) return
+        if (!cursorVisible || cursorAlpha <= 0.01f || cursorX < 0f || cursorY < 0f) return
         val density = resources.displayMetrics.density
 
         if (swipeTailX >= 0f && swipeTailY >= 0f) {
             trailPaint.strokeWidth = 3f * density
+            trailPaint.alpha = (153 * cursorAlpha).toInt().coerceIn(0, 255)
             canvas.drawLine(swipeTailX, swipeTailY, cursorX, cursorY, trailPaint)
         }
 
         if (rippleAlpha > 0.01f && rippleRadius > 0f) {
             ripplePaint.strokeWidth = 2.4f * density
-            ripplePaint.alpha = (230 * rippleAlpha).toInt().coerceIn(0, 255)
+            ripplePaint.alpha = (230 * rippleAlpha * cursorAlpha).toInt().coerceIn(0, 255)
             canvas.drawCircle(cursorX, cursorY, rippleRadius, ripplePaint)
         }
 
@@ -218,6 +249,10 @@ class VirtualCursorOverlay @JvmOverloads constructor(
             pointerPath.lineTo(ox + 18.5f * s, oy + 16.2f * s)
             pointerPath.close()
         }
+
+        shadowPaint.alpha = (85 * cursorAlpha).toInt().coerceIn(0, 255)
+        fillPaint.alpha = (255 * cursorAlpha).toInt().coerceIn(0, 255)
+        outlinePaint.alpha = (238 * cursorAlpha).toInt().coerceIn(0, 255)
 
         buildArrow(cursorX + 1.8f * s, cursorY + 2.4f * s)
         canvas.drawPath(pointerPath, shadowPaint)

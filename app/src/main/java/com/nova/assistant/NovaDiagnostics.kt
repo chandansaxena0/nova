@@ -109,8 +109,11 @@ object NovaDiagnostics {
             append("Theme: ").append(Prefs.themeMode(context)).append(" | Power: ").append(Prefs.powerMode(context)).append(" | ").append(PhoneInfoHelper.memoryRamStatus(context)).append('\n')
             append("Network: ").append(PhoneInfoHelper.internetStatus(context)).append('\n')
             append(AiRouter.usageAndHealthSummary(context)).append('\n')
+            append(AppHealthTracker.getTelemetrySummary(context)).append('\n')
+            append("Cached Playbooks: ").append(PlaybookCacheStore.listPlaybooks(context).size).append('\n')
             append("Smart TV: ").append(if (SmartTvController.lastConnectedTv.isNotEmpty()) "${SmartTvController.lastConnectedTv} (${if (SmartTvController.lastConnectionOk) "OK" else "Offline"})" else Prefs.tvIp(context).ifEmpty { "Not paired" }).append('\n')
-            append("Last Failure / Stop Reason: ").append(sanitizeDiagnosticText(lastReason))
+            append("Last Failure / Stop Reason: ").append(sanitizeDiagnosticText(lastReason)).append('\n')
+            append("Last Crash Trace: ").append(getLastCrashReport(context).ifEmpty { "None" })
         }
     }
 
@@ -145,10 +148,26 @@ object NovaDiagnostics {
         .replace(Regex("(AIza[0-9A-Za-z_\\-]{15,}|sk-(?:ant-|proj-)?[0-9A-Za-z_\\-]{15,}|gsk_[0-9A-Za-z_\\-]{15,}|xai-[0-9A-Za-z_\\-]{15,}|AQ\\.[0-9A-Za-z_\\-.]{15,}|gh[pousr]_[0-9A-Za-z_]{15,}|github_pat_[0-9A-Za-z_]{15,}|hf_[0-9A-Za-z_]{15,})"), "[REDACTED_KEY]")
         .replace(Regex("(?i)(bearer\\s+)[0-9A-Za-z._\\-]{10,}"), "$1[REDACTED]")
 
+    fun recordCrash(context: Context, t: Throwable) {
+        runCatching {
+            val trace = sanitizeDiagnosticText("${t::class.java.simpleName}: ${t.message.orEmpty()}\n${t.stackTraceToString().take(900)}")
+            context.getSharedPreferences("nova_diag", Context.MODE_PRIVATE)
+                .edit()
+                .putString("last_crash_trace", trace)
+                .putLong("last_crash_at_ms", System.currentTimeMillis())
+                .commit()
+        }
+    }
+
+    fun getLastCrashReport(context: Context): String = runCatching {
+        val sp = context.getSharedPreferences("nova_diag", Context.MODE_PRIVATE)
+        sp.getString("last_crash_trace", "")?.trim().orEmpty()
+    }.getOrDefault("")
+
     fun buildSanitizedExportReport(context: Context): String {
         val report = buildDiagnosticsReport(context)
         return sanitizeDiagnosticText(
-            "=== Nova v16.0 Ultra Diagnostic Report ===\n" +
+            "=== Nova v21.0 Apex Diagnostic Report ===\n" +
                 "Android SDK: ${Build.VERSION.SDK_INT} (${Build.MANUFACTURER} ${Build.MODEL})\n" +
                 "$report\n" +
                 "Note: API keys, GitHub tokens, user memories, and private chat history are automatically excluded."

@@ -71,6 +71,7 @@ object NovaState {
     @Volatile var summaryCardTitle: String = ""
     @Volatile var summaryCardBody: String = ""
     @Volatile var summaryCardExpiresAtMs: Long = 0L
+    @Volatile var summaryCardIsHardStop: Boolean = false
 
     // v20.0 Continuous Live Hands-Free Control Mode
     @Volatile var liveControlActive: Boolean = false
@@ -229,16 +230,18 @@ object NovaState {
         notifyListeners()
     }
 
-    fun postSummaryCard(title: String, body: String, durationMs: Long = 22_000L) {
+    fun postSummaryCard(title: String, body: String, durationMs: Long = 22_000L, isHardStop: Boolean = false) {
         this.summaryCardTitle = title.trim()
         this.summaryCardBody = body.trim()
-        this.summaryCardVisible = this.summaryCardTitle.isNotEmpty() || this.summaryCardBody.isNotEmpty()
+        this.summaryCardIsHardStop = isHardStop
+        this.summaryCardVisible = isHardStop && (this.summaryCardTitle.isNotEmpty() || this.summaryCardBody.isNotEmpty())
         this.summaryCardExpiresAtMs = if (durationMs > 0) System.currentTimeMillis() + durationMs else Long.MAX_VALUE
         notifyListeners()
     }
 
     fun clearSummaryCard() {
         this.summaryCardVisible = false
+        this.summaryCardIsHardStop = false
         this.summaryCardTitle = ""
         this.summaryCardBody = ""
         this.summaryCardExpiresAtMs = 0L

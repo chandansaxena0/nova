@@ -138,30 +138,43 @@ class NovaAccessibility : AccessibilityService() {
         val text = MarkdownFormatter.stripForSpeech(rawText).trim()
         if (text.isBlank()) return
         if (!force && (NovaState.autopilotVoiceMuted || Prefs.autopilotVoiceMuted(ctx))) return
+        val am = runCatching { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }.getOrNull()
+        val fgPkg = runCatching { rootInActiveWindow?.packageName?.toString().orEmpty() }.getOrDefault("")
+        if (!force && NeuralTtsEngine.shouldAutoMuteForMedia(am?.isMusicActive == true, fgPkg, Prefs.autoMuteTtsOnMedia(ctx))) {
+            NovaState.autopilotVoiceMuted = true
+            return
+        }
         val now = System.currentTimeMillis()
         if (!force && text.equals(lastSpokenText, ignoreCase = true) && now - lastSpokenAtMs < 6000L) return
         if (!force && now - lastSpokenAtMs < 2400L) return
         lastSpokenText = text
         lastSpokenAtMs = now
 
-        if (ListenService.running) {
-            runCatching {
-                ctx.startService(
-                    Intent(ctx, ListenService::class.java)
-                        .setAction(ListenService.ACTION_SPEAK_ALERT)
-                        .putExtra("message", text)
-                )
-            }
-            return
-        }
-        main.post {
-            if (!agentTtsReady) initAgentTts()
-            if (agentTtsReady) {
-                runCatching {
-                    agentTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "autopilot-${System.currentTimeMillis()}")
+        NeuralTtsEngine.speakOrFallback(
+            context = ctx,
+            rawText = text,
+            fallbackToSystemTts = { clean ->
+                if (ListenService.running) {
+                    runCatching {
+                        ctx.startService(
+                            Intent(ctx, ListenService::class.java)
+                                .setAction(ListenService.ACTION_SPEAK_ALERT)
+                                .putExtra("message", clean)
+                        )
+                    }
+                } else {
+                    main.post {
+                        if (!agentTtsReady) initAgentTts()
+                        if (agentTtsReady) {
+                            runCatching {
+                                agentTts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "autopilot-${System.currentTimeMillis()}")
+                            }
+                        }
+                    }
                 }
-            }
-        }
+            },
+            onComplete = {}
+        )
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -181,6 +194,25 @@ class NovaAccessibility : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        // Instant Zero-Clutter Emergency Stop on Hardware Volume-Down press while Autopilot/Live Control runs
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN &&
+            (agentRunning || NovaState.autopilotActive || NovaState.liveControlActive)
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                stopAgent()
+                if (NovaState.liveControlActive) {
+                    NovaState.setLiveControl(false, false)
+                    Prefs.setLiveHandsFreeMode(this, false)
+                    runCatching { startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_LIVE_CONTROL)) }
+                }
+                NovaOrchestrator.cancelAutonomousRun()
+                AiRouter.cancelActiveRequest()
+                NeuralTtsEngine.stop()
+                FloatingOrbService.hideCursor()
+                FloatingOrbService.syncState(this)
+            }
+            return true
+        }
         if (!Prefs.volumeTriggerEnabled(this) || Prefs.privacyPaused(this)) {
             return super.onKeyEvent(event)
         }
@@ -458,10 +490,14 @@ class NovaAccessibility : AccessibilityService() {
 
         thread {
             val history = ArrayList<String>()
+            val recordedSteps = ArrayList<RecordedPlaybookStep>()
+            var lastActivePkg = ""
             var outcome = "Kaam poora nahi hua."
             var summaryTitle = ""
             var summaryBody = ""
             var succeeded = false
+            var stoppedByHardSafety = false
+            var delegatedToWeb = false
             val autoSend = Prefs.autoSendCrossApp(appCtx)
             val appIndex = AppIndex(appCtx).apply { refresh(true) }
             val resolvedContacts = runCatching { Contacts.lookupContactContext(appCtx, goal) }.getOrDefault("")
@@ -483,11 +519,157 @@ class NovaAccessibility : AccessibilityService() {
             }
 
             try {
-                var delegatedToWeb = false
-                if (initialAppHint.isNotBlank()) {
+                // --- 0. LEARNED PLAYBOOK CACHE (0-Token Replay + Self-Healing Fallback) ---
+                var replayedCleanly = false
+                val cachedMatch = PlaybookCacheStore.findMatchingPlaybook(appCtx, goal)
+                if (cachedMatch != null && cachedMatch.entry.steps.isNotEmpty()) {
+                    val pb = cachedMatch.entry
+                    NovaState.recordAgentStep("Playbook", "0-token replay (${String.format(Locale.US, "%.2f", cachedMatch.similarity)})", "running", pb.targetPackage)
+                    if (pb.targetPackage.isNotBlank()) {
+                        val launchIntent = packageManager.getLaunchIntentForPackage(pb.targetPackage)
+                        if (launchIntent != null) {
+                            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { startActivity(launchIntent) }
+                            lastActivePkg = pb.targetPackage
+                            Thread.sleep(1150)
+                        }
+                    } else if (initialAppHint.isNotBlank()) {
+                        val launched = launchInitialTarget(appCtx, appIndex, initialAppHint, goal)
+                        if (launched != null) {
+                            lastActivePkg = launched.pkg
+                            Thread.sleep(1150)
+                        }
+                    }
+
+                    var pbBroken = false
+                    for ((idx, pbStep) in pb.steps.withIndex()) {
+                        while (agentPaused && !agentStop) Thread.sleep(200)
+                        if (agentStop) {
+                            pbBroken = true
+                            break
+                        }
+                        var livePb = UiScreenMapper.captureLiveScreen(this)
+                        if (livePb == null) {
+                            Thread.sleep(450)
+                            livePb = UiScreenMapper.captureLiveScreen(this)
+                        }
+                        if (livePb == null) {
+                            pbBroken = true
+                            break
+                        }
+                        val safety = SensitiveActionGuard.evaluateAutopilotScreen(
+                            livePb.graph.packageName,
+                            livePb.graph.screenTitle,
+                            livePb.graph.promptText
+                        )
+                        if (safety.risk != SensitiveActionGuard.AutopilotScreenRisk.SAFE) {
+                            pbBroken = true
+                            break
+                        }
+
+                        var matchedNode = PlaybookCacheStore.verifyStepTargetMatches(pbStep, livePb.graph)
+                        if (matchedNode == null) {
+                            // Brief settle retry once in case app animation was finishing
+                            Thread.sleep(550)
+                            val retryLive = UiScreenMapper.captureLiveScreen(this)
+                            if (retryLive != null) {
+                                livePb = retryLive
+                                matchedNode = PlaybookCacheStore.verifyStepTargetMatches(pbStep, retryLive.graph)
+                            }
+                        }
+                        if (matchedNode == null) {
+                            // Self-Healing Fallback: hand off smoothly mid-run to AI Autopilot
+                            history.add("Playbook step #${idx + 1} (${pbStep.action}:${pbStep.nodeLabel}) UI changed — handing off to live AI Autopilot for self-healing")
+                            NovaState.recordAgentStep("Playbook", "self-heal fallback", "info", "Step ${idx + 1} UI mismatch")
+                            pbBroken = true
+                            break
+                        }
+
+                        val act = pbStep.action.lowercase(Locale.ROOT)
+                        when (act) {
+                            "tap_node" -> {
+                                val accNode = livePb.nodeLookup[matchedNode.id]
+                                FloatingOrbService.glideCursorClick(appCtx, matchedNode.cx.toFloat(), matchedNode.cy.toFloat())
+                                Thread.sleep(240)
+                                val ok = if (accNode != null) click(accNode) else tap(matchedNode.cx.toFloat(), matchedNode.cy.toFloat())
+                                if (ok) AppHealthTracker.recordStepSuccess(appCtx, livePb.graph.packageName)
+                                else {
+                                    AppHealthTracker.recordStepFailure(appCtx, livePb.graph.packageName)
+                                    pbBroken = true
+                                    break
+                                }
+                                history.add("playbook step ${idx + 1}: tap '${matchedNode.label}'")
+                                waitForScreenSettle(livePb.graph.fingerprint, minMs = 400L, maxMs = 1100L)
+                            }
+                            "type_text" -> {
+                                val accNode = livePb.nodeLookup[matchedNode.id]
+                                if (accNode == null || accNode.isPassword) {
+                                    pbBroken = true
+                                    break
+                                }
+                                FloatingOrbService.glideCursorClick(appCtx, matchedNode.cx.toFloat(), matchedNode.cy.toFloat())
+                                Thread.sleep(220)
+                                val ok = typeIntoTarget(accNode, pbStep.text, pbStep.submit)
+                                if (!ok) {
+                                    AppHealthTracker.recordStepFailure(appCtx, livePb.graph.packageName)
+                                    pbBroken = true
+                                    break
+                                }
+                                AppHealthTracker.recordStepSuccess(appCtx, livePb.graph.packageName)
+                                history.add("playbook step ${idx + 1}: type '${pbStep.text}'")
+                                waitForScreenSettle(livePb.graph.fingerprint, minMs = 400L, maxMs = 1100L)
+                            }
+                            "scroll" -> {
+                                val dir = pbStep.direction.ifBlank { "down" }
+                                val dm = resources.displayMetrics
+                                val sw = dm.widthPixels.toFloat()
+                                val sh = dm.heightPixels.toFloat()
+                                FloatingOrbService.glideCursorSwipe(appCtx, sw * 0.5f, sh * 0.72f, sw * 0.5f, sh * 0.30f)
+                                Thread.sleep(200)
+                                swipeDirection(dir)
+                                history.add("playbook step ${idx + 1}: scroll $dir")
+                                waitForScreenSettle(livePb.graph.fingerprint, minMs = 400L, maxMs = 950L)
+                            }
+                            "enter" -> {
+                                val n = livePb.nodeLookup.values.firstOrNull { it.isEditable && it.isFocused }
+                                    ?: livePb.nodeLookup.values.firstOrNull { it.isEditable }
+                                if (Build.VERSION.SDK_INT >= 30 && n != null) {
+                                    n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                                }
+                                waitForScreenSettle(livePb.graph.fingerprint, minMs = 400L, maxMs = 1000L)
+                            }
+                            "back" -> {
+                                performGlobalAction(GLOBAL_ACTION_BACK)
+                                waitForScreenSettle(livePb.graph.fingerprint, minMs = 380L, maxMs = 900L)
+                            }
+                            "home" -> {
+                                performGlobalAction(GLOBAL_ACTION_HOME)
+                                waitForScreenSettle(livePb.graph.fingerprint, minMs = 380L, maxMs = 900L)
+                            }
+                            else -> {
+                                pbBroken = true
+                                break
+                            }
+                        }
+                    }
+
+                    if (!pbBroken && !agentStop) {
+                        replayedCleanly = true
+                        succeeded = true
+                        PlaybookCacheStore.recordReplaySuccess(appCtx, pb.id)
+                        summaryTitle = "Playbook Complete (0 Tokens)"
+                        summaryBody = "Saved playbook instant replay complete: ${pb.rawGoal}"
+                        outcome = summaryBody
+                        NovaState.recordAgentStep("Playbook", "0-token replay done", "done", pb.rawGoal)
+                        speakProgressNonBlocking(appCtx, "Ho gaya.")
+                    }
+                }
+
+                delegatedToWeb = replayedCleanly
+                if (!delegatedToWeb && initialAppHint.isNotBlank() && history.isEmpty()) {
                     val launched = launchInitialTarget(appCtx, appIndex, initialAppHint, goal)
                     if (launched != null) {
-                        FloatingOrbService.postBubble(appCtx, "${launched.label} khol diya!", goal.take(80), 8000L)
+                        lastActivePkg = launched.pkg
                         history.add("step 0: opened initial app ${launched.label}")
                         Thread.sleep(1350)
                     } else {
@@ -550,6 +732,7 @@ class NovaAccessibility : AccessibilityService() {
                         screenText = graph.promptText
                     )
                     if (safety.risk != SensitiveActionGuard.AutopilotScreenRisk.SAFE) {
+                        stoppedByHardSafety = true
                         succeeded = (safety.risk == SensitiveActionGuard.AutopilotScreenRisk.CHECKOUT_PAYMENT_STOP)
                         outcome = safety.userSummaryMessage
                         summaryTitle = if (succeeded) "Ready for Your Payment" else "Security Hard-Stop"
@@ -558,6 +741,7 @@ class NovaAccessibility : AccessibilityService() {
                         speakProgressNonBlocking(appCtx, safety.userSummaryMessage, force = true)
                         break@loop
                     }
+                    if (graph.packageName.isNotBlank()) lastActivePkg = graph.packageName
 
                     // Drain any live mid-task voice corrections spoken by the user
                     while (true) {
@@ -663,7 +847,7 @@ class NovaAccessibility : AccessibilityService() {
 
                     // --- 2. THINK (Indexed Tree or Android 11+ Vision Fallback) ---
                     NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, "Thinking...", goal.take(80))
-                    val forceVision = lastVisionForceStep
+                    val forceVision = lastVisionForceStep || AppHealthTracker.shouldPreferVisionForPackage(appCtx, graph.packageName)
                     lastVisionForceStep = false
                     val useVisionFallback = Build.VERSION.SDK_INT >= 30 &&
                         (forceVision || graph.interactiveCount < 4 || sameScreenStreak >= 2) &&
@@ -782,6 +966,22 @@ class NovaAccessibility : AccessibilityService() {
                             if (!tapped && indexed != null) {
                                 tap(indexed.cx.toFloat(), indexed.cy.toFloat())
                             }
+                            if (tapped || indexed != null) {
+                                AppHealthTracker.recordStepSuccess(appCtx, graph.packageName)
+                                if (indexed != null && recordedSteps.size < 18) {
+                                    recordedSteps.add(
+                                        RecordedPlaybookStep(
+                                            action = "tap_node",
+                                            nodeLabel = indexed.label,
+                                            viewId = indexed.viewId,
+                                            normX = indexed.cx.toDouble() / graph.screenWidth.coerceAtLeast(1),
+                                            normY = indexed.cy.toDouble() / graph.screenHeight.coerceAtLeast(1)
+                                        )
+                                    )
+                                }
+                            } else {
+                                AppHealthTracker.recordStepFailure(appCtx, graph.packageName)
+                            }
                             waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1400L)
                         }
 
@@ -824,7 +1024,25 @@ class NovaAccessibility : AccessibilityService() {
                                     FloatingOrbService.flashTargetRect(appCtx, rect, "Type", 280L)
                                     Thread.sleep(260)
                                 }
-                                typeIntoTarget(target, text, submit)
+                                val typedOk = typeIntoTarget(target, text, submit)
+                                if (typedOk) {
+                                    AppHealthTracker.recordStepSuccess(appCtx, graph.packageName)
+                                    if (recordedSteps.size < 18) {
+                                        recordedSteps.add(
+                                            RecordedPlaybookStep(
+                                                action = "type_text",
+                                                nodeLabel = indexed?.label.orEmpty(),
+                                                viewId = indexed?.viewId.orEmpty(),
+                                                text = text,
+                                                submit = submit
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    AppHealthTracker.recordStepFailure(appCtx, graph.packageName)
+                                }
+                            } else {
+                                AppHealthTracker.recordStepFailure(appCtx, graph.packageName)
                             }
                             waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1300L)
                         }
@@ -848,6 +1066,9 @@ class NovaAccessibility : AccessibilityService() {
                                 else -> false
                             }
                             if (!ok) swipeDirection(direction)
+                            if (recordedSteps.size < 18) {
+                                recordedSteps.add(RecordedPlaybookStep(action = "scroll", direction = direction))
+                            }
                             waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
                         }
 
@@ -1078,8 +1299,11 @@ class NovaAccessibility : AccessibilityService() {
 
                 val finalTitle = summaryTitle.ifBlank { if (succeeded) "Kaam poora ho gaya" else "Autopilot Update" }
                 val finalBody = summaryBody.ifBlank { outcome }
-                if (succeeded || summaryBody.isNotBlank()) {
-                    NovaState.postSummaryCard(finalTitle, finalBody)
+                if (succeeded && !stoppedByHardSafety && recordedSteps.isNotEmpty() && !delegatedToWeb) {
+                    PlaybookCacheStore.savePlaybook(appCtx, goal, lastActivePkg, recordedSteps)
+                }
+                if (stoppedByHardSafety) {
+                    NovaState.postSummaryCard(finalTitle, finalBody, isHardStop = true)
                 }
                 FloatingOrbService.postBubble(appCtx, finalTitle, outcome, 11_000L)
                 FloatingOrbService.syncState(appCtx)

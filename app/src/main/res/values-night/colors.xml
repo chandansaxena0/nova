@@ -2,28 +2,28 @@
 <resources>
     <color name="ic_launcher_background">#2C3B31</color>
 
-    <!-- Nova Editorial Dark System (Deep Charcoal Forest + Warm Sand Ink) -->
+    <!-- Nova Editorial AMOLED Dark System (Pure AMOLED #0B0E0C + Warm Sand Ink) -->
     <color name="nova_primary">#7BB58F</color>
-    <color name="nova_on_primary">#0E1B13</color>
-    <color name="nova_primary_container">#1F3527</color>
+    <color name="nova_on_primary">#0B160F</color>
+    <color name="nova_primary_container">#1A2C20</color>
     <color name="nova_on_primary_container">#D8F0E0</color>
 
-    <color name="nova_surface">#121613</color>
+    <color name="nova_surface">#0B0E0C</color>
     <color name="nova_on_surface">#F2EFE9</color>
-    <color name="nova_surface_low">#191F1B</color>
-    <color name="nova_surface_container">#232B25</color>
-    <color name="nova_surface_high">#1C231E</color>
+    <color name="nova_surface_low">#111613</color>
+    <color name="nova_surface_container">#1E2420</color>
+    <color name="nova_surface_high">#141A16</color>
     <color name="nova_on_surface_variant">#A7ADA6</color>
 
     <color name="nova_outline">#676F69</color>
-    <color name="nova_outline_variant">#2B352E</color>
+    <color name="nova_outline_variant">#1E2420</color>
 
     <color name="nova_warning">#DC8B70</color>
     <color name="nova_on_warning">#241009</color>
     <color name="nova_warning_container">#3D2219</color>
     <color name="nova_on_warning_container">#FFDAD0</color>
 
-    <color name="nova_charcoal">#25362B</color>
+    <color name="nova_charcoal">#1D2A22</color>
     <color name="nova_on_charcoal">#F2EFE9</color>
 
     <!-- Semantic aliases -->
