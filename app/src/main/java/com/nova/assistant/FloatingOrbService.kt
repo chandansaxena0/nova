@@ -58,16 +58,18 @@ class FloatingOrbService : Service() {
                     System.currentTimeMillis() < NovaState.summaryCardExpiresAtMs
                 val hasInputPrompt = NovaState.autopilotWaitingInputPrompt.isNotBlank()
                 val autopilotOn = NovaState.autopilotActive || NovaAccessibility.agentRunning
+                val liveControlOn = NovaState.liveControlActive
                 val wantGlow = Prefs.edgeGlowEnabled(appCtx) && (
                     NovaState.overlayGlowActive ||
                         NovaState.taskRunning ||
                         autopilotOn ||
+                        liveControlOn ||
                         NovaState.mode == ListenMode.COMMAND_LISTENING ||
                         NovaState.mode == ListenMode.PROCESSING ||
                         NovaState.mode == ListenMode.SPEAKING
                     )
                 val want = canDraw && (
-                    Prefs.floatingOrb(appCtx) || wantGlow || hasBubble || autopilotOn || hasInputPrompt || hasSummary
+                    Prefs.floatingOrb(appCtx) || wantGlow || hasBubble || autopilotOn || liveControlOn || hasInputPrompt || hasSummary
                     )
                 val i = Intent(appCtx, FloatingOrbService::class.java)
                 if (want) {
@@ -128,11 +130,42 @@ class FloatingOrbService : Service() {
             val r = Rect((x - 42f).toInt(), (y - 42f).toInt(), (x + 42f).toInt(), (y + 42f).toInt())
             flashTargetRect(context, r, badge, durationMs)
         }
+
+        fun glideCursorClick(context: Context, x: Float, y: Float, onArrived: () -> Unit = {}) {
+            if (!Settings.canDrawOverlays(context)) {
+                onArrived()
+                return
+            }
+            val cv = activeInstance?.cursorView
+            if (cv == null) {
+                onArrived()
+                return
+            }
+            cv.glideAndClick(x, y, onArrived)
+        }
+
+        fun glideCursorSwipe(context: Context, x1: Float, y1: Float, x2: Float, y2: Float, onDone: () -> Unit = {}) {
+            if (!Settings.canDrawOverlays(context)) {
+                onDone()
+                return
+            }
+            val cv = activeInstance?.cursorView
+            if (cv == null) {
+                onDone()
+                return
+            }
+            cv.glideAndSwipe(x1, y1, x2, y2, onDone)
+        }
+
+        fun hideCursor() {
+            activeInstance?.cursorView?.hide()
+        }
     }
 
     private var wm: WindowManager? = null
     private var glowView: EdgeGlowView? = null
     private var highlightView: TargetHighlightOverlay? = null
+    private var cursorView: VirtualCursorOverlay? = null
 
     // Top Autopilot Control Pill
     private var autopilotPillView: LinearLayout? = null
@@ -239,11 +272,16 @@ class FloatingOrbService : Service() {
             glowView = glow
         }
 
-        // 2. Full-screen Target Highlight Overlay
+        // 2. Full-screen Target Highlight Overlay + White Pointer Cursor
         val highlight = TargetHighlightOverlay(this).apply { visibility = View.INVISIBLE }
         runCatching {
             windowManager.addView(highlight, fullScreenParams)
             highlightView = highlight
+        }
+        val cursor = VirtualCursorOverlay(this).apply { visibility = View.INVISIBLE }
+        runCatching {
+            windowManager.addView(cursor, fullScreenParams)
+            cursorView = cursor
         }
 
         // 3. Compact Top AUTOPILOT Control Pill
@@ -329,7 +367,14 @@ class FloatingOrbService : Service() {
             ).apply { marginStart = (5 * density).toInt() }
             text = "⏸"
             setOnClickListener {
-                NovaAccessibility.instance?.togglePauseAgent()
+                if (NovaState.autopilotActive || NovaAccessibility.agentRunning) {
+                    NovaAccessibility.instance?.togglePauseAgent()
+                } else if (NovaState.liveControlActive) {
+                    val nextPaused = !NovaState.liveControlPaused
+                    NovaState.setLiveControl(true, nextPaused)
+                    val act = if (nextPaused) ListenService.ACTION_PAUSE_LIVE_CONTROL else ListenService.ACTION_START_LIVE_CONTROL
+                    runCatching { ContextCompat.startForegroundService(this@FloatingOrbService, Intent(this@FloatingOrbService, ListenService::class.java).setAction(act)) }
+                }
                 refreshUi()
             }
         }
@@ -587,9 +632,24 @@ class FloatingOrbService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
-                        val launch = Intent(this, AssistActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { startActivity(launch) }
+                        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (hasMic && !Prefs.privacyPaused(this)) {
+                            val act = if (NovaState.liveControlActive) {
+                                ListenService.ACTION_STOP_LIVE_CONTROL
+                            } else {
+                                ListenService.ACTION_START_LIVE_CONTROL
+                            }
+                            runCatching {
+                                ContextCompat.startForegroundService(
+                                    this,
+                                    Intent(this, ListenService::class.java).setAction(act)
+                                )
+                            }
+                        } else {
+                            val launch = Intent(this, AssistActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { startActivity(launch) }
+                        }
                     }
                     true
                 }
@@ -926,12 +986,18 @@ class FloatingOrbService : Service() {
         NovaAccessibility.instance?.stopAgent()
         NovaOrchestrator.cancelAutonomousRun()
         AiRouter.cancelActiveRequest()
+        if (NovaState.liveControlActive) {
+            NovaState.setLiveControl(false, false)
+            Prefs.setLiveHandsFreeMode(this, false)
+            runCatching { startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_LIVE_CONTROL)) }
+        }
         NovaState.setTaskProgress(false, "", "Stopped by user")
         NovaState.updateAutopilotStatus(active = false)
         NovaState.clearInputPrompt()
         NovaState.setOverlayGlow(false)
         NovaState.clearBubble()
         highlightView?.clear()
+        cursorView?.hide()
         cb?.invoke()
         syncState(this@FloatingOrbService)
     }
@@ -939,38 +1005,55 @@ class FloatingOrbService : Service() {
     private fun refreshUi() {
         mainHandler.post {
             val autopilotOn = NovaState.autopilotActive || NovaAccessibility.agentRunning
+            val liveControlOn = NovaState.liveControlActive
             val activeGlow = Prefs.edgeGlowEnabled(this) && (
                 NovaState.overlayGlowActive ||
                     NovaState.taskRunning ||
                     autopilotOn ||
+                    liveControlOn ||
                     NovaState.mode == ListenMode.COMMAND_LISTENING ||
                     NovaState.mode == ListenMode.PROCESSING ||
                     NovaState.mode == ListenMode.SPEAKING
                 )
             glowView?.setGlowActive(activeGlow)
 
-            // 1. Update Top AUTOPILOT Control Pill
+            // 1. Update Top AUTOPILOT / LIVE CONTROL Pill
             val topPill = autopilotPillView
             if (topPill != null) {
-                if (autopilotOn) {
-                    topPill.visibility = View.VISIBLE
-                    val stepTxt = if (NovaState.autopilotStep > 0) "Step ${NovaState.autopilotStep}" else "Starting"
-                    val stateTag = if (NovaState.autopilotPaused) "PAUSED" else "AUTOPILOT"
-                    val actTxt = NovaState.autopilotActionLabel.ifBlank { "Working..." }.take(28)
-                    autopilotStatusTv?.text = "$stateTag • $stepTxt • $actTxt"
-                    autopilotPauseBtn?.text = if (NovaState.autopilotPaused) "▶" else "⏸"
-                    autopilotMuteBtn?.text = if (NovaState.autopilotVoiceMuted) "🔇" else "🔊"
-                    (autopilotDotView?.background as? GradientDrawable)?.setColor(
-                        if (NovaState.autopilotPaused) 0xFFF59E0B.toInt() else 0xFF1DB954.toInt()
-                    )
-                } else {
-                    topPill.visibility = View.GONE
+                when {
+                    autopilotOn -> {
+                        topPill.visibility = View.VISIBLE
+                        val stepTxt = if (NovaState.autopilotStep > 0) "Step ${NovaState.autopilotStep}" else "Starting"
+                        val stateTag = if (NovaState.autopilotPaused) "PAUSED" else "AUTOPILOT"
+                        val actTxt = NovaState.autopilotActionLabel.ifBlank { "Working..." }.take(28)
+                        autopilotStatusTv?.text = "$stateTag • $stepTxt • $actTxt"
+                        autopilotPauseBtn?.text = if (NovaState.autopilotPaused) "▶" else "⏸"
+                        autopilotMuteBtn?.visibility = View.VISIBLE
+                        autopilotMuteBtn?.text = if (NovaState.autopilotVoiceMuted) "🔇" else "🔊"
+                        (autopilotDotView?.background as? GradientDrawable)?.setColor(
+                            if (NovaState.autopilotPaused) 0xFFF59E0B.toInt() else 0xFF1DB954.toInt()
+                        )
+                    }
+                    liveControlOn -> {
+                        topPill.visibility = View.VISIBLE
+                        val label = if (NovaState.liveControlPaused) "LIVE CONTROL • Paused" else "LIVE CONTROL • Listening..."
+                        autopilotStatusTv?.text = label
+                        autopilotPauseBtn?.text = if (NovaState.liveControlPaused) "▶" else "⏸"
+                        autopilotMuteBtn?.visibility = View.GONE
+                        (autopilotDotView?.background as? GradientDrawable)?.setColor(
+                            if (NovaState.liveControlPaused) 0xFFF59E0B.toInt() else 0xFF00E5FF.toInt()
+                        )
+                    }
+                    else -> {
+                        topPill.visibility = View.GONE
+                    }
                 }
             }
 
             // 2. Update Floating Orb + Commentary Bubble
             val effMode = when {
                 autopilotOn || NovaState.taskRunning -> ListenMode.PROCESSING
+                liveControlOn && !NovaState.liveControlPaused -> ListenMode.COMMAND_LISTENING
                 else -> NovaState.mode
             }
             orbWave?.updateFromState(effMode)
@@ -979,6 +1062,8 @@ class FloatingOrbService : Service() {
                 NovaState.onBubbleConfirm != null -> "Confirm?"
                 NovaState.autopilotPaused -> "Paused"
                 autopilotOn -> "Autopilot"
+                liveControlOn && NovaState.liveControlPaused -> "Paused"
+                liveControlOn -> "Live"
                 NovaState.taskRunning -> "Multi-Task"
                 NovaState.mode == ListenMode.COMMAND_LISTENING -> "Listening"
                 NovaState.mode == ListenMode.SPEAKING -> "Speaking"
@@ -988,7 +1073,7 @@ class FloatingOrbService : Service() {
             val showBubble = Prefs.liveBubbleEnabled(this) &&
                 NovaState.liveBubbleTitle.isNotBlank() &&
                 System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs
-            orbPill?.visibility = if (Prefs.floatingOrb(this) || showBubble || autopilotOn) View.VISIBLE else View.GONE
+            orbPill?.visibility = if (Prefs.floatingOrb(this) || showBubble || autopilotOn || liveControlOn) View.VISIBLE else View.GONE
             val card = bubbleCard
             if (card != null) {
                 if (showBubble) {
@@ -1133,11 +1218,13 @@ class FloatingOrbService : Service() {
         runCatching { rootView?.let { wm?.removeView(it) } }
         runCatching { autopilotPillView?.let { wm?.removeView(it) } }
         runCatching { modalContainer?.let { wm?.removeView(it) } }
+        runCatching { cursorView?.let { wm?.removeView(it) } }
         runCatching { highlightView?.let { wm?.removeView(it) } }
         runCatching { glowView?.let { wm?.removeView(it) } }
         rootView = null
         autopilotPillView = null
         modalContainer = null
+        cursorView = null
         highlightView = null
         glowView = null
         orbWave = null

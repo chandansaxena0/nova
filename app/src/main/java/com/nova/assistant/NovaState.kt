@@ -72,6 +72,10 @@ object NovaState {
     @Volatile var summaryCardBody: String = ""
     @Volatile var summaryCardExpiresAtMs: Long = 0L
 
+    // v20.0 Continuous Live Hands-Free Control Mode
+    @Volatile var liveControlActive: Boolean = false
+    @Volatile var liveControlPaused: Boolean = false
+
     data class AgentStepEntry(
         val agent: String,
         val step: String,
@@ -238,6 +242,12 @@ object NovaState {
         this.summaryCardTitle = ""
         this.summaryCardBody = ""
         this.summaryCardExpiresAtMs = 0L
+        notifyListeners()
+    }
+
+    fun setLiveControl(active: Boolean, paused: Boolean = false) {
+        this.liveControlActive = active
+        this.liveControlPaused = if (active) paused else false
         notifyListeners()
     }
 

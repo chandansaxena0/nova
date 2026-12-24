@@ -3,6 +3,7 @@ package com.nova.assistant
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.PowerManager
 import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -98,12 +99,28 @@ class VoiceWaveformView @JvmOverloads constructor(
         }
     }
 
-    private fun shouldAnimate(): Boolean =
-        continuousIdleWave ||
+    private fun isScreenInteractive(): Boolean =
+        runCatching { (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive != false }
+            .getOrDefault(true)
+
+    private fun shouldAnimate(): Boolean {
+        if (visibility != VISIBLE || windowVisibility != VISIBLE || !isScreenInteractive()) return false
+        return continuousIdleWave ||
             displayMode == DisplayMode.RADIAL_LISTENING ||
             activeMode == ListenMode.COMMAND_LISTENING ||
             activeMode == ListenMode.SPEAKING ||
             activeMode == ListenMode.PROCESSING
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        ensureLoop()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        ensureLoop()
+    }
 
     override fun onDetachedFromWindow() {
         runningLoop = false

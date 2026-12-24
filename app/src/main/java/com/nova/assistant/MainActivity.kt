@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
         SPLASH, HOME, VOICE, CONVERSATION, HISTORY, SETTINGS, MODELS, VOICE_WAKE, PERMISSIONS
     }
 
-    // ChatMessage & ChatThreadAdapter extracted to ChatThreadAdapter.kt (v17.0)
+    // ThreadMessage & ChatThreadAdapter extracted to ChatThreadAdapter.kt (v17.0)
 
     private lateinit var index: AppIndex
     private lateinit var parser: CommandParser
@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentScreen: Screen = Screen.SPLASH
     private var lastParentBeforeVoice: Screen = Screen.HOME
-    private var activeThread = mutableListOf<ChatMessage>()
+    private var activeThread = mutableListOf<ThreadMessage>()
     private lateinit var chatAdapter: ChatThreadAdapter
     private var currentStreamUiToken: Long = 0L
     private var isGeneratingReply = false
@@ -285,7 +285,10 @@ class MainActivity : AppCompatActivity() {
         setupEditorialMotionAndActions()
         setupBackNavigation()
         restorePersistentAiContext()
-        refreshAllUi()
+        refreshActiveScreen()
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { index.refresh() }
+        }
 
         if (intent.getBooleanExtra("autostart", false)) {
             intent.removeExtra("autostart")
@@ -294,12 +297,18 @@ class MainActivity : AppCompatActivity() {
         } else if (intent.getBooleanExtra("open_permissions", false)) {
             intent.removeExtra("open_permissions")
             showScreenImmediate(Screen.PERMISSIONS)
+            refreshPermissionsUi()
         } else if (intent.getBooleanExtra("open_conversation", false)) {
             handleOpenConversationIntent(intent)
             showScreenImmediate(Screen.CONVERSATION)
             renderConversationThread()
+        } else if (!Prefs.onboardingDone(this)) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+            @Suppress("DEPRECATION")
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            showScreenImmediate(Screen.HOME)
         } else {
-            runSplashSequence()
+            showScreenImmediate(Screen.HOME)
         }
     }
 
@@ -324,7 +333,7 @@ class MainActivity : AppCompatActivity() {
         if (sTitle.isNotBlank() || sBody.isNotBlank()) {
             val formatted = if (sTitle.isNotBlank() && sBody.isNotBlank()) "**$sTitle**\n$sBody" else sTitle.ifBlank { sBody }
             if (activeThread.lastOrNull()?.text != formatted) {
-                activeThread.add(ChatMessage(isUser = false, text = formatted, modelTag = "Nova Autopilot"))
+                activeThread.add(ThreadMessage(isUser = false, text = formatted, modelTag = "Nova Autopilot"))
             }
             chatThreadTitle.text = sTitle.ifBlank { "Autopilot Summary" }.take(28)
         }
@@ -1209,7 +1218,7 @@ class MainActivity : AppCompatActivity() {
         }
         AiRouter.resetCancellation()
 
-        activeThread.add(ChatMessage(isUser = true, text = hinglish, isVoice = isVoice))
+        activeThread.add(ThreadMessage(isUser = true, text = hinglish, isVoice = isVoice))
         chatThreadTitle.text = hinglish.take(28).let { if (hinglish.length > 28) "$it..." else it }
         if (currentScreen != Screen.CONVERSATION) {
             navigateTo(Screen.CONVERSATION, forward = true)
@@ -1289,8 +1298,42 @@ class MainActivity : AppCompatActivity() {
                     refreshSettingsUi()
                     "WhatsApp Remote Command Trigger OFF kar diya hai."
                 }
+                CommandIntentRegistry.SystemIntent.ENABLE_LIVE_CONTROL -> {
+                    Prefs.setLiveHandsFreeMode(this, true)
+                    NovaState.setLiveControl(true, false)
+                    runCatching {
+                        ContextCompat.startForegroundService(this, Intent(this, ListenService::class.java).setAction(ListenService.ACTION_START_LIVE_CONTROL))
+                    }
+                    FloatingOrbService.syncState(this)
+                    "Live Hands-Free Control Mode ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_LIVE_CONTROL -> {
+                    Prefs.setLiveHandsFreeMode(this, false)
+                    NovaState.setLiveControl(false, false)
+                    runCatching {
+                        startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_LIVE_CONTROL))
+                    }
+                    FloatingOrbService.hideCursor()
+                    FloatingOrbService.syncState(this)
+                    "Live Hands-Free Control Mode OFF kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.ENABLE_NOISE_CANCEL -> {
+                    Prefs.setNoiseCancellationEnabled(this, true)
+                    notifyServiceSettingsChanged()
+                    "Noise cancellation & echo suppression ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_NOISE_CANCEL -> {
+                    Prefs.setNoiseCancellationEnabled(this, false)
+                    notifyServiceSettingsChanged()
+                    "Noise cancellation OFF kar diya hai (raw clean mic active)."
+                }
             }
             appendAssistantReply(reply, "Nova System", speak = isVoice)
+            return
+        }
+
+        FastScreenCommander.tryExecuteFast(this, hinglish)?.let { fastReply ->
+            appendAssistantReply(fastReply, "FastScreenCommander (<350ms)", speak = isVoice)
             return
         }
 
@@ -1312,7 +1355,7 @@ class MainActivity : AppCompatActivity() {
         runResolverAndReply(hinglish, isVoice, placeholder)
     }
 
-    private fun runResolverAndReply(hinglish: String, speakOut: Boolean, placeholder: ChatMessage) {
+    private fun runResolverAndReply(hinglish: String, speakOut: Boolean, placeholder: ThreadMessage) {
         isGeneratingReply = true
         updateSendStopButtonVisual()
 
@@ -1382,8 +1425,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addStreamingAssistantPlaceholder(modelTag: String): ChatMessage {
-        val m = ChatMessage(isUser = false, text = "Thinking...", modelTag = modelTag)
+    private fun addStreamingAssistantPlaceholder(modelTag: String): ThreadMessage {
+        val m = ThreadMessage(isUser = false, text = "Thinking...", modelTag = modelTag)
         activeThread.add(m)
         renderConversationThread()
         return m
@@ -1400,7 +1443,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun finalizeStreamingBubble(msg: ChatMessage, finalReply: String, speak: Boolean) {
+    private fun finalizeStreamingBubble(msg: ThreadMessage, finalReply: String, speak: Boolean) {
         updateMessageTextById(msg.id, finalReply)
         NovaAppWidgetProvider.requestUpdate(this)
         if (speak && !ListenService.running) {
@@ -1409,7 +1452,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appendAssistantReply(reply: String, modelTag: String, speak: Boolean) {
-        activeThread.add(ChatMessage(isUser = false, text = reply, modelTag = modelTag))
+        activeThread.add(ThreadMessage(isUser = false, text = reply, modelTag = modelTag))
         renderConversationThread()
         NovaAppWidgetProvider.requestUpdate(this)
         if (speak && !ListenService.running) {
@@ -1441,7 +1484,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handlePickedDocument(uri: Uri) {
         Toast.makeText(this, "Reading document...", Toast.LENGTH_SHORT).show()
-        activeThread.add(ChatMessage(isUser = true, text = "Selected file for Document AI"))
+        activeThread.add(ThreadMessage(isUser = true, text = "Selected file for Document AI"))
         navigateTo(Screen.CONVERSATION, forward = true)
         val placeholder = addStreamingAssistantPlaceholder("Document AI & Vault")
         thread {
@@ -1453,14 +1496,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------ Screen Refreshes
-    private fun refreshAllUi() {
-        refreshHomeUi()
-        refreshHistoryUi()
-        refreshSettingsUi()
-        refreshModelsUi()
-        refreshVoiceWakeUi()
-        refreshPermissionsUi()
+    private fun refreshActiveScreen(target: Screen = currentScreen) {
+        when (target) {
+            Screen.HOME -> refreshHomeUi()
+            Screen.HISTORY -> refreshHistoryUi()
+            Screen.SETTINGS -> refreshSettingsUi()
+            Screen.MODELS -> refreshModelsUi()
+            Screen.VOICE_WAKE -> refreshVoiceWakeUi()
+            Screen.PERMISSIONS -> refreshPermissionsUi()
+            Screen.CONVERSATION -> renderConversationThread()
+            else -> Unit
+        }
         refreshLiveState()
+    }
+
+    private fun refreshAllUi() {
+        refreshActiveScreen(currentScreen)
     }
 
     private fun refreshHomeUi() {
@@ -1589,8 +1640,8 @@ class MainActivity : AppCompatActivity() {
                 EditorialMotion.attachSpringPress(row)
                 row.setOnClickListener {
                     activeThread.clear()
-                    activeThread.add(ChatMessage(isUser = true, text = item.heard, timestampMs = item.time))
-                    activeThread.add(ChatMessage(isUser = false, text = item.reply, modelTag = "Saved Thread", timestampMs = item.time))
+                    activeThread.add(ThreadMessage(isUser = true, text = item.heard, timestampMs = item.time))
+                    activeThread.add(ThreadMessage(isUser = false, text = item.reply, modelTag = "Saved Thread", timestampMs = item.time))
                     GeminiClient.restoreChatHistory(listOf(item.heard to item.reply))
                     chatThreadTitle.text = item.heard.take(28)
                     navigateTo(Screen.CONVERSATION, forward = true)
@@ -2146,7 +2197,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        index.refresh()
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { index.refresh() }
+        }
         continueWakeSetup()
         if (!NovaAccessibility.agentRunning && !NovaState.taskRunning) {
             NovaState.clearBubble()
@@ -2154,7 +2207,7 @@ class MainActivity : AppCompatActivity() {
             NovaState.setOverlayGlow(false)
         }
         FloatingOrbService.syncState(this)
-        refreshAllUi()
+        refreshActiveScreen(currentScreen)
     }
 
     override fun onDestroy() {

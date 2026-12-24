@@ -243,6 +243,10 @@ object EditorialHubSheets {
                 dlg.dismiss()
                 showWhatsAppAutomationSheet(activity)
             }
+            addActionRow(activity, box, "Live Control, White Cursor & Mic Tuning", "Hands-free continuous voice control & Noise Cancellation toggle") {
+                dlg.dismiss()
+                showLiveControlAndAudioSheet(activity)
+            }
 
             addSectionLabel(activity, box, "Specialist Hubs")
             addActionRow(activity, box, "Services & 12 Agents", "Lens, Screen Translate/Reply, News, Weather, RailRadar, SOS") {
@@ -1012,6 +1016,59 @@ object EditorialHubSheets {
             addActionRow(activity, box, "Reset Anti-Loop Session Counters", "Clears per-contact 20s cooldown & 5-reply session limits") {
                 NovaNotificationListener.resetAwaySessionGuards()
                 infoBox.text = "Session auto-reply counters reset cleanly."
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 14. Live Control & Audio Tuning (v20.0)
+    fun showLiveControlAndAudioSheet(activity: Activity) {
+        openBaseSheet(activity, "Live Control & Audio", "Hands-free white cursor & raw mic settings") { dlg, box ->
+            val liveOn = NovaState.liveControlActive || Prefs.liveHandsFreeMode(activity)
+            val ncOn = Prefs.noiseCancellationEnabled(activity)
+            addInfoBox(
+                activity,
+                box,
+                "AudioSource: ${NovaState.audioSourceName} | NoiseFloor: ${NovaState.noiseFloorRms} RMS\n" +
+                    "Noise Cancellation: ${if (ncOn) "ON" else "OFF (Recommended raw MIC)"}\n" +
+                    "Live Hands-Free Control: ${if (liveOn) "ACTIVE" else "OFF"}"
+            )
+            addActionRow(
+                activity,
+                box,
+                "Live Hands-Free Control Mode",
+                "Keep mic continuously ready with white pointer cursor & sub-second commands",
+                if (liveOn) "ON" else "OFF"
+            ) {
+                val next = !liveOn
+                Prefs.setLiveHandsFreeMode(activity, next)
+                val act = if (next) ListenService.ACTION_START_LIVE_CONTROL else ListenService.ACTION_STOP_LIVE_CONTROL
+                runCatching {
+                    androidx.core.content.ContextCompat.startForegroundService(
+                        activity,
+                        Intent(activity, ListenService::class.java).setAction(act)
+                    )
+                }
+                dlg.dismiss()
+                showLiveControlAndAudioSheet(activity)
+            }
+            addActionRow(
+                activity,
+                box,
+                "Hardware Noise Cancellation (NS + AEC)",
+                "Default OFF so OEM filters don't muffle wake word; toggle ON only in loud environments",
+                if (ncOn) "ON" else "OFF"
+            ) {
+                val next = !ncOn
+                Prefs.setNoiseCancellationEnabled(activity, next)
+                if (ListenService.running) {
+                    runCatching {
+                        activity.startService(
+                            Intent(activity, ListenService::class.java).setAction(ListenService.ACTION_APPLY_SETTINGS)
+                        )
+                    }
+                }
+                dlg.dismiss()
+                showLiveControlAndAudioSheet(activity)
             }
         }
     }

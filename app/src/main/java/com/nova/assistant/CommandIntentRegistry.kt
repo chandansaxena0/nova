@@ -19,7 +19,11 @@ object CommandIntentRegistry {
         ENABLE_WHATSAPP_AWAY,
         DISABLE_WHATSAPP_AWAY,
         ENABLE_WHATSAPP_REMOTE,
-        DISABLE_WHATSAPP_REMOTE
+        DISABLE_WHATSAPP_REMOTE,
+        ENABLE_LIVE_CONTROL,
+        DISABLE_LIVE_CONTROL,
+        ENABLE_NOISE_CANCEL,
+        DISABLE_NOISE_CANCEL
     }
 
     data class Match(val intent: SystemIntent, val summary: String)
@@ -44,7 +48,15 @@ object CommandIntentRegistry {
         Regex("\\b(whatsapp\\s+)?(remote\\s+trigger|remote\\s+command)\\s+(on|enable|chalu|start|karo)\\b|\\b(enable|on|start)\\s+(whatsapp\\s+)?(remote\\s+trigger|remote\\s+command)\\b") to
             Match(SystemIntent.ENABLE_WHATSAPP_REMOTE, "WhatsApp Remote Command Trigger ON."),
         Regex("\\b(whatsapp\\s+)?(remote\\s+trigger|remote\\s+command)\\s+(off|disable|band|stop)\\b|\\b(disable|off|stop)\\s+(whatsapp\\s+)?(remote\\s+trigger|remote\\s+command)\\b") to
-            Match(SystemIntent.DISABLE_WHATSAPP_REMOTE, "WhatsApp Remote Command Trigger OFF.")
+            Match(SystemIntent.DISABLE_WHATSAPP_REMOTE, "WhatsApp Remote Command Trigger OFF."),
+        Regex("\\b(live\\s+control|hands\\s*-?free\\s*(mode|control)?)\\s+(on|enable|chalu|start|karo)\\b|\\b(start|enable|on)\\s+(live\\s+control|hands\\s*-?free\\s*(mode|control)?)\\b") to
+            Match(SystemIntent.ENABLE_LIVE_CONTROL, "Live Hands-Free Control Mode ON."),
+        Regex("\\b(live\\s+control|hands\\s*-?free\\s*(mode|control)?)\\s+(off|disable|band|stop)\\b|\\b(stop|disable|off)\\s+(live\\s+control|hands\\s*-?free\\s*(mode|control)?)\\b") to
+            Match(SystemIntent.DISABLE_LIVE_CONTROL, "Live Hands-Free Control Mode OFF."),
+        Regex("\\b(noise\\s+cancellation|noise\\s+suppressor|aec)\\s+(on|enable|chalu|start|karo)\\b|\\b(enable|on)\\s+(noise\\s+cancellation|noise\\s+suppressor)\\b") to
+            Match(SystemIntent.ENABLE_NOISE_CANCEL, "Noise cancellation ON."),
+        Regex("\\b(noise\\s+cancellation|noise\\s+suppressor|aec)\\s+(off|disable|band|stop)\\b|\\b(disable|off)\\s+(noise\\s+cancellation|noise\\s+suppressor)\\b") to
+            Match(SystemIntent.DISABLE_NOISE_CANCEL, "Noise cancellation OFF.")
     )
 
     fun matchSystemIntent(raw: String): Match? {

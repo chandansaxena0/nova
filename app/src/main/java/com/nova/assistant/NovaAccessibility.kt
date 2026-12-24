@@ -292,6 +292,92 @@ class NovaAccessibility : AccessibilityService() {
         NovaState.recordAgentStep("Autopilot", "voice_correction", "ok", repaired.take(80))
     }
 
+    /** Sub-second (<350ms) local screen action executor driven by [FastScreenCommander] + white [VirtualCursorOverlay]. */
+    fun executeFastAction(action: FastScreenCommander.FastAction, live: UiScreenMapper.LiveCapture?): String? {
+        val ctx = applicationContext
+        val dm = resources.displayMetrics
+        val sw = dm.widthPixels.toFloat()
+        val sh = dm.heightPixels.toFloat()
+        when (action) {
+            is FastScreenCommander.FastAction.Scroll -> {
+                val (x1, y1, x2, y2) = when (action.direction.lowercase(Locale.ROOT)) {
+                    "up" -> listOf(sw * 0.5f, sh * 0.30f, sw * 0.5f, sh * 0.74f)
+                    "left" -> listOf(sw * 0.80f, sh * 0.50f, sw * 0.20f, sh * 0.50f)
+                    "right" -> listOf(sw * 0.20f, sh * 0.50f, sw * 0.80f, sh * 0.50f)
+                    else -> listOf(sw * 0.5f, sh * 0.74f, sw * 0.5f, sh * 0.30f)
+                }
+                FloatingOrbService.glideCursorSwipe(ctx, x1, y1, x2, y2) {
+                    val accOk = when (action.direction.lowercase(Locale.ROOT)) {
+                        "up" -> live?.nodeLookup?.values?.firstOrNull { it.isScrollable }
+                            ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == true
+                        "down" -> live?.nodeLookup?.values?.firstOrNull { it.isScrollable }
+                            ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+                        else -> false
+                    }
+                    if (!accOk) swipeDirection(action.direction)
+                }
+                return "Scrolling ${action.direction}."
+            }
+            is FastScreenCommander.FastAction.GlobalNav -> {
+                val ok = when (action.actionName) {
+                    "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
+                    "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+                    else -> performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                return if (ok) "Done: ${action.actionName}." else null
+            }
+            FastScreenCommander.FastAction.OpenCamera -> {
+                val camIntent = Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                return if (runCatching { ctx.startActivity(camIntent) }.isSuccess) "Camera khol diya." else null
+            }
+            is FastScreenCommander.FastAction.ClickPhoto -> {
+                val idxNode = action.nodeId?.let { live?.graph?.findNode(it) }
+                val accNode = idxNode?.let { live?.nodeLookup?.get(it.id) }
+                val tx = idxNode?.cx?.toFloat() ?: (sw * 0.50f)
+                val ty = idxNode?.cy?.toFloat() ?: (sh * 0.84f)
+                FloatingOrbService.glideCursorClick(ctx, tx, ty) {
+                    if (accNode != null) click(accNode) else tap(tx, ty)
+                }
+                return "Photo click kar raha hoon."
+            }
+            is FastScreenCommander.FastAction.OpenCameraPhoto -> {
+                val idxNode = action.nodeId?.let { live?.graph?.findNode(it) }
+                val accNode = idxNode?.let { live?.nodeLookup?.get(it.id) }
+                val tx = idxNode?.cx?.toFloat() ?: (sw * 0.18f)
+                val ty = idxNode?.cy?.toFloat() ?: (sh * 0.84f)
+                FloatingOrbService.glideCursorClick(ctx, tx, ty) {
+                    if (accNode != null) click(accNode) else tap(tx, ty)
+                }
+                return "Photo khol raha hoon."
+            }
+            is FastScreenCommander.FastAction.TapProfileTab -> {
+                val idxNode = live?.graph?.findNode(action.nodeId) ?: return null
+                val accNode = live.nodeLookup[idxNode.id]
+                FloatingOrbService.glideCursorClick(ctx, idxNode.cx.toFloat(), idxNode.cy.toFloat()) {
+                    if (accNode != null) click(accNode) else tap(idxNode.cx.toFloat(), idxNode.cy.toFloat())
+                }
+                return "Profile khol raha hoon."
+            }
+            is FastScreenCommander.FastAction.TapVisibleTarget -> {
+                val idxNode = live?.graph?.findNode(action.nodeId) ?: return null
+                val accNode = live.nodeLookup[idxNode.id]
+                FloatingOrbService.glideCursorClick(ctx, idxNode.cx.toFloat(), idxNode.cy.toFloat()) {
+                    if (accNode != null) click(accNode) else tap(idxNode.cx.toFloat(), idxNode.cy.toFloat())
+                }
+                return "Opening ${action.label}."
+            }
+            is FastScreenCommander.FastAction.AutoPickDualApp -> {
+                val idxNode = live?.graph?.findNode(action.nodeId) ?: return null
+                val accNode = live.nodeLookup[idxNode.id]
+                FloatingOrbService.glideCursorClick(ctx, idxNode.cx.toFloat(), idxNode.cy.toFloat()) {
+                    if (accNode != null) click(accNode) else tap(idxNode.cx.toFloat(), idxNode.cy.toFloat())
+                }
+                return "${action.appLabel} select kar diya."
+            }
+        }
+    }
+
     fun submitUserInput(value: String) {
         pendingUserInputValue = value.trim()
         pendingUserInputCancelled = false
@@ -481,6 +567,21 @@ class NovaAccessibility : AccessibilityService() {
                         transientUserPromptNote = "$transientUserPromptNote\n$msg".trim()
                     }
 
+                    // Dual-App Chooser Auto-Pick (e.g. "Instagram" vs "Instagram 1")
+                    val dualPrimary = FastScreenCommander.detectDualAppPrimaryNode(graph)
+                    if (dualPrimary != null) {
+                        val accDual = live.nodeLookup[dualPrimary.id]
+                        if (accDual != null) {
+                            FloatingOrbService.postBubble(appCtx, "Primary ${dualPrimary.label} select kar raha hoon", "Dual App Chooser", 5000L)
+                            FloatingOrbService.glideCursorClick(appCtx, dualPrimary.cx.toFloat(), dualPrimary.cy.toFloat())
+                            Thread.sleep(240)
+                            click(accDual)
+                            history.add("step $step: dual_app_auto_pick '${dualPrimary.label}'")
+                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
+                            continue@loop
+                        }
+                    }
+
                     // Sponsored Ad, Promo Popup & Food Cart Replace Auto-Dismiss
                     val dismissCandidate = findAutoDismissCandidate(graph, live.nodeLookup, goalAllowsPermissions)
                     if (dismissCandidate != null) {
@@ -488,6 +589,7 @@ class NovaAccessibility : AccessibilityService() {
                         FloatingOrbService.postBubble(appCtx, badgeLabel, "Kaam par wapas aa raha hoon...", 6000L)
                         NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, badgeLabel, goal.take(80))
                         if (targetRect != null) {
+                            FloatingOrbService.glideCursorClick(appCtx, targetRect.exactCenterX(), targetRect.exactCenterY())
                             FloatingOrbService.flashTargetRect(appCtx, targetRect, "Skip", 260L)
                             Thread.sleep(260)
                         }
@@ -664,8 +766,12 @@ class NovaAccessibility : AccessibilityService() {
                             val targetNode = indexed?.let { live.nodeLookup[it.id] }
                             val rect = indexed?.let { live.rectLookup[it.id] }
                             if (rect != null) {
+                                FloatingOrbService.glideCursorClick(appCtx, rect.exactCenterX(), rect.exactCenterY())
                                 FloatingOrbService.flashTargetRect(appCtx, rect, "Tap", 300L)
                                 Thread.sleep(280)
+                            } else if (tapX > 0f && tapY > 0f) {
+                                FloatingOrbService.glideCursorClick(appCtx, tapX, tapY)
+                                Thread.sleep(250)
                             }
                             val tapped = when {
                                 targetNode != null -> click(targetNode)
@@ -681,6 +787,7 @@ class NovaAccessibility : AccessibilityService() {
 
                         "tap_xy" -> {
                             if (tapX > 0f && tapY > 0f) {
+                                FloatingOrbService.glideCursorClick(appCtx, tapX, tapY)
                                 FloatingOrbService.flashTargetPoint(appCtx, tapX, tapY, "Tap", 300L)
                                 Thread.sleep(280)
                                 tap(tapX, tapY)
@@ -713,6 +820,7 @@ class NovaAccessibility : AccessibilityService() {
                             }
                             if (target != null && !target.isPassword) {
                                 if (rect != null) {
+                                    FloatingOrbService.glideCursorClick(appCtx, rect.exactCenterX(), rect.exactCenterY())
                                     FloatingOrbService.flashTargetRect(appCtx, rect, "Type", 280L)
                                     Thread.sleep(260)
                                 }
@@ -722,6 +830,16 @@ class NovaAccessibility : AccessibilityService() {
                         }
 
                         "scroll" -> {
+                            val dm = resources.displayMetrics
+                            val sw = dm.widthPixels.toFloat()
+                            val sh = dm.heightPixels.toFloat()
+                            when (direction) {
+                                "up" -> FloatingOrbService.glideCursorSwipe(appCtx, sw * 0.5f, sh * 0.30f, sw * 0.5f, sh * 0.72f)
+                                "left" -> FloatingOrbService.glideCursorSwipe(appCtx, sw * 0.78f, sh * 0.5f, sw * 0.22f, sh * 0.5f)
+                                "right" -> FloatingOrbService.glideCursorSwipe(appCtx, sw * 0.22f, sh * 0.5f, sw * 0.78f, sh * 0.5f)
+                                else -> FloatingOrbService.glideCursorSwipe(appCtx, sw * 0.5f, sh * 0.72f, sw * 0.5f, sh * 0.30f)
+                            }
+                            Thread.sleep(220)
                             val ok = when (direction) {
                                 "up" -> live.nodeLookup.values.firstOrNull { it.isScrollable }
                                     ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == true
@@ -956,6 +1074,7 @@ class NovaAccessibility : AccessibilityService() {
                 NovaState.updateAutopilotStatus(active = false)
                 NovaState.clearInputPrompt()
                 NovaState.setOverlayGlow(false)
+                FloatingOrbService.hideCursor()
 
                 val finalTitle = summaryTitle.ifBlank { if (succeeded) "Kaam poora ho gaya" else "Autopilot Update" }
                 val finalBody = summaryBody.ifBlank { outcome }

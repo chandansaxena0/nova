@@ -24,9 +24,10 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Immutable chat message item with stable ID for smooth RecyclerView DiffUtil updates.
+ * Immutable chat thread message item with stable ID for smooth RecyclerView DiffUtil updates.
+ * Named ThreadMessage to avoid colliding with NovaNotificationListener.ChatMessage.
  */
-data class ChatMessage(
+data class ThreadMessage(
     val id: Long = nextId(),
     val isUser: Boolean,
     val text: String,
@@ -48,21 +49,21 @@ data class ChatMessage(
  */
 class ChatThreadAdapter(
     private val onSpeakClick: (String) -> Unit
-) : ListAdapter<ChatMessage, RecyclerView.ViewHolder>(DIFF) {
+) : ListAdapter<ThreadMessage, RecyclerView.ViewHolder>(DIFF) {
 
     companion object {
         private const val TYPE_USER = 1
         private const val TYPE_NOVA = 2
         private const val PAYLOAD_STREAM_TEXT = "stream_text"
 
-        private val DIFF = object : DiffUtil.ItemCallback<ChatMessage>() {
-            override fun areItemsTheSame(oldItem: ChatMessage, newItem: ChatMessage): Boolean =
+        private val DIFF = object : DiffUtil.ItemCallback<ThreadMessage>() {
+            override fun areItemsTheSame(oldItem: ThreadMessage, newItem: ThreadMessage): Boolean =
                 oldItem.id == newItem.id
 
-            override fun areContentsTheSame(oldItem: ChatMessage, newItem: ChatMessage): Boolean =
+            override fun areContentsTheSame(oldItem: ThreadMessage, newItem: ThreadMessage): Boolean =
                 oldItem == newItem
 
-            override fun getChangePayload(oldItem: ChatMessage, newItem: ChatMessage): Any? {
+            override fun getChangePayload(oldItem: ThreadMessage, newItem: ThreadMessage): Any? {
                 return if (!oldItem.isUser && !newItem.isUser && oldItem.modelTag == newItem.modelTag && oldItem.text != newItem.text) {
                     PAYLOAD_STREAM_TEXT
                 } else null
@@ -215,7 +216,7 @@ class ChatThreadAdapter(
         }
     }
 
-    private fun bindInternal(holder: RecyclerView.ViewHolder, msg: ChatMessage, position: Int, streamOnly: Boolean) {
+    private fun bindInternal(holder: RecyclerView.ViewHolder, msg: ThreadMessage, position: Int, streamOnly: Boolean) {
         if (holder is UserVH) {
             holder.bubble.text = msg.text
             if (animatedIds.add(msg.id)) {

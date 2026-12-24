@@ -282,9 +282,9 @@ class NovaV17UnitTests {
     }
 
     @Test
-    fun testChatMessageGeneratesUniqueMonotonicIds() {
-        val m1 = ChatMessage(isUser = true, text = "Hi")
-        val m2 = ChatMessage(isUser = false, text = "Hello")
+    fun testThreadMessageGeneratesUniqueMonotonicIds() {
+        val m1 = ThreadMessage(isUser = true, text = "Hi")
+        val m2 = ThreadMessage(isUser = false, text = "Hello")
         assertTrue(m2.id > m1.id)
     }
 

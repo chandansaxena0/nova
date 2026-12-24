@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.SweepGradient
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
@@ -82,7 +83,30 @@ class EdgeGlowView @JvmOverloads constructor(
         }
     }
 
+    private fun isScreenInteractive(): Boolean =
+        runCatching { (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive != false }
+            .getOrDefault(true)
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (active && visibility == VISIBLE && isScreenInteractive()) {
+            lastFrameMs = SystemClock.uptimeMillis()
+            postInvalidateOnAnimation()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (active && visibility == VISIBLE && isScreenInteractive()) {
+            lastFrameMs = SystemClock.uptimeMillis()
+            postInvalidateOnAnimation()
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
+        if (visibility != VISIBLE || windowVisibility != VISIBLE || !isScreenInteractive()) {
+            return
+        }
         val now = SystemClock.uptimeMillis()
         val dtSec = if (lastFrameMs == 0L) 0.016f else ((now - lastFrameMs).coerceIn(8L, 64L)) / 1000f
         lastFrameMs = now

@@ -77,6 +77,9 @@ class ListenService : Service(), VoskListener {
     companion object {
         const val ACTION_LISTEN_NOW = "com.nova.assistant.LISTEN_NOW"
         const val ACTION_INTERRUPT_AND_LISTEN = "com.nova.assistant.INTERRUPT_AND_LISTEN"
+        const val ACTION_START_LIVE_CONTROL = "com.nova.assistant.START_LIVE_CONTROL"
+        const val ACTION_STOP_LIVE_CONTROL = "com.nova.assistant.STOP_LIVE_CONTROL"
+        const val ACTION_PAUSE_LIVE_CONTROL = "com.nova.assistant.PAUSE_LIVE_CONTROL"
         const val ACTION_STOP_SERVICE = "com.nova.assistant.STOP"
         const val ACTION_STOP_AGENT = "com.nova.assistant.STOP_AGENT"
         const val ACTION_SPEAK_ALERT = "com.nova.assistant.SPEAK_ALERT"
@@ -291,6 +294,7 @@ class ListenService : Service(), VoskListener {
         wakeEngine?.setThreshold(Prefs.wakeThreshold(this))
         wakeEngine?.setPowerMode(Prefs.powerMode(this))
         wakeEngine?.setStrictVerify(Prefs.strictWakeVerify(this))
+        wakeEngine?.setNoiseCancellationEnabled(Prefs.noiseCancellationEnabled(this))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -304,8 +308,12 @@ class ListenService : Service(), VoskListener {
             return START_NOT_STICKY
         }
 
-        // 2) Never run if Privacy Mode is ON, or Wake is OFF (except explicit one-shot manual listen)
-        val allowManual = action == ACTION_LISTEN_NOW || action == ACTION_INTERRUPT_AND_LISTEN
+        // 2) Never run if Privacy Mode is ON, or Wake is OFF (except explicit one-shot / live control listen)
+        val allowManual = action == ACTION_LISTEN_NOW ||
+            action == ACTION_INTERRUPT_AND_LISTEN ||
+            action == ACTION_START_LIVE_CONTROL ||
+            action == ACTION_PAUSE_LIVE_CONTROL ||
+            action == ACTION_STOP_LIVE_CONTROL
         if (Prefs.privacyPaused(this) || (!Prefs.wake(this) && !allowManual)) {
             shutdownImmediately()
             return START_NOT_STICKY
@@ -370,6 +378,27 @@ class ListenService : Service(), VoskListener {
             loadEnginesAndStart()
         }
 
+        if (action == ACTION_STOP_LIVE_CONTROL) {
+            NovaState.setLiveControl(false, false)
+            Prefs.setLiveHandsFreeMode(this, false)
+            FloatingOrbService.hideCursor()
+            FloatingOrbService.syncState(this)
+            main.post { endCommandSession(announce = false) }
+            return stickyMode()
+        }
+        if (action == ACTION_PAUSE_LIVE_CONTROL) {
+            NovaState.setLiveControl(true, true)
+            stopAllRecognizers()
+            FloatingOrbService.syncState(this)
+            return stickyMode()
+        }
+        if (action == ACTION_START_LIVE_CONTROL) {
+            Prefs.setLiveHandsFreeMode(this, true)
+            NovaState.setLiveControl(true, false)
+            FloatingOrbService.syncState(this)
+            main.post { interruptAndListenNow() }
+            return stickyMode()
+        }
         if (action == ACTION_INTERRUPT_AND_LISTEN) {
             main.post { interruptAndListenNow() }
         } else if (action == ACTION_LISTEN_NOW) {
@@ -466,6 +495,7 @@ class ListenService : Service(), VoskListener {
             )
             engine.setPowerMode(Prefs.powerMode(this))
             engine.setStrictVerify(Prefs.strictWakeVerify(this))
+            engine.setNoiseCancellationEnabled(Prefs.noiseCancellationEnabled(this))
 
             // 1) Initialize Neural ONNX ("Hey Nova")
             val neuralOk = engine.initNeural()
@@ -870,6 +900,20 @@ class ListenService : Service(), VoskListener {
 
     private fun continueSessionOrSleep() {
         if (!running || !inCommandSession || isSpeakingReply || isProcessingCommand) return
+        if (NovaState.liveControlActive) {
+            if (NovaState.liveControlPaused) {
+                stopAllRecognizers()
+                updateNotification("Live Control Paused")
+                return
+            }
+            resetSessionTimer()
+            main.postDelayed({
+                if (running && inCommandSession && NovaState.liveControlActive && !NovaState.liveControlPaused && !isProcessingCommand && !isSpeakingReply) {
+                    startCommandRecognizer()
+                }
+            }, 120L)
+            return
+        }
         val hasInteractiveAwait = ActionExecutor.hasActivePending() || NovaOrchestrator.hasActiveTask() || VoiceFlashcardManager.active || InterviewVivaManager.active
         if ((!Prefs.continuousMode(this) && !hasInteractiveAwait) || SystemClock.elapsedRealtime() >= sessionEndAt) {
             endCommandSession(announce = false)
@@ -1029,8 +1073,46 @@ class ListenService : Service(), VoskListener {
                     Prefs.setWhatsappRemoteTriggerEnabled(this, false)
                     "WhatsApp Remote Command Trigger OFF kar diya hai."
                 }
+                CommandIntentRegistry.SystemIntent.ENABLE_LIVE_CONTROL -> {
+                    Prefs.setLiveHandsFreeMode(this, true)
+                    NovaState.setLiveControl(true, false)
+                    FloatingOrbService.syncState(this)
+                    "Live Hands-Free Control Mode ON kar diya hai. Seedha commands bolte jaiye!"
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_LIVE_CONTROL -> {
+                    Prefs.setLiveHandsFreeMode(this, false)
+                    NovaState.setLiveControl(false, false)
+                    FloatingOrbService.hideCursor()
+                    FloatingOrbService.syncState(this)
+                    endCommandSession(announce = true, reason = "Live Control band kar diya.")
+                    return
+                }
+                CommandIntentRegistry.SystemIntent.ENABLE_NOISE_CANCEL -> {
+                    Prefs.setNoiseCancellationEnabled(this, true)
+                    wakeEngine?.setNoiseCancellationEnabled(true)
+                    "Noise cancellation aur echo suppression ON kar diya hai."
+                }
+                CommandIntentRegistry.SystemIntent.DISABLE_NOISE_CANCEL -> {
+                    Prefs.setNoiseCancellationEnabled(this, false)
+                    wakeEngine?.setNoiseCancellationEnabled(false)
+                    "Noise cancellation OFF kar diya hai — raw clean mic active hai."
+                }
             }
             finishCommandReply(text, reply, appPkg = null)
+            return
+        }
+
+        // Sub-Second (<350ms) Local Screen Commander before cloud AI
+        val fastReply = FastScreenCommander.tryExecuteFast(this, text)
+        if (fastReply != null) {
+            if (NovaState.liveControlActive && !NovaState.liveControlPaused) {
+                isProcessingCommand = false
+                updateOverlayPill(fastReply)
+                NovaState.update(mode = ListenMode.COMMAND_LISTENING, status = fastReply, heard = text, reply = fastReply, micActive = true)
+                continueSessionOrSleep()
+            } else {
+                finishCommandReply(text, fastReply, appPkg = null)
+            }
             return
         }
         val matchedMacro = MacroStore.findMatch(this, text)

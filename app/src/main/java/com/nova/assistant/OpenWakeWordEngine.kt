@@ -8,6 +8,8 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.SystemClock
 import org.json.JSONObject
 import org.vosk.Model
@@ -52,6 +54,56 @@ class OpenWakeWordEngine(
         private const val EMBED_DIM = 96
         private const val EMBED_WINDOW = 16
         private const val COOLDOWN_MS = 2100L
+
+        const val MAX_NOISE_FLOOR_RMS = 160.0
+        const val QUIET_FRAME_RMS_MAX = 220.0
+        const val STARTUP_CALIBRATION_FRAMES = 13 // ~1.04s at 80ms/frame
+        const val MIN_HUMAN_SPEECH_RMS = 95.0
+        const val DEFAULT_SNR_MULTIPLIER = 1.55
+        const val MIN_VOICE_ZCR = 0.02
+        const val MAX_VOICE_ZCR = 0.28
+
+        /** Zero-Crossing Rate across a 16-bit PCM frame in [0.0, 1.0]. */
+        fun computeZeroCrossingRate(pcm: ShortArray, count: Int = pcm.size): Double {
+            val n = minOf(count, pcm.size)
+            if (n <= 1) return 0.0
+            var crossings = 0
+            for (i in 1 until n) {
+                if ((pcm[i - 1] >= 0) != (pcm[i] >= 0)) crossings++
+            }
+            return crossings.toDouble() / (n - 1).toDouble()
+        }
+
+        /**
+         * Pure-JVM Human-Voice VAD gate:
+         * - Rejects low-energy room silence, fan/AC hum, and high-frequency hiss/knocks
+         * - Accepts real human speech when RMS >= maxOf(minFloor, noiseFloorRms * snrMult) and ZCR is in 0.02..0.28.
+         */
+        fun isLikelyHumanSpeech(
+            pcm: ShortArray,
+            rms: Double,
+            noiseFloorRms: Double,
+            minFloor: Double = MIN_HUMAN_SPEECH_RMS,
+            snrMult: Double = DEFAULT_SNR_MULTIPLIER
+        ): Boolean {
+            if (rms < maxOf(minFloor, noiseFloorRms * snrMult)) return false
+            val zcr = computeZeroCrossingRate(pcm)
+            return zcr in MIN_VOICE_ZCR..MAX_VOICE_ZCR
+        }
+
+        /**
+         * Updates noise floor ONLY on quiet frames (< 220.0) and strictly caps at 160.0 (never 420.0).
+         */
+        fun updateNoiseFloor(currentFloor: Double, rms: Double, framesElapsed: Int): Double {
+            val clampedCur = currentFloor.coerceIn(25.0, MAX_NOISE_FLOOR_RMS)
+            if (rms >= QUIET_FRAME_RMS_MAX) return clampedCur
+            val next = if (framesElapsed < STARTUP_CALIBRATION_FRAMES) {
+                clampedCur * 0.85 + rms * 0.15
+            } else {
+                clampedCur * 0.985 + rms * 0.015
+            }
+            return next.coerceIn(25.0, MAX_NOISE_FLOOR_RMS)
+        }
 
         private const val MEL_URL =
             "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx"
@@ -150,13 +202,16 @@ class OpenWakeWordEngine(
     @Volatile private var batterySaver: Boolean = false
     @Volatile private var powerMode: String = Prefs.POWER_BALANCED
     @Volatile private var strictVerify: Boolean = true
-    @Volatile private var preferMicSource: Boolean = false
+    @Volatile private var preferMicSource: Boolean = true
+    @Volatile private var noiseCancellationEnabled: Boolean = false
     @Volatile private var activeAudioSessionId: Int = -1
 
     private var env: OrtEnvironment? = null
     private var melSession: OrtSession? = null
     private var embedSession: OrtSession? = null
     private var wakeSession: OrtSession? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
 
     private var melInputName = "input"
     private var embedInputName = "input_1"
@@ -203,6 +258,38 @@ class OpenWakeWordEngine(
 
     fun setStrictVerify(enabled: Boolean) {
         strictVerify = enabled
+    }
+
+    fun setNoiseCancellationEnabled(enabled: Boolean) {
+        noiseCancellationEnabled = enabled
+        val sid = activeAudioSessionId
+        if (!enabled) {
+            releaseAudioEffects()
+        } else if (sid > 0 && running.get()) {
+            applyAudioEffects(sid)
+        }
+    }
+
+    private fun applyAudioEffects(audioSessionId: Int) {
+        releaseAudioEffects()
+        if (!noiseCancellationEnabled || audioSessionId <= 0) return
+        runCatching {
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = NoiseSuppressor.create(audioSessionId)?.apply { enabled = true }
+            }
+        }
+        runCatching {
+            if (AcousticEchoCanceler.isAvailable()) {
+                echoCanceler = AcousticEchoCanceler.create(audioSessionId)?.apply { enabled = true }
+            }
+        }
+    }
+
+    private fun releaseAudioEffects() {
+        runCatching { noiseSuppressor?.release() }
+        runCatching { echoCanceler?.release() }
+        noiseSuppressor = null
+        echoCanceler = null
     }
 
     fun attachVoskModel(model: Model?) {
@@ -307,6 +394,7 @@ class OpenWakeWordEngine(
 
         activeAudioSessionId = rec.audioSessionId
         NovaState.audioSourceName = if (rec.audioSource == MediaRecorder.AudioSource.MIC) "MIC" else "VOICE_RECOGNITION"
+        applyAudioEffects(rec.audioSessionId)
         audioRecord = rec
         lastReadTimestampMs = SystemClock.elapsedRealtime()
         running.set(true)
@@ -317,6 +405,7 @@ class OpenWakeWordEngine(
     fun stop() {
         running.set(false)
         activeAudioSessionId = -1
+        releaseAudioEffects()
         try { audioRecord?.stop() } catch (_: Exception) {}
         try { audioRecord?.release() } catch (_: Exception) {}
         audioRecord = null
@@ -362,6 +451,7 @@ class OpenWakeWordEngine(
         var neuralHits = 0
         var speechHangoverFrames = 0
         var silentFrames = 0
+        var totalFrames = 0
         var zeroEnergyFrames = 0
         var noiseFloorRms = 65.0
         var consecutiveZeroReads = 0
@@ -391,6 +481,7 @@ class OpenWakeWordEngine(
                     }
                 }
                 if (!running.get() || readTotal < FRAME_SAMPLES) continue
+                totalFrames++
 
                 for (i in 0 until FRAME_SAMPLES) {
                     ringBuf[ringPos] = pcm[i]
@@ -426,17 +517,24 @@ class OpenWakeWordEngine(
                 }
 
                 val (minSpeechFloor, snrMult, hangoverMax) = when (powerMode) {
-                    Prefs.POWER_BATTERY_SAVER -> Triple(140.0, 2.05, 16)
-                    Prefs.POWER_HIGH -> Triple(50.0, 1.45, 26)
-                    else -> Triple(75.0, 1.65, 22)
+                    Prefs.POWER_BATTERY_SAVER -> Triple(140.0, 1.85, 16)
+                    Prefs.POWER_HIGH -> Triple(95.0, 1.45, 26)
+                    else -> Triple(95.0, DEFAULT_SNR_MULTIPLIER, 22)
                 }
-                val adaptiveSpeechGate = maxOf(minSpeechFloor, noiseFloorRms * snrMult)
 
-                if (rms >= adaptiveSpeechGate) {
+                val speechActive = isLikelyHumanSpeech(
+                    pcm = pcm,
+                    rms = rms,
+                    noiseFloorRms = noiseFloorRms,
+                    minFloor = minSpeechFloor,
+                    snrMult = snrMult
+                )
+
+                if (speechActive) {
                     speechHangoverFrames = hangoverMax
                     silentFrames = 0
                 } else {
-                    noiseFloorRms = (noiseFloorRms * 0.96 + rms * 0.04).coerceIn(25.0, 420.0)
+                    noiseFloorRms = updateNoiseFloor(noiseFloorRms, rms, totalFrames)
                     NovaState.noiseFloorRms = noiseFloorRms.toInt()
                     if (speechHangoverFrames > 0) speechHangoverFrames--
                     silentFrames++
@@ -448,9 +546,11 @@ class OpenWakeWordEngine(
                     }
                 }
 
-                // Battery Saver mode skips inference during silence; Balanced & High keep neural warmup fresh
-                if (powerMode == Prefs.POWER_BATTERY_SAVER && speechHangoverFrames == 0 && realEmbeds >= EMBED_WINDOW) {
+                // Strict Silence Guard: NEVER fire ONNX neural OR Vosk wake when speechHangoverFrames == 0
+                if (speechHangoverFrames == 0) {
                     neuralHits = 0
+                    lastPartialPhrase = ""
+                    partialConfirmCount = 0
                     continue
                 }
 
@@ -492,7 +592,7 @@ class OpenWakeWordEngine(
                 }
 
                 // Path 2: Constrained Vosk Multi-Phrase Spotter ("Hello Nova", "Hey Nova", "Hi Nova", "Okay Nova")
-                if (candidatePhrase == null && (speechHangoverFrames > 0 || powerMode == Prefs.POWER_HIGH)) {
+                if (candidatePhrase == null && speechHangoverFrames > 0) {
                     val (voskPhrase, isFinalHit) = feedVoskMultiPhrase(pcm)
                     if (voskPhrase != null) {
                         if (isFinalHit) {
@@ -568,8 +668,8 @@ class OpenWakeWordEngine(
         ringPos: Int,
         ringFilled: Boolean
     ): String? {
-        // Strong neural openWakeWord "Hey Nova" score (>= 0.78f) triggers immediately with low latency
-        if (fromNeural && candidateScore >= 0.78f) return candidatePhrase
+        // Confident neural openWakeWord "Hey Nova" (>= threshold + 0.08f) triggers fast for Indian-English pronunciation
+        if (fromNeural && candidateScore >= minOf(0.88f, threshold + 0.08f)) return candidatePhrase
         if (!strictVerify) return candidatePhrase
 
         val ordered = extractOrderedRingPcm(ringBuf, ringPos, ringFilled)

@@ -618,6 +618,18 @@ object Prefs {
         p(c).edit().putString("whatsapp_away_custom_msg", msg.trim().take(240)).apply()
     }
 
+    /** v20.0: Explicit noise cancellation & AEC opt-in (default OFF so raw MIC stays clean unless user enables). */
+    fun noiseCancellationEnabled(c: Context): Boolean = p(c).getBoolean("noise_cancellation_enabled", false)
+    fun setNoiseCancellationEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("noise_cancellation_enabled", enabled).apply()
+    }
+
+    /** v20.0: Continuous Live Hands-Free Control Mode (default OFF). */
+    fun liveHandsFreeMode(c: Context): Boolean = p(c).getBoolean("live_hands_free_mode", false)
+    fun setLiveHandsFreeMode(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("live_hands_free_mode", enabled).apply()
+    }
+
     /** Clears all locally stored keys, memories, history, expenses, vault docs, and user profile. */
     fun clearAllLocalData(c: Context) {
         runCatching { GeminiClient.clearChatHistory() }

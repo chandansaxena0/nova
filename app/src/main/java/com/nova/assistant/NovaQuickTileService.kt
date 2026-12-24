@@ -27,10 +27,15 @@ class NovaQuickTileService : TileService() {
         }
         val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (micOk) {
+            val action = if (NovaState.liveControlActive) {
+                ListenService.ACTION_STOP_LIVE_CONTROL
+            } else {
+                ListenService.ACTION_START_LIVE_CONTROL
+            }
             runCatching {
                 ContextCompat.startForegroundService(
                     this,
-                    Intent(this, ListenService::class.java).setAction(ListenService.ACTION_INTERRUPT_AND_LISTEN)
+                    Intent(this, ListenService::class.java).setAction(action)
                 )
             }.onFailure {
                 launchCompat(Intent(this, AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
