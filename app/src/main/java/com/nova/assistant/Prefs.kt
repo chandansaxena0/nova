@@ -124,8 +124,8 @@ object Prefs {
         p(c).edit().putBoolean("continuous_mode", enabled).apply()
     }
 
-    /** Hinglish (default), English, or Hindi reply preference. */
-    fun replyLanguage(c: Context): String = p(c).getString("reply_lang", "english") ?: "english"
+    /** Hinglish (default), English, or Hindi reply preference (always spoken/written in Roman script). */
+    fun replyLanguage(c: Context): String = p(c).getString("reply_lang", "hinglish") ?: "hinglish"
     fun setReplyLanguage(c: Context, lang: String) {
         p(c).edit().putString("reply_lang", lang).apply()
     }
@@ -176,7 +176,8 @@ object Prefs {
         val m = p(c).getString("gemini_model", "")?.trim().orEmpty()
         val deprecated = setOf(
             "",
-            "gemini-3.5-flash-lite", "gemini-3.5-flash",
+            "gemini-4-hydrogen", "gemini-4-hydrogen-preview",
+            "gemini-3.5-flash",
             "gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite",
             "gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.5-flash-8b", "gemini-pro", "gemini-1.0-pro"
         )

@@ -190,6 +190,58 @@ object ConnectivityControlHelper {
         return "Hotspot settings nahi khul payi."
     }
 
+    fun connectWifi(context: Context, ssid: String): String {
+        val cleanSsid = ssid.trim()
+        openPanelOrSetting(
+            context,
+            if (cleanSsid.isNotBlank()) Settings.ACTION_WIFI_SETTINGS else if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIFI_SETTINGS,
+            Settings.ACTION_WIFI_SETTINGS,
+            "Wi-Fi Settings"
+        )
+        val acc = NovaAccessibility.instance
+        if (cleanSsid.isBlank()) {
+            return if (acc == null) "Wi-Fi panel khol diya hai. Network select karo." else "Wi-Fi panel khol diya hai."
+        }
+        val key = Prefs.activeKey(context)
+        if (acc != null && key.isNotEmpty() && PhoneInfoHelper.isOnline(context)) {
+            acc.startAgent(
+                goal = "Turn Wi-Fi ON if needed and connect to Wi-Fi network '$cleanSsid'. If a password dialog appears, ask_user with inputType='password' ('Iss Wi-Fi ka password kya hai?'), type the user's password into the password field, and tap Connect.",
+                key = key,
+                model = Prefs.activeModel(context),
+                provider = Prefs.aiProvider(context),
+                customBaseUrl = Prefs.customAiBaseUrl(context),
+                initialAppHint = "Settings",
+                extraContext = "ALLOW_INTERACTIVE_PASSWORD=true",
+                initialSpeech = "$cleanSsid Wi-Fi se connect kar raha hoon"
+            )
+            return "$cleanSsid Wi-Fi se connect kar raha hoon."
+        }
+        return "Wi-Fi settings khol di hain — $cleanSsid select karke connect karo."
+    }
+
+    fun connectBluetooth(context: Context, deviceName: String): String {
+        val cleanDevice = deviceName.trim()
+        openPanelOrSetting(context, Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS, "Bluetooth Settings")
+        val acc = NovaAccessibility.instance
+        if (cleanDevice.isBlank()) {
+            return "Bluetooth settings khol di hain. Apna device tap karo."
+        }
+        val key = Prefs.activeKey(context)
+        if (acc != null && key.isNotEmpty() && PhoneInfoHelper.isOnline(context)) {
+            acc.startAgent(
+                goal = "Turn Bluetooth ON if needed and connect to paired Bluetooth device matching '$cleanDevice' on screen.",
+                key = key,
+                model = Prefs.activeModel(context),
+                provider = Prefs.aiProvider(context),
+                customBaseUrl = Prefs.customAiBaseUrl(context),
+                initialAppHint = "Settings",
+                initialSpeech = "$cleanDevice se Bluetooth connect kar raha hoon"
+            )
+            return "$cleanDevice se connect kar raha hoon."
+        }
+        return "Bluetooth settings khol di hain — $cleanDevice tap karke connect karo."
+    }
+
     private fun openPanelOrSetting(context: Context, primaryAction: String, secondaryAction: String, label: String): String {
         for (act in listOf(primaryAction, secondaryAction, Settings.ACTION_SETTINGS)) {
             try {

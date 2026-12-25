@@ -751,7 +751,7 @@ object NovaOrchestrator {
                         val customUrl = Prefs.customAiBaseUrl(context)
                         val latch = CountDownLatch(1)
                         var uiOk = false
-                        var uiMsg = "Screen kaam finish nahi ho paya."
+                        var uiMsg = "Screen par poora nahi ho paya, ek baar dekh lo."
                         val heuristicPlan = buildHeuristicAutopilotPlan(goal, appIdx.apps)
                         acc.startAgent(
                             goal = goal,
@@ -777,8 +777,7 @@ object NovaOrchestrator {
                             }
                             latch.await(500, TimeUnit.MILLISECONDS)
                         }
-                        val label = appHint.ifEmpty { "Screen Agent" }
-                        outputs.add("${outputs.size + 1}. $label: $uiMsg")
+                        outputs.add(uiMsg)
                         NovaState.recordAgentStep(step.agent.displayName, step.action, if (uiOk) "COMPLETED" else "FINISHED", uiMsg.take(120))
                     }
                 }

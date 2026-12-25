@@ -27,8 +27,8 @@ class VirtualCursorOverlay @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     companion object {
-        const val AUTO_HIDE_AFTER_ACTION_MS = 650L
-        private const val HARD_WATCHDOG_MS = 950L
+        const val AUTO_HIDE_AFTER_ACTION_MS = 500L
+        private const val HARD_WATCHDOG_MS = 850L
     }
 
     private var cursorX: Float = -1f

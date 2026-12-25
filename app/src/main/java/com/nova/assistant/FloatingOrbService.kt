@@ -842,6 +842,7 @@ class FloatingOrbService : Service() {
                     confirmCard?.visibility = View.GONE
                     inputTitleTv?.text = when (NovaState.autopilotWaitingInputType) {
                         "otp" -> "OTP Required — Autopilot Paused"
+                        "password" -> "Password Required — Autopilot Paused"
                         "confirm" -> "Confirmation Required"
                         else -> "User Input Required"
                     }
@@ -849,10 +850,10 @@ class FloatingOrbService : Service() {
                     if (lastInputPromptRendered != promptTxt) {
                         lastInputPromptRendered = promptTxt
                         inputEditText?.setText("")
-                        inputEditText?.inputType = if (NovaState.autopilotWaitingInputType == "otp") {
-                            InputType.TYPE_CLASS_NUMBER
-                        } else {
-                            InputType.TYPE_CLASS_TEXT
+                        inputEditText?.inputType = when (NovaState.autopilotWaitingInputType) {
+                            "otp" -> InputType.TYPE_CLASS_NUMBER
+                            "password" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                            else -> InputType.TYPE_CLASS_TEXT
                         }
                     }
                     val wantFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN

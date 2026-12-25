@@ -895,10 +895,15 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.rowBatterySetup).setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Vivo / Xiaomi Background Guide")
+                .setTitle("Vivo T3 / OriginOS 6 Keep-Alive Checklist")
                 .setMessage(NovaDiagnostics.vivoSetupInstructions())
-                .setPositiveButton("Open Settings") { _, _ ->
+                .setPositiveButton("1-Tap Keep-Alive Settings") { _, _ ->
                     Toast.makeText(this, NovaDiagnostics.openOemBackgroundSettings(this), Toast.LENGTH_LONG).show()
+                }
+                .setNeutralButton("Battery Unrestricted") { _, _ ->
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                    }
                 }
                 .setNegativeButton("Close", null)
                 .show()
@@ -1050,8 +1055,15 @@ class MainActivity : AppCompatActivity() {
                 Manifest.permission.CALL_PHONE,
                 Manifest.permission.SEND_SMS
             ).forEach { if (!granted(it)) need += it }
-            if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
-                need += Manifest.permission.POST_NOTIFICATIONS
+            if (Build.VERSION.SDK_INT >= 33) {
+                if (!granted(Manifest.permission.POST_NOTIFICATIONS)) need += Manifest.permission.POST_NOTIFICATIONS
+                if (!granted(Manifest.permission.READ_MEDIA_IMAGES)) need += Manifest.permission.READ_MEDIA_IMAGES
+            } else {
+                if (!granted(Manifest.permission.READ_EXTERNAL_STORAGE)) need += Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) need += Manifest.permission.BLUETOOTH_CONNECT
+                if (!granted(Manifest.permission.BLUETOOTH_SCAN)) need += Manifest.permission.BLUETOOTH_SCAN
             }
             if (need.isNotEmpty()) {
                 extraPermsLauncher.launch(need.toTypedArray())

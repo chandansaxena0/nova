@@ -25,12 +25,13 @@ data class AutopilotPlan(
  */
 object Resolver {
 
-    // Strictly unmistakable offline hardware/system shortcuts only — everything else goes to Gemini 4 Hydrogen AI Brain!
+    // Crisp offline hardware/system shortcuts & direct screen/TV tools stay fast & local.
     private val ONE_STEP_SAFE_KINDS = setOf(
         Kind.FLASHLIGHT, Kind.CONNECTIVITY, Kind.TIMER, Kind.ALARM, Kind.REMINDER,
         Kind.DATE_TIME, Kind.PHONE_INFO, Kind.MUSIC_CONTROL,
         Kind.PRIVACY_PAUSE, Kind.EMERGENCY, Kind.OPEN_SETTINGS,
-        Kind.CLIPBOARD, Kind.CALL_CONTROL, Kind.MISSED_CALL, Kind.FOCUS_MODE
+        Kind.CLIPBOARD, Kind.CALL_CONTROL, Kind.MISSED_CALL, Kind.FOCUS_MODE,
+        Kind.SCREEN_ANALYZE, Kind.SCREEN_TRANSLATE, Kind.SCREEN_REPLY, Kind.SMART_TV
     )
 
     /**
@@ -52,10 +53,16 @@ object Resolver {
             return needsAi(local)
         }
 
+        if (local.kind == Kind.DEVICE_ACTION && local.query == "photo_find_share") {
+            return true
+        }
+        if (local.kind in ONE_STEP_SAFE_KINDS) return false
+        if (VoiceIntentRepair.repair(rawText, installedApps).isDeictic) return true
+        if (local.kind == Kind.DEVICE_ACTION) return false
+
         // Unified multi-step app-interaction phrases MUST go to AI Autopilot Planner even if
         // CommandParser partially guessed OPEN / SEARCH / PLAY / WEB_AUTOMATE / TRAVEL_PLAN
         if (NovaOrchestrator.isUnifiedAutopilotSentence(lower)) return true
-        if (VoiceIntentRepair.repair(rawText, installedApps).isDeictic) return true
 
         // Multi-sentence or rich multi-clause rambling commands with app/action intent
         val wordCount = lower.split(Regex("\\s+")).count { it.isNotBlank() }
@@ -82,8 +89,7 @@ object Resolver {
             return wordCount >= 4 || hasMultiClause
         }
 
-        if (local.kind in ONE_STEP_SAFE_KINDS) return false
-        // Natural multi-word Hinglish/English speech (4+ words) always goes to Gemini 4 Hydrogen first
+        // Natural multi-word Hinglish/English speech (4+ words) goes to Gemini 3.5 Flash-Lite
         if (wordCount >= 4) return true
         return needsAi(local)
     }
@@ -148,8 +154,12 @@ object Resolver {
         val refusalPhrases = listOf(
             "can't automatically", "cannot automatically", "unable to automatically",
             "can't post comments", "cannot post comments", "can't interact with",
-            "cannot interact with", "don't have the ability", "do not have the ability",
-            "as an ai", "main comment nahi kar sakta", "auto comment nahi"
+            "cannot interact with", "can't control apps", "cannot control apps",
+            "can't control your phone", "cannot control your phone",
+            "can't like", "cannot like", "can't follow", "cannot follow",
+            "can't comment", "cannot comment", "don't have the ability",
+            "do not have the ability", "as an ai", "main comment nahi kar sakta",
+            "auto comment nahi"
         )
         if (refusalPhrases.any { low.contains(it) }) return true
 

@@ -135,6 +135,14 @@ class NovaNotificationListener : NotificationListenerService() {
             return AUTO_REPLY_LOOP_MARKERS.any { m.contains(it) }
         }
 
+        fun isWhatsAppCancelCommand(spoken: String): Boolean {
+            val low = HinglishConverter.toHinglish(spoken).trim().lowercase(Locale.ROOT)
+            if (low.isEmpty()) return true
+            return low in setOf("no", "nahi", "cancel", "skip", "chhodo", "chodo", "mat bhejo", "rehne do", "rhne do", "stop") ||
+                low.contains("mat bhejo") || low.contains("chhodo") || low.contains("cancel") ||
+                low.contains("skip") || low.contains("rehne do") || low.contains("nahi bhejna")
+        }
+
         data class RemoteTriggerDecision(
             val shouldDispatch: Boolean,
             val commandText: String = "",
@@ -449,7 +457,7 @@ class NovaNotificationListener : NotificationListenerService() {
             }
         }
 
-        if (isNewKey && ListenService.running && !Prefs.privacyPaused(this) &&
+        if (isNewKey && !isWhatsAppPackage(pkg) && ListenService.running && !Prefs.privacyPaused(this) &&
             Prefs.headsetReadNotifs(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)
         ) {
             val safeBody = maskOtp(HinglishConverter.toHinglish(text)).take(80)
@@ -479,13 +487,19 @@ class NovaNotificationListener : NotificationListenerService() {
     }
 
     private fun processWhatsAppAutomation(chatMsg: ChatMessage, isGroup: Boolean) {
-        if (isGroup) return // Hard block: never auto-reply or remote-trigger on group chats
+        if (isGroup) return // Hard block: never record, ask-reply, auto-reply, or trigger on group chats
+        if (isSystemOrSelfNotification(chatMsg.sender, chatMsg.messageText)) return
+        if (isLikelyAutoReplyLoop(chatMsg.messageText)) return
+
         val now = System.currentTimeMillis()
         val dedupHash = "${chatMsg.sender.lowercase(Locale.ROOT)}|${chatMsg.messageText.trim()}"
         val prevAt = recentDispatchedHashes[dedupHash]
         if (prevAt != null && now - prevAt < 8_000L) return
         recentDispatchedHashes[dedupHash] = now
 
+        val cleanSender = HinglishConverter.toHinglish(chatMsg.sender).trim()
+        val cleanMsg = HinglishConverter.toHinglish(chatMsg.messageText).trim()
+        NovaState.recordWhatsAppIncoming(cleanSender, cleanMsg)
         val appCtx = applicationContext
 
         // 1) Opt-in WhatsApp Remote Command Trigger (1:1 trusted senders only)
@@ -505,7 +519,7 @@ class NovaNotificationListener : NotificationListenerService() {
                     val contacts = Contacts.listDisplayNames(appCtx)
                     val repaired = VoiceIntentRepair.repair(remoteDecision.commandText, idx.apps, contacts)
                     val parser = CommandParser(idx)
-                    val badgeTitle = if (repaired.badgeText.isNotBlank()) repaired.badgeText else "WhatsApp Trigger (${chatMsg.sender})"
+                    val badgeTitle = if (repaired.badgeText.isNotBlank()) repaired.badgeText else "WhatsApp Trigger ($cleanSender)"
                     FloatingOrbService.postBubble(
                         appCtx,
                         badgeTitle,
@@ -523,7 +537,7 @@ class NovaNotificationListener : NotificationListenerService() {
             return
         }
 
-        // 2) Opt-in WhatsApp Away Auto-Reply Mode (Strictly 1:1 personal chats only)
+        // 2) Opt-in WhatsApp Away Auto-Reply Mode (Strictly 1:1 personal chats only, zero AI tag)
         val awayDecision = evaluateAwayAutoReply(
             pkg = chatMsg.pkg,
             sender = chatMsg.sender,
@@ -538,24 +552,82 @@ class NovaNotificationListener : NotificationListenerService() {
             thread {
                 runCatching {
                     val customHint = Prefs.whatsappAwayCustomMessage(appCtx)
+                    val recentHistory = NovaState.getWhatsAppHistory(cleanSender)
                     val userPrompt = buildString {
-                        append("Sender: ").append(HinglishConverter.toHinglish(chatMsg.sender)).append('\n')
-                        append("Message: ").append(HinglishConverter.toHinglish(chatMsg.messageText)).append('\n')
+                        append("Sender: ").append(cleanSender).append('\n')
+                        if (recentHistory.isNotEmpty()) {
+                            append("Recent messages:\n")
+                            recentHistory.takeLast(5).forEach { append("- ").append(it).append('\n') }
+                        } else {
+                            append("Message: ").append(cleanMsg).append('\n')
+                        }
                         if (customHint.isNotBlank()) append("User status note: ").append(customHint).append('\n')
                     }
-                    val sys = "You are Nova answering on WhatsApp while the user is in Away Mode. Write ONE short, warm, polite Hinglish reply (max 22 words, Roman script, zero markdown, never promise payments or OTPs)."
+                    val sys = "You are texting on WhatsApp as the user themselves in warm Roman Hinglish. Write ONE short casual human reply (under 18 words, ZERO tags like [Nova Auto-Reply], zero quotes, zero Devanagari, never promise payments or OTPs)."
                     val aiReply = if (PhoneInfoHelper.isOnline(appCtx) && Prefs.hasAi(appCtx)) {
-                        GeminiClient.askWithAgentPrompt(appCtx, sys, userPrompt, keepContext = false, maxTokens = 90)
+                        GeminiClient.askWithAgentPrompt(appCtx, sys, userPrompt, keepContext = false, maxTokens = 80)
                     } else ""
-                    val cleanBody = if (aiReply.isBlank() || aiReply.startsWith("Gemini error") || aiReply.startsWith("No AI key")) {
-                        customHint.ifBlank { "Abhi phone se thoda door hoon, thodi der mein reply karta hoon." }
+                    val rawBody = if (aiReply.isBlank() || aiReply.startsWith("Gemini error") || aiReply.startsWith("No AI key")) {
+                        customHint.ifBlank { "Abhi thoda busy hoon yaar, thodi der mein text karta hoon." }
                     } else {
                         aiReply.trim()
                     }
-                    val finalReply = "[Nova Auto-Reply] $cleanBody"
+                    val finalReply = GeminiClient.cleanHumanWhatsAppReply(rawBody)
                     val sendStatus = sendInlineReply(appCtx, chatMsg, finalReply)
                     NovaState.recordAgentStep("WhatsAppAway", chatMsg.sender, "REPLIED", sendStatus.take(120))
                 }
+            }
+            return
+        }
+
+        // 3) Interactive Ask-User-First 1:1 WhatsApp Assistant
+        if (!ActionExecutor.hasActivePending() &&
+            !NovaAccessibility.agentRunning &&
+            !NovaState.autopilotActive &&
+            androidx.core.content.ContextCompat.checkSelfPermission(appCtx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            val safeSnippet = maskOtp(cleanMsg).take(120)
+            val prompt = "$cleanSender ne WhatsApp par pucha hai: '$safeSnippet'. Kya reply bhejun?"
+            ActionExecutor.pending = ActionExecutor.PendingConfirmation(
+                prompt = prompt,
+                onConfirm = {
+                    val history = NovaState.getWhatsAppHistory(cleanSender)
+                    val reply = GeminiClient.craftWhatsAppHumanReply(
+                        context = appCtx,
+                        sender = cleanSender,
+                        recentHistory = history,
+                        incomingMsg = cleanMsg,
+                        userInstruction = "Haan, theek hai bol do"
+                    )
+                    sendInlineReply(appCtx, chatMsg, reply)
+                    "$cleanSender ko bhej diya: $reply"
+                },
+                onChoice = { spoken ->
+                    if (isWhatsAppCancelCommand(spoken)) {
+                        "Theek hai, reply cancel kar diya."
+                    } else {
+                        val history = NovaState.getWhatsAppHistory(cleanSender)
+                        val reply = GeminiClient.craftWhatsAppHumanReply(
+                            context = appCtx,
+                            sender = cleanSender,
+                            recentHistory = history,
+                            incomingMsg = cleanMsg,
+                            userInstruction = spoken
+                        )
+                        sendInlineReply(appCtx, chatMsg, reply)
+                        NovaState.recordAgentStep("WhatsAppInteractive", cleanSender, "REPLIED", reply.take(120))
+                        "$cleanSender ko bhej diya: $reply"
+                    }
+                },
+                onCancel = { "Theek hai, reply cancel kar diya." }
+            )
+            runCatching {
+                androidx.core.content.ContextCompat.startForegroundService(
+                    appCtx,
+                    Intent(appCtx, ListenService::class.java)
+                        .setAction(ListenService.ACTION_ASK_AND_LISTEN)
+                        .putExtra("message", prompt)
+                )
             }
         }
     }

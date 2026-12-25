@@ -60,7 +60,7 @@ object VoiceIntentRepair {
         "Ashke", "PhonePe", "Swiggy", "Spotify", "Naukri", "YouTube",
         "WhatsApp", "Instagram", "Zomato", "Paytm", "Blinkit", "Zepto",
         "Hotstar", "JioSaavn", "Google", "Chrome", "Biryani", "MrBeast",
-        "Roblox", "Telegram", "Gmail"
+        "Roblox", "Telegram", "Gmail", "Techno", "Gamerz"
     )
 
     private val PROTECTED_TOKENS = setOf(
@@ -76,7 +76,8 @@ object VoiceIntentRepair {
         "away", "mode", "remote", "trigger", "flashlight", "wifi", "bluetooth",
         "battery", "volume", "weather", "mausam", "news", "story", "joke", "shayari",
         "train", "status", "check", "cancel", "confirm", "stop", "ruko", "pause",
-        "number", "handle", "avengers", "tony", "stark", "sheru", "bhai", "amit", "rahul"
+        "number", "handle", "avengers", "tony", "stark", "sheru", "bhai", "amit", "rahul",
+        "techno", "gamerz", "mrbeast", "selfie", "photo", "camera", "gallery", "shutter"
     )
 
     private val STRONG_PIVOT_REGEX = Regex(
@@ -114,6 +115,7 @@ object VoiceIntentRepair {
         Regex("""\b(insta\s+gram)\b""", RegexOption.IGNORE_CASE) to "Instagram",
         Regex("""\b(whats\s+app|what'?s\s+up|what\s+app|wats\s+app)\b""", RegexOption.IGNORE_CASE) to "WhatsApp",
         Regex("""\b(mr\.?\s*beast|mister\s+beast|mister\s+bist|mr\s+bist)\b""", RegexOption.IGNORE_CASE) to "MrBeast",
+        Regex("""\b(tecno\s+camon|techno\s+camon|techno\s+gamers?|tecno\s+gamers?)\b""", RegexOption.IGNORE_CASE) to "Techno Gamerz",
         Regex("""\b(play\s+store)\b""", RegexOption.IGNORE_CASE) to "Play Store",
         Regex("""\b(phone\s+pe|phone\s+pay|fome\s*pe)\b""", RegexOption.IGNORE_CASE) to "PhonePe",
         Regex("""\b(google\s+pay|g\s+pay)\b""", RegexOption.IGNORE_CASE) to "Google Pay",

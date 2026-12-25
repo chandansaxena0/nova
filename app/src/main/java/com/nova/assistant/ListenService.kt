@@ -83,6 +83,7 @@ class ListenService : Service(), VoskListener {
         const val ACTION_STOP_SERVICE = "com.nova.assistant.STOP"
         const val ACTION_STOP_AGENT = "com.nova.assistant.STOP_AGENT"
         const val ACTION_SPEAK_ALERT = "com.nova.assistant.SPEAK_ALERT"
+        const val ACTION_ASK_AND_LISTEN = "com.nova.assistant.ASK_AND_LISTEN"
         const val ACTION_APPLY_SETTINGS = "com.nova.assistant.APPLY_SETTINGS"
 
         const val CH_LISTEN = "nova_listen"
@@ -352,12 +353,13 @@ class ListenService : Service(), VoskListener {
             return START_NOT_STICKY
         }
 
-        // 2) Never run if Privacy Mode is ON, or Wake is OFF (except explicit one-shot / live control listen)
+        // 2) Never run if Privacy Mode is ON, or Wake is OFF (except explicit one-shot / live control / interactive ask)
         val allowManual = action == ACTION_LISTEN_NOW ||
             action == ACTION_INTERRUPT_AND_LISTEN ||
             action == ACTION_START_LIVE_CONTROL ||
             action == ACTION_PAUSE_LIVE_CONTROL ||
-            action == ACTION_STOP_LIVE_CONTROL
+            action == ACTION_STOP_LIVE_CONTROL ||
+            action == ACTION_ASK_AND_LISTEN
         if (Prefs.privacyPaused(this) || (!Prefs.wake(this) && !allowManual)) {
             shutdownImmediately()
             return START_NOT_STICKY
@@ -404,7 +406,7 @@ class ListenService : Service(), VoskListener {
         if (!foregroundStarted) {
             try {
                 ServiceCompat.startForeground(
-                    this, NOTIF_ID, buildNotification("Nova v18.0 initializing wake engines..."),
+                    this, NOTIF_ID, buildNotification("Nova v25.0 initializing wake engines..."),
                     if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
                 )
                 foregroundStarted = true
@@ -422,6 +424,29 @@ class ListenService : Service(), VoskListener {
             loadEnginesAndStart()
         }
 
+        if (action == ACTION_ASK_AND_LISTEN) {
+            val promptMsg = intent.getStringExtra("message").orEmpty().trim()
+            main.post {
+                if (!running) return@post
+                stopAllRecognizers()
+                inCommandSession = true
+                isProcessingCommand = false
+                isSpeakingReply = false
+                requestAudioDucking()
+                resetSessionTimer()
+                if (promptMsg.isNotBlank()) {
+                    showOverlayPill(promptMsg)
+                    speakAndThen(promptMsg, cooldownMs = 240L) {
+                        if (running && inCommandSession && !isProcessingCommand && !isMicSuppressedByAutopilotOrSpeech()) {
+                            startCommandRecognizer()
+                        }
+                    }
+                } else if (!isMicSuppressedByAutopilotOrSpeech()) {
+                    startCommandRecognizer()
+                }
+            }
+            return stickyMode()
+        }
         if (action == ACTION_STOP_LIVE_CONTROL) {
             NovaState.setLiveControl(false, false)
             Prefs.setLiveHandsFreeMode(this, false)
@@ -760,13 +785,13 @@ class ListenService : Service(), VoskListener {
             val ack = if (Prefs.replyLanguage(this) == "english") "Yes, I'm listening." else "Ji haan, boliye."
             updateOverlayPill(ack)
             speakAndThen(ack, cooldownMs = 260L) {
-                if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply) {
+                if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply && !isMicSuppressedByAutopilotOrSpeech()) {
                     startCommandRecognizer()
                 }
             }
         } else {
             main.postDelayed({
-                if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply) {
+                if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply && !isMicSuppressedByAutopilotOrSpeech()) {
                     startCommandRecognizer()
                 }
             }, 140L)

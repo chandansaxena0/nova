@@ -151,6 +151,44 @@ class NovaAccessibility : AccessibilityService() {
 
             return null
         }
+
+        /**
+         * Pure-JVM 1-second YouTube Fast-Path query extractor.
+         * Extracts the search/video query from commands like "YouTube par MrBeast search karo",
+         * "Open YouTube and comment hi on MrBeast latest video", or "YouTube pe Techno Gamerz chalao".
+         */
+        fun extractYouTubeFastPathQuery(goal: String): String? {
+            val clean = HinglishConverter.toHinglish(goal).trim()
+            val low = clean.lowercase(Locale.ROOT)
+            if (!low.contains("youtube") && !low.contains("yt ")) return null
+            if (low.contains("youtube music")) return null
+            if (low.contains("is video par") || low.contains("this video") || low.contains("current video") ||
+                low.contains("my subscriptions") || low.contains("feed") && !low.contains("search")
+            ) {
+                return null
+            }
+
+            // 1) "search <query>" or "<query> search karo"
+            extractSearchQueryForFocusedInput(clean)?.let { q ->
+                if (q.isNotBlank()) return q
+            }
+
+            // 2) "YouTube par/pe <query> chalao/play/lagao/kholo/dekho"
+            val ytMedia = Regex(
+                """(?:youtube|yt)\s+(?:par|pe|per|mein|me|on)?\s*(?:open\s+karke\s+|khol\s+kar\s+|kholo\s+aur\s+)?(.+?)(?:\s+(?:chalao|play|bajao|lagao|search|dikhao|video|videos|song|songs|ke|ki|ka|latest|par|comment|like)|$)""",
+                RegexOption.IGNORE_CASE
+            ).find(clean)?.groupValues?.get(1)?.trim()
+            if (!ytMedia.isNullOrBlank()) {
+                val stripped = ytMedia
+                    .replace(Regex("""^(?:aur|and|open|kholo|khol|karo|comment\s+\S+\s+on|like\s+on)\s+""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\s+(?:ka|ki|ke|latest|video|videos|song|songs|karo|kardo)$""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                if (stripped.length >= 2 && stripped.lowercase(Locale.ROOT) !in setOf("youtube", "yt", "home", "shorts", "history", "subscriptions", "trending")) {
+                    return stripped
+                }
+            }
+            return null
+        }
     }
 
     private class Snap(
@@ -369,6 +407,48 @@ class NovaAccessibility : AccessibilityService() {
     /** Returns a privacy-filtered readable snapshot of visible UI elements (skips password fields). */
     fun captureReadableScreen(): String? =
         UiScreenMapper.captureLiveScreen(this)?.graph?.promptText ?: snapshot()?.text
+
+    /** Captures the live indexed Accessibility screen graph + node lookup for ScreenAnalyzer & Vision. */
+    fun captureLiveScreen(): UiScreenMapper.LiveCapture? =
+        UiScreenMapper.captureLiveScreen(this)
+
+    /**
+     * Waits ~1.2s for camera autofocus settle and automatically taps the shutter button
+     * across Vivo Camera, Google Camera, and AOSP Camera UIs.
+     */
+    fun captureCameraShutter(settleDelayMs: Long = 1200L, onCaptured: (Boolean) -> Unit = {}) {
+        thread {
+            Thread.sleep(settleDelayMs.coerceIn(700L, 2500L))
+            var clicked = false
+            for (attempt in 0 until 4) {
+                val root = rootInActiveWindow
+                if (root != null) {
+                    val shutter = findNode(root) { n ->
+                        if (!n.isVisibleToUser) return@findNode false
+                        val id = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                        val lbl = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                        val txt = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                        val matchesId = id.contains("shutter_button") || id.contains("photo_shutter") ||
+                            id.contains("camera_shutter") || id.endsWith("shutter") || id.contains("btn_shutter")
+                        val matchesText = lbl in setOf("capture", "take photo", "shutter", "take picture") ||
+                            txt in setOf("capture", "take photo", "shutter")
+                        matchesId || matchesText
+                    }
+                    if (shutter != null) {
+                        val r = Rect()
+                        shutter.getBoundsInScreen(r)
+                        clicked = click(shutter)
+                        if (!clicked && r.width() > 0 && r.height() > 0) {
+                            clicked = tap(r.exactCenterX(), r.exactCenterY())
+                        }
+                        if (clicked) break
+                    }
+                }
+                Thread.sleep(320)
+            }
+            main.post { onCaptured(clicked) }
+        }
+    }
 
     fun pauseAgent() {
         if (!agentRunning) return
@@ -593,9 +673,9 @@ class NovaAccessibility : AccessibilityService() {
                 if (initialAppHint.isNotBlank()) {
                     val launched = launchInitialTarget(appCtx, appIndex, initialAppHint, goal)
                     if (launched != null) {
-                        FloatingOrbService.postBubble(appCtx, "${launched.label} khol diya", "", 6000L)
+                        FloatingOrbService.postBubble(appCtx, "${launched.label} khol diya", "", 5000L)
                         history.add("step 0: opened initial app ${launched.label}")
-                        Thread.sleep(1150)
+                        Thread.sleep(320)
                     } else {
                         val fallbackUrl = guessWebUrlForService(initialAppHint) ?: NovaOrchestrator.extractWebsiteTarget(goal).ifBlank { null }
                         if (fallbackUrl != null) {
@@ -618,11 +698,12 @@ class NovaAccessibility : AccessibilityService() {
                 var prevTapX = -1f
                 var prevTapY = -1f
                 var autoTypedFocusedQuery = false
+                var allowInteractivePasswordSession = extraContext.contains("ALLOW_INTERACTIVE_PASSWORD=true")
 
                 loop@ for (step in 1..MAX_AGENT_STEPS) {
                     if (delegatedToWeb) break@loop
                     while (agentPaused && !agentStop) {
-                        Thread.sleep(220)
+                        Thread.sleep(180)
                     }
                     if (agentStop) {
                         outcome = "Autopilot user ne rok diya."
@@ -641,24 +722,23 @@ class NovaAccessibility : AccessibilityService() {
                     // --- 1. OBSERVE ---
                     val initialLive = UiScreenMapper.captureLiveScreen(this)
                     if (initialLive == null) {
-                        Thread.sleep(600)
+                        Thread.sleep(280)
                         continue@loop
                     }
-                    // Give freshly launched native apps (e.g. Play Store/Spotify) one brief settle window
-                    // before firing Vision Fallback on an in-flight render frame.
                     val live = if (step <= 2 && sameScreenStreak == 0 && (initialLive.graph.interactiveCount < 4 || initialLive.graph.isLoading)) {
-                        Thread.sleep(550)
+                        Thread.sleep(220)
                         UiScreenMapper.captureLiveScreen(this) ?: initialLive
                     } else {
                         initialLive
                     }
                     val graph = live.graph
 
-                    // Strict Hard Security Stop Check (UPI PIN, Payment Confirmation, CVV, Netbanking, Passwords, Factory Reset)
+                    // Strict Hard Security Stop Check (UPI PIN, Payment Confirmation, CVV, Netbanking, Factory Reset)
                     val safety = SensitiveActionGuard.evaluateAutopilotScreen(
                         packageName = graph.packageName,
                         screenTitle = graph.screenTitle,
-                        screenText = graph.promptText
+                        screenText = graph.promptText,
+                        allowInteractiveLoginPassword = allowInteractivePasswordSession
                     )
                     if (safety.risk != SensitiveActionGuard.AutopilotScreenRisk.SAFE) {
                         succeeded = (safety.risk == SensitiveActionGuard.AutopilotScreenRisk.CHECKOUT_PAYMENT_STOP)
@@ -743,23 +823,23 @@ class NovaAccessibility : AccessibilityService() {
                         sameScreenStreak++
                         if (sameScreenStreak == 3) {
                             if (graph.keyboardVisible) {
-                                FloatingOrbService.postBubble(appCtx, "Keyboard band karke screen check kar raha hoon...", "Stuck recovery", 5000L)
+                                FloatingOrbService.postBubble(appCtx, "Keyboard band karke dekh raha hoon...", "", 4000L)
                                 performGlobalAction(GLOBAL_ACTION_BACK)
                                 history.add("step $step: auto_recovery dismiss keyboard (screen unchanged 3 steps)")
                             } else {
-                                FloatingOrbService.postBubble(appCtx, "Niche scroll karke dekh raha hoon...", "Screen same thi", 5000L)
+                                FloatingOrbService.postBubble(appCtx, "Niche scroll karke dekh raha hoon...", "", 4000L)
                                 swipeDirection("down")
                                 history.add("step $step: auto_recovery scroll down (screen unchanged 3 steps)")
                             }
                             lastVisionForceStep = true
-                            waitForScreenSettle(graph.fingerprint, minMs = 500L, maxMs = 1200L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                             continue@loop
                         } else if (sameScreenStreak >= 4) {
-                            FloatingOrbService.postBubble(appCtx, "Ek step back karke try kar raha hoon", "Stuck recovery", 5000L)
+                            FloatingOrbService.postBubble(appCtx, "Ek step back karke try kar raha hoon", "", 4000L)
                             performGlobalAction(GLOBAL_ACTION_BACK)
                             sameScreenStreak = 0
                             history.add("step $step: auto_recovery back (stuck)")
-                            waitForScreenSettle(graph.fingerprint, minMs = 500L, maxMs = 1200L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                             continue@loop
                         }
                     } else {
@@ -777,8 +857,8 @@ class NovaAccessibility : AccessibilityService() {
                     val forceVision = lastVisionForceStep
                     lastVisionForceStep = false
                     val useVisionFallback = Build.VERSION.SDK_INT >= 30 &&
-                        (forceVision || graph.interactiveCount < 4 || sameScreenStreak >= 2) &&
-                        (System.currentTimeMillis() - lastVisionShotMs >= 1300L)
+                        (forceVision || graph.interactiveCount < 6 || sameScreenStreak >= 1) &&
+                        (System.currentTimeMillis() - lastVisionShotMs >= 800L)
 
                     val effectiveContext = buildString {
                         if (contextBlock.isNotBlank()) append(contextBlock).append('\n')
@@ -790,7 +870,7 @@ class NovaAccessibility : AccessibilityService() {
                     if (useVisionFallback) {
                         val b64 = captureScreenBase64Jpeg(graph.screenWidth, graph.screenHeight)
                         if (b64 != null) {
-                            FloatingOrbService.postBubble(appCtx, "Screen visually check kar raha hoon...", "Vision Fallback", 6000L)
+                            FloatingOrbService.postBubble(appCtx, "Screen visually check kar raha hoon...", "", 5000L)
                             answer = GeminiClient.agentStepWithVision(
                                 context = appCtx,
                                 goal = goal,
@@ -821,7 +901,7 @@ class NovaAccessibility : AccessibilityService() {
                         )
                     }
                     if (answer == null) {
-                        Thread.sleep(600)
+                        Thread.sleep(320)
                         continue@loop
                     }
 
@@ -840,7 +920,7 @@ class NovaAccessibility : AccessibilityService() {
                         if (rawAction == "scroll_up") "up" else "down"
                     }
                     val submit = answer.optBoolean("submit", false)
-                    val waitMs = answer.optLong("ms", answer.optLong("waitMs", 1500L)).coerceIn(450L, 5000L)
+                    val waitMs = answer.optLong("ms", answer.optLong("waitMs", 650L)).coerceIn(220L, 4000L)
                     val url = answer.optString("url").trim()
 
                     // Vision normalized coordinates (0..1000) or direct pixel coordinates
@@ -869,19 +949,19 @@ class NovaAccessibility : AccessibilityService() {
                             text.trim().ifBlank { extractSearchQueryForFocusedInput(goal) }
                         } else null
                         val editAcc = live.nodeLookup[loopFocusedEdit.id]
-                        if (!autoQuery.isNullOrBlank() && editAcc != null && !editAcc.isPassword) {
+                        if (!autoQuery.isNullOrBlank() && editAcc != null && (!editAcc.isPassword || allowInteractivePasswordSession)) {
                             autoTypedFocusedQuery = true
                             FloatingOrbService.hideCursor()
                             val statusLine = "$autoQuery search kar raha hoon"
-                            FloatingOrbService.postBubble(appCtx, statusLine, "", 7000L)
+                            FloatingOrbService.postBubble(appCtx, statusLine, "", 6000L)
                             NovaState.recordAgentStep("Autopilot", "step $step: loop_guard_type", "running", autoQuery)
                             history.add("step $step: loop_guard auto type_text node=${loopFocusedEdit.id} text=$autoQuery submit=true")
-                            typeIntoTarget(editAcc, autoQuery, submit = true)
+                            typeIntoTarget(editAcc, autoQuery, submit = true, allowPassword = allowInteractivePasswordSession)
                             prevTapAction = "type_text"
                             prevTapNodeId = loopFocusedEdit.id
                             prevTapX = -1f
                             prevTapY = -1f
-                            waitForScreenSettle(graph.fingerprint, minMs = 500L, maxMs = 1500L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                             continue@loop
                         } else {
                             val hint = "Search input [${loopFocusedEdit.id}] \"${loopFocusedEdit.label}\" is ALREADY focused — use type_text and submit, do NOT tap Search icon again"
@@ -898,10 +978,7 @@ class NovaAccessibility : AccessibilityService() {
                     val actionBadge = friendlyActionLabel(action, nodeId)
                     NovaState.updateAutopilotStatus(true, false, step, MAX_AGENT_STEPS, actionBadge, goal.take(80))
                     if (narration.isNotBlank()) {
-                        FloatingOrbService.postBubble(appCtx, narration, "", 9_000L)
-                        if (action != "done" && action != "ask_user") {
-                            speakProgressNonBlocking(appCtx, narration)
-                        }
+                        FloatingOrbService.postBubble(appCtx, narration, "", 7_000L)
                     }
                     NovaState.recordAgentStep("Autopilot", "step $step: $action", "running", narration.ifEmpty { nodeId })
                     history.add("step $step: $action node=$nodeId text=${text.take(36)} ($narration)")
@@ -919,9 +996,9 @@ class NovaAccessibility : AccessibilityService() {
                             val indexed = graph.findNode(nodeId)
                             if (indexed != null && indexed.adMarker && !goalMentionsAd) {
                                 history.add("Blocked tap on Sponsored/Ad card [$nodeId] — scrolling past to real result")
-                                FloatingOrbService.postBubble(appCtx, "Sponsored ad skip kar raha hoon", "", 5000L)
+                                FloatingOrbService.postBubble(appCtx, "Sponsored ad skip kar raha hoon", "", 4000L)
                                 swipeDirection("down")
-                                waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1200L)
+                                waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                                 continue@loop
                             }
                             val targetNode = indexed?.let { live.nodeLookup[it.id] }
@@ -932,10 +1009,10 @@ class NovaAccessibility : AccessibilityService() {
                             prevTapY = rect?.exactCenterY() ?: indexed?.cy?.toFloat() ?: tapY
                             if (rect != null) {
                                 FloatingOrbService.glideCursorClick(appCtx, rect.exactCenterX(), rect.exactCenterY())
-                                Thread.sleep(280)
+                                Thread.sleep(140)
                             } else if (tapX > 0f && tapY > 0f) {
                                 FloatingOrbService.glideCursorClick(appCtx, tapX, tapY)
-                                Thread.sleep(250)
+                                Thread.sleep(140)
                             }
                             val tapped = when {
                                 targetNode != null -> click(targetNode)
@@ -946,7 +1023,7 @@ class NovaAccessibility : AccessibilityService() {
                             if (!tapped && indexed != null) {
                                 tap(indexed.cx.toFloat(), indexed.cy.toFloat())
                             }
-                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1400L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "tap_xy" -> {
@@ -956,10 +1033,10 @@ class NovaAccessibility : AccessibilityService() {
                             prevTapY = tapY
                             if (tapX > 0f && tapY > 0f) {
                                 FloatingOrbService.glideCursorClick(appCtx, tapX, tapY)
-                                Thread.sleep(280)
+                                Thread.sleep(140)
                                 tap(tapX, tapY)
                             }
-                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1400L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "long_press" -> {
@@ -967,12 +1044,12 @@ class NovaAccessibility : AccessibilityService() {
                             val targetNode = indexed?.let { live.nodeLookup[it.id] }
                             val rect = indexed?.let { live.rectLookup[it.id] }
                             if (rect != null) {
-                                FloatingOrbService.flashTargetRect(appCtx, rect, "Hold", 300L)
-                                Thread.sleep(280)
+                                FloatingOrbService.flashTargetRect(appCtx, rect, "Hold", 220L)
+                                Thread.sleep(160)
                             }
                             if (targetNode != null) longPressNode(targetNode)
                             else if (tapX > 0f && tapY > 0f) longPressXY(tapX, tapY)
-                            waitForScreenSettle(graph.fingerprint, minMs = 500L, maxMs = 1300L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "type_text" -> {
@@ -984,11 +1061,11 @@ class NovaAccessibility : AccessibilityService() {
                                     ?: graph.nodes.firstOrNull { it.editable }
                                 target = fallbackEdit?.let { live.nodeLookup[it.id] }
                             }
-                            if (target != null && !target.isPassword) {
+                            if (target != null && (!target.isPassword || allowInteractivePasswordSession)) {
                                 autoTypedFocusedQuery = true
-                                typeIntoTarget(target, text, submit)
+                                typeIntoTarget(target, text, submit, allowPassword = allowInteractivePasswordSession)
                             }
-                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1300L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "scroll" -> {
@@ -1001,7 +1078,7 @@ class NovaAccessibility : AccessibilityService() {
                                 "right" -> FloatingOrbService.glideCursorSwipe(appCtx, sw * 0.22f, sh * 0.5f, sw * 0.78f, sh * 0.5f)
                                 else -> FloatingOrbService.glideCursorSwipe(appCtx, sw * 0.5f, sh * 0.72f, sw * 0.5f, sh * 0.30f)
                             }
-                            Thread.sleep(220)
+                            Thread.sleep(120)
                             val ok = when (direction) {
                                 "up" -> live.nodeLookup.values.firstOrNull { it.isScrollable }
                                     ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == true
@@ -1010,7 +1087,7 @@ class NovaAccessibility : AccessibilityService() {
                                 else -> false
                             }
                             if (!ok) swipeDirection(direction)
-                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "enter" -> {
@@ -1019,24 +1096,24 @@ class NovaAccessibility : AccessibilityService() {
                             if (Build.VERSION.SDK_INT >= 30 && n != null) {
                                 n.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
                             }
-                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1200L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "back" -> {
                             performGlobalAction(GLOBAL_ACTION_BACK)
-                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "home" -> {
                             performGlobalAction(GLOBAL_ACTION_HOME)
-                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1100L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "open_app" -> {
                             val hit = openAppByName(appIndex, appArg)
                             if (hit != null) {
-                                FloatingOrbService.postBubble(appCtx, "${hit.label} open ho gaya!", "", 7000L)
-                                Thread.sleep(1100)
+                                FloatingOrbService.postBubble(appCtx, "${hit.label} open ho gaya!", "", 5000L)
+                                Thread.sleep(320)
                             } else {
                                 val fallbackUrl = guessWebUrlForService(appArg)
                                 if (fallbackUrl != null) {
@@ -1064,7 +1141,7 @@ class NovaAccessibility : AccessibilityService() {
                         "share_last_image" -> {
                             val shared = shareLatestSavedImage(appIndex, text)
                             history.add("share_last_image result=$shared target=$text")
-                            Thread.sleep(1300)
+                            Thread.sleep(380)
                         }
 
                         "skip_ad" -> {
@@ -1074,20 +1151,23 @@ class NovaAccessibility : AccessibilityService() {
                             if (node != null) click(node)
                             else if (tapX > 0f && tapY > 0f) tap(tapX, tapY)
                             else performGlobalAction(GLOBAL_ACTION_BACK)
-                            Thread.sleep(750)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "wait" -> {
-                            val waitMsg = narration.ifBlank { "Thoda time lag raha hai, check kar raha hoon..." }
-                            FloatingOrbService.postBubble(appCtx, waitMsg, "Loading...", waitMs + 2500L)
+                            val waitMsg = narration.ifBlank { "Thoda wait kar raha hoon..." }
+                            FloatingOrbService.postBubble(appCtx, waitMsg, "", waitMs + 1500L)
                             Thread.sleep(waitMs)
                         }
 
                         "ask_user" -> {
                             val prompt = HinglishConverter.toHinglish(
-                                answer.optString("prompt").ifBlank { narration }.ifBlank { "Aage badhne ke liye input ya OTP bata dijiye..." }
+                                answer.optString("prompt").ifBlank { narration }.ifBlank { "Aage badhne ke liye input batao" }
                             )
                             val inputType = answer.optString("inputType", "otp").lowercase(Locale.ROOT)
+                            if (inputType == "password") {
+                                allowInteractivePasswordSession = true
+                            }
                             pendingUserInputValue = null
                             pendingUserInputCancelled = false
 
@@ -1098,16 +1178,15 @@ class NovaAccessibility : AccessibilityService() {
                                 onInput = { v -> submitUserInput(v) },
                                 onCancel = { cancelUserInput() }
                             )
-                            // Also allow voice/chat response in Nova
                             ActionExecutor.pending = ActionExecutor.PendingConfirmation(
                                 prompt = prompt,
                                 onConfirm = {
                                     submitUserInput("yes")
-                                    "Confirmed! Resume kar raha hoon."
+                                    "Theek hai, aage badh raha hoon."
                                 },
                                 onChoice = { spoken ->
                                     submitUserInput(spoken)
-                                    "Input mil gaya, resume kar raha hoon."
+                                    "Mil gaya, resume kar raha hoon."
                                 },
                                 onCancel = {
                                     cancelUserInput()
@@ -1119,7 +1198,7 @@ class NovaAccessibility : AccessibilityService() {
 
                             val deadline = System.currentTimeMillis() + 90_000L
                             while (pendingUserInputValue == null && !pendingUserInputCancelled && !agentStop && System.currentTimeMillis() < deadline) {
-                                Thread.sleep(250)
+                                Thread.sleep(220)
                             }
                             ActionExecutor.pending = null
                             NovaState.clearInputPrompt()
@@ -1128,27 +1207,27 @@ class NovaAccessibility : AccessibilityService() {
                             val provided = pendingUserInputValue
                             if (agentStop || pendingUserInputCancelled || provided.isNullOrBlank()) {
                                 outcome = if (pendingUserInputCancelled) {
-                                    "User ne input cancel kar diya — screen par pause kar diya hai."
+                                    "User ne cancel kar diya, screen yahin roki hai."
                                 } else {
-                                    "Input timeout (90s) — screen yahin chhod di hai."
+                                    "Input nahi mila, screen yahin roki hai."
                                 }
                                 break@loop
                             }
 
                             val mask = SensitiveActionGuard.shouldMaskInputInLogs(inputType, prompt, provided)
-                            history.add("step $step: ask_user resolved=${if (mask) "[USER_OTP_PROVIDED]" else provided}")
-                            // If a target nodeId or editable field is visible for OTP/text, enter it immediately or pass to next Think step
+                            history.add("step $step: ask_user resolved=${if (mask) "[USER_INPUT_PROVIDED]" else provided}")
+                            val allowPwdTarget = (inputType == "password") || allowInteractivePasswordSession
                             val otpTarget = graph.findNode(nodeId)?.let { live.nodeLookup[it.id] }
                                 ?: graph.nodes.firstOrNull { it.editable && it.focused }?.let { live.nodeLookup[it.id] }
-                                ?: if (inputType == "otp") graph.nodes.firstOrNull { it.editable }?.let { live.nodeLookup[it.id] } else null
-                            if (otpTarget != null && !otpTarget.isPassword) {
-                                typeIntoTarget(otpTarget, provided, submit = false)
-                                transientUserPromptNote = "User provided input ($inputType) and it was typed into the field; verify and tap Continue/Verify if needed."
+                                ?: if (inputType == "otp" || inputType == "password") graph.nodes.firstOrNull { it.editable }?.let { live.nodeLookup[it.id] } else null
+                            if (otpTarget != null && (!otpTarget.isPassword || allowPwdTarget)) {
+                                typeIntoTarget(otpTarget, provided, submit = (inputType == "password"), allowPassword = allowPwdTarget)
+                                transientUserPromptNote = "User provided input ($inputType) and it was typed into the field; verify and tap Connect/Continue/Verify if needed."
                             } else {
-                                transientUserPromptNote = "EPHEMERAL USER INPUT ($inputType): \"$provided\" — use this immediately on the current screen."
+                                transientUserPromptNote = "EPHEMERAL USER INPUT ($inputType): \"$provided\" — enter this now on the current screen."
                             }
-                            FloatingOrbService.postBubble(appCtx, "Input mil gaya! Aage badh raha hoon...", "", 6000L)
-                            waitForScreenSettle(graph.fingerprint, minMs = 450L, maxMs = 1200L)
+                            FloatingOrbService.postBubble(appCtx, "Mil gaya, aage badh raha hoon", "", 5000L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 180L, maxMs = 350L)
                         }
 
                         "ask_confirm" -> {
@@ -1157,7 +1236,7 @@ class NovaAccessibility : AccessibilityService() {
                             val sendRect = indexed?.let { live.rectLookup[it.id] }
                             val cx = sendRect?.exactCenterX() ?: tapX
                             val cy = sendRect?.exactCenterY() ?: tapY
-                            val confirmPrompt = narration.ifEmpty { "Sab ready hai! Final Send kar doon?" }
+                            val confirmPrompt = narration.ifEmpty { "Sab ready hai! Final bhej doon?" }
                             pendingConfirmSignal = null
 
                             ActionExecutor.pending = ActionExecutor.PendingConfirmation(
@@ -1184,15 +1263,15 @@ class NovaAccessibility : AccessibilityService() {
 
                             val deadline = System.currentTimeMillis() + 65_000L
                             while (pendingConfirmSignal == null && !agentStop && System.currentTimeMillis() < deadline) {
-                                Thread.sleep(250)
+                                Thread.sleep(220)
                             }
                             ActionExecutor.pending = null
 
                             if (agentStop || pendingConfirmSignal != true) {
                                 outcome = if (pendingConfirmSignal == false) {
-                                    "Aapke kehne par Send cancel kar diya — draft screen par ready hai."
+                                    "Aapke kehne par cancel kar diya."
                                 } else {
-                                    "Confirmation timeout — draft screen par ready chhod diya hai."
+                                    "Confirmation nahi mila, screen par pause kar diya hai."
                                 }
                                 break@loop
                             }
@@ -1201,29 +1280,30 @@ class NovaAccessibility : AccessibilityService() {
                             if (sendNode != null) clicked = click(sendNode)
                             if (!clicked && cx > 0f && cy > 0f) clicked = tap(cx, cy)
                             history.add("step $step: confirmed_send clicked=$clicked")
-                            FloatingOrbService.postBubble(appCtx, "Send kar raha hoon...", "Verify ho raha hai", 8000L)
-                            Thread.sleep(1600)
+                            FloatingOrbService.postBubble(appCtx, "Bhej raha hoon...", "", 6000L)
+                            waitForScreenSettle(graph.fingerprint, minMs = 220L, maxMs = 450L)
                         }
 
                         "done" -> {
                             succeeded = true
                             summaryTitle = HinglishConverter.toHinglish(
                                 answer.optString("summaryTitle").trim()
-                            ).ifBlank { "Kaam Poora Ho Gaya" }
+                            ).ifBlank { "Done" }
                             summaryBody = HinglishConverter.toHinglish(
                                 answer.optString("summaryBody").ifBlank { answer.optString("proof") }.ifBlank { narration }.trim()
                             )
                             val spoken = HinglishConverter.toHinglish(
                                 answer.optString("spokenReply").ifBlank { narration }.ifBlank { summaryBody }.trim()
-                            ).ifBlank { "Kaam poora ho gaya." }
-                            outcome = if (summaryBody.isNotBlank() && summaryBody != spoken) "$spoken — $summaryBody" else spoken
-                            speakProgressNonBlocking(appCtx, spoken)
+                            ).ifBlank { "Ho gaya!" }
+                            outcome = spoken
+                            speakProgressNonBlocking(appCtx, spoken, force = true)
                             break@loop
                         }
 
                         "fail" -> {
                             succeeded = false
-                            outcome = narration.ifBlank { "Screen par aage nahi badh paya." }
+                            outcome = narration.ifBlank { "Screen par aage nahi badh paya, ek baar dekh lo." }
+                            speakProgressNonBlocking(appCtx, outcome, force = true)
                             break@loop
                         }
                     }
@@ -1346,23 +1426,22 @@ class NovaAccessibility : AccessibilityService() {
     }
 
     /**
-     * Polls every ~220ms between [minMs] and [maxMs] until UI tree changes and finishes loading.
-     * Narrates calmly if screen stays loading past [maxMs].
+     * Polls every ~85ms between [minMs] and [maxMs] until UI tree changes and finishes loading.
      */
-    private fun waitForScreenSettle(prevFingerprint: Int, minMs: Long = 450L, maxMs: Long = 1400L) {
-        Thread.sleep(minMs.coerceAtLeast(300L))
-        val deadline = System.currentTimeMillis() + (maxMs - minMs).coerceAtLeast(200L)
+    private fun waitForScreenSettle(prevFingerprint: Int, minMs: Long = 180L, maxMs: Long = 350L) {
+        val safeMin = minMs.coerceIn(100L, 600L)
+        Thread.sleep(safeMin)
+        val deadline = System.currentTimeMillis() + (maxMs - safeMin).coerceAtLeast(80L)
         while (!agentStop && System.currentTimeMillis() < deadline) {
             val snap = UiScreenMapper.captureLiveScreen(this)
             if (snap != null && snap.graph.fingerprint != prevFingerprint && !snap.graph.isLoading) {
                 return
             }
-            Thread.sleep(220)
+            Thread.sleep(85)
         }
         val latest = UiScreenMapper.captureLiveScreen(this)
         if (latest?.graph?.isLoading == true) {
-            FloatingOrbService.postBubble(applicationContext, "Ek second, check kar raha hoon...", "Loading...", 5000L)
-            speakProgressNonBlocking(applicationContext, "Ek second, check kar raha hoon")
+            FloatingOrbService.postBubble(applicationContext, "Load ho raha hai...", "", 3500L)
         }
     }
 
@@ -1436,6 +1515,28 @@ class NovaAccessibility : AccessibilityService() {
 
     private fun launchInitialTarget(ctx: Context, index: AppIndex, appHint: String, goal: String): AppInfo? {
         val hintLower = appHint.trim().lowercase(Locale.ROOT)
+        // 1-Second YouTube Fast-Path: jump straight onto YouTube search results via ACTION_SEARCH
+        if (hintLower.contains("youtube") && !hintLower.contains("music")) {
+            val ytQuery = extractYouTubeFastPathQuery(goal)
+            val ytApp = index.byPackage("com.google.android.youtube") ?: AppInfo("YouTube", "com.google.android.youtube")
+            if (!ytQuery.isNullOrBlank()) {
+                val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                    setPackage(ytApp.pkg)
+                    putExtra(android.app.SearchManager.QUERY, ytQuery)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { ctx.startActivity(searchIntent) }.isSuccess) {
+                    return ytApp
+                }
+                val webFallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=${Uri.encode(ytQuery)}")).apply {
+                    setPackage(ytApp.pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (runCatching { ctx.startActivity(webFallback) }.isSuccess) {
+                    return ytApp
+                }
+            }
+        }
         // If user specifically mentions a domain (e.g. Naukri.com) and we are opening Chrome, open the URL directly in Chrome!
         if (hintLower.contains("chrome") || hintLower.contains("browser")) {
             val siteUrl = NovaOrchestrator.extractWebsiteTarget(goal)
@@ -1455,9 +1556,9 @@ class NovaAccessibility : AccessibilityService() {
 
     /**
      * Android 11+ Vision Fallback screenshot capture via AccessibilityService.takeScreenshot().
-     * Downscales cleanly to <= 1080px and returns JPEG Base64.
+     * Downscales cleanly to <= 1080px and returns JPEG Base64 (null gracefully on FLAG_SECURE).
      */
-    private fun captureScreenBase64Jpeg(screenWidth: Int, screenHeight: Int): String? {
+    fun captureScreenBase64Jpeg(screenWidth: Int = 1080, screenHeight: Int = 2400): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         lastVisionShotMs = System.currentTimeMillis()
         val latch = CountDownLatch(1)
@@ -1500,7 +1601,7 @@ class NovaAccessibility : AccessibilityService() {
                     }
                 }
             )
-            latch.await(2500, TimeUnit.MILLISECONDS)
+            latch.await(2000, TimeUnit.MILLISECONDS)
         }
         return encoded
     }
@@ -1552,29 +1653,40 @@ class NovaAccessibility : AccessibilityService() {
         return Snap(pkg, header, nodes, header.hashCode())
     }
 
-    private fun typeIntoTarget(node: AccessibilityNodeInfo, text: String, submit: Boolean): Boolean {
-        if (node.isPassword) return false
+    private fun typeIntoTarget(
+        node: AccessibilityNodeInfo,
+        text: String,
+        submit: Boolean,
+        allowPassword: Boolean = false
+    ): Boolean {
+        if (node.isPassword && !allowPassword) return false
         FloatingOrbService.hideCursor()
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        Thread.sleep(140)
+        Thread.sleep(90)
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        Thread.sleep(120)
-        // Clear existing non-hint text if present before typing new value
+        Thread.sleep(80)
+
+        // Always select-all & clear any existing non-hint text before entering new text
         val showingHint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
         val prevText = if (showingHint) "" else node.text?.toString().orEmpty()
         if (prevText.isNotEmpty() && prevText != text) {
+            val selAllArgs = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, prevText.length)
+            }
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selAllArgs)
             val clearArgs = Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
             }
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs)
-            Thread.sleep(90)
+            Thread.sleep(70)
         }
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         FloatingOrbService.hideCursor()
         var ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        Thread.sleep(180)
+        Thread.sleep(130)
         node.refresh()
         val afterHint = Build.VERSION.SDK_INT >= 26 && node.isShowingHintText
         val after = if (afterHint) "" else node.text?.toString().orEmpty()
@@ -1586,19 +1698,19 @@ class NovaAccessibility : AccessibilityService() {
             node.getBoundsInScreen(r)
             if (r.width() > 0 && r.height() > 0) {
                 tap(r.exactCenterX(), r.exactCenterY())
-                Thread.sleep(320)
+                Thread.sleep(220)
             }
             val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             cm.setPrimaryClip(android.content.ClipData.newPlainText("nova_type", text))
             val focusedTarget = rootInActiveWindow?.let { root ->
-                findNode(root) { it.isEditable && it.isFocused && !it.isPassword }
-                    ?: findNode(root) { it.isEditable && !it.isPassword }
+                findNode(root) { it.isEditable && it.isFocused && (!it.isPassword || allowPassword) }
+                    ?: findNode(root) { it.isEditable && (!it.isPassword || allowPassword) }
             } ?: node
             activeNode = focusedTarget
             focusedTarget.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             FloatingOrbService.hideCursor()
             ok = focusedTarget.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            Thread.sleep(140)
+            Thread.sleep(110)
             focusedTarget.refresh()
             val focusedHint = Build.VERSION.SDK_INT >= 26 && focusedTarget.isShowingHintText
             val afterFocused = if (focusedHint) "" else focusedTarget.text?.toString().orEmpty()
@@ -1611,7 +1723,7 @@ class NovaAccessibility : AccessibilityService() {
                     focusedTarget.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selArgs)
                 }
                 val pasteOk = focusedTarget.performAction(AccessibilityNodeInfo.ACTION_PASTE)
-                Thread.sleep(220)
+                Thread.sleep(160)
                 focusedTarget.refresh()
                 val afterPasteHint = Build.VERSION.SDK_INT >= 26 && focusedTarget.isShowingHintText
                 val afterPaste = if (afterPasteHint) "" else focusedTarget.text?.toString().orEmpty()
@@ -1619,13 +1731,15 @@ class NovaAccessibility : AccessibilityService() {
             }
         }
         if (ok && submit) {
-            Thread.sleep(260)
+            Thread.sleep(180)
             var sent = false
             if (Build.VERSION.SDK_INT >= 30) {
                 activeNode.refresh()
                 sent = activeNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
                 if (!sent) {
-                    val liveFocused = rootInActiveWindow?.let { r -> findNode(r) { it.isEditable && it.isFocused && !it.isPassword } }
+                    val liveFocused = rootInActiveWindow?.let { r ->
+                        findNode(r) { it.isEditable && it.isFocused && (!it.isPassword || allowPassword) }
+                    }
                     if (liveFocused != null && liveFocused != activeNode) {
                         sent = liveFocused.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
                     }
@@ -1640,8 +1754,8 @@ class NovaAccessibility : AccessibilityService() {
                         if (!n.isVisibleToUser || !n.isClickable) return@findNode false
                         val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
                         val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
-                        d in setOf("search", "go", "send", "done", "enter") ||
-                            t in setOf("search", "go", "send", "done") ||
+                        d in setOf("search", "go", "send", "done", "enter", "post") ||
+                            t in setOf("search", "go", "send", "done", "post") ||
                             d.contains("search")
                     }
                     if (imeKey != null) sent = click(imeKey)
@@ -1651,12 +1765,15 @@ class NovaAccessibility : AccessibilityService() {
                 val root = rootInActiveWindow
                 if (root != null) {
                     val btn = findNode(root) { n ->
-                        if (!n.isVisibleToUser || !n.isClickable || n.isPassword) return@findNode false
-                        val d = n.contentDescription?.toString()?.lowercase().orEmpty()
-                        val t = n.text?.toString()?.lowercase().orEmpty()
-                        d.contains("send") || d.contains("generate") || d.contains("submit") ||
-                            t in setOf("send", "search", "go", "submit", "generate", "create") ||
-                            d in setOf("search", "go", "create")
+                        if (!n.isVisibleToUser || !n.isClickable || (n.isPassword && !allowPassword)) return@findNode false
+                        val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                        val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                        val sid = n.viewIdResourceName?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
+                        d.contains("send") || d.contains("post") || d.contains("comment") ||
+                            d.contains("generate") || d.contains("submit") || d.contains("connect") ||
+                            t in setOf("send", "post", "comment", "search", "go", "submit", "generate", "create", "connect", "ok") ||
+                            d in setOf("search", "go", "create", "post") ||
+                            sid.contains("send_button") || sid.contains("post_button")
                     }
                     if (btn != null) sent = click(btn)
                 }
@@ -1723,6 +1840,16 @@ class NovaAccessibility : AccessibilityService() {
             clean.contains("naukri") -> index.byPackage("naukriApp.appModules.login")
             clean.contains("chrome") -> index.byPackage("com.android.chrome")
             clean.contains("phonepe") -> index.byPackage("com.phonepe.app")
+            clean.contains("gallery") || clean.contains("photos") || clean.contains("photo") ->
+                index.byPackage("com.vivo.gallery")
+                    ?: index.byPackage("com.google.android.apps.photos")
+                    ?: index.bestMatch("gallery")?.takeIf { it.second >= 0.60 }?.first
+                    ?: index.bestMatch("photos")?.takeIf { it.second >= 0.60 }?.first
+            clean.contains("camera") ->
+                index.byPackage("com.android.camera")
+                    ?: index.byPackage("com.vivo.camera")
+                    ?: index.bestMatch("camera")?.takeIf { it.second >= 0.62 }?.first
+            clean.contains("settings") -> index.byPackage("com.android.settings")
             else -> null
         } ?: index.bestMatch(Normalizer.key(clean))?.takeIf { it.second >= 0.62 }?.first
             ?: return null

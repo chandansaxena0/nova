@@ -556,7 +556,7 @@ object EditorialHubSheets {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
             }
-            listOf("Vol -" to "volume_down", "Up" to "up", "OK" to "ok", "Down" to "down", "Vol +" to "volume_up").forEach { (lbl, op) ->
+            listOf("Vol -" to "vol_down", "Up" to "up", "OK" to "ok", "Down" to "down", "Vol +" to "vol_up").forEach { (lbl, op) ->
                 val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     text = lbl
                     textSize = 11.5f
@@ -581,10 +581,10 @@ object EditorialHubSheets {
                     topMargin = dp(activity, 6)
                 }
             }
-            listOf("Mute" to "mute", "Home" to "home", "Back" to "back", "Power" to "power", "YouTube" to "launch_app:youtube").forEach { (lbl, cmd) ->
+            listOf("Mute" to "mute", "Play/Pause" to "play_pause", "Home" to "home", "Back" to "back", "Power" to "power_toggle").forEach { (lbl, cmd) ->
                 val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     text = lbl
-                    textSize = 11f
+                    textSize = 10.5f
                     cornerRadius = dp(activity, 12)
                     setPadding(dp(activity, 4), 0, dp(activity, 4), 0)
                     layoutParams = LinearLayout.LayoutParams(0, dp(activity, 42), 1f).apply { marginEnd = dp(activity, 4) }
@@ -601,10 +601,45 @@ object EditorialHubSheets {
             }
             box.addView(navRow)
 
+            val mediaRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(activity, 6)
+                }
+            }
+            listOf("Left" to "left", "Right" to "right", "TV Mic" to "voice_search", "YouTube" to "open_app:youtube", "Netflix" to "open_app:netflix").forEach { (lbl, cmd) ->
+                val b = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = lbl
+                    textSize = 10.5f
+                    cornerRadius = dp(activity, 12)
+                    setPadding(dp(activity, 4), 0, dp(activity, 4), 0)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(activity, 42), 1f).apply { marginEnd = dp(activity, 4) }
+                }
+                EditorialMotion.attachSpringPress(b)
+                b.setOnClickListener {
+                    val parts = cmd.split(":")
+                    thread {
+                        val res = SmartTvController.handleVoiceCommand(activity, parts[0], parts.getOrElse(1) { "" })
+                        Handler(Looper.getMainLooper()).post { statusBox.text = res }
+                    }
+                }
+                mediaRow.addView(b)
+            }
+            box.addView(mediaRow)
+
+            addFlatInputRow(activity, box, "6-digit TV Pair PIN (1-time pairing)...", "Pair PIN") { pin ->
+                if (pin.isNotBlank()) {
+                    thread {
+                        val res = SmartTvController.pairWithCode(activity, Prefs.tvIp(activity), Prefs.tvPort(activity), pin)
+                        Handler(Looper.getMainLooper()).post { statusBox.text = res }
+                    }
+                }
+            }
+
             addFlatInputRow(activity, box, "Type text or play on TV YouTube...", "Send TV") { q ->
                 if (q.isNotBlank()) {
                     thread {
-                        val res = SmartTvController.handleVoiceCommand(activity, "youtube_search", q)
+                        val res = SmartTvController.handleVoiceCommand(activity, "youtube_play", q)
                         Handler(Looper.getMainLooper()).post { statusBox.text = res }
                     }
                 }

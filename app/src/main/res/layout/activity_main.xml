@@ -33,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:fontFamily="@font/inter"
-                android:text="v23.0"
+                android:text="v25.0"
                 android:textColor="@color/nova_on_surface_variant"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -174,7 +174,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:fontFamily="@font/inter"
-                    android:text="gemini-4-hydrogen"
+                    android:text="gemini-3.5-flash-lite"
                     android:textColor="@color/nova_on_surface_variant"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -1467,7 +1467,7 @@ Chandan."
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:fontFamily="@font/inter"
-                            android:text="Local Encrypted Profile · v15.0 Ultra"
+                            android:text="Local Encrypted Profile · v25.0 Craft"
                             android:textColor="@color/nova_on_surface_variant"
                             android:textSize="12.5sp" />
                     </LinearLayout>
@@ -1480,16 +1480,11 @@ Chandan."
                         app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
-
                 <!-- Intelligence Section -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="24dp"
+                    android:layout_marginTop="20dp"
                     android:layout_marginBottom="8dp"
                     android:fontFamily="@font/inter"
                     android:text="Intelligence"
@@ -1497,10 +1492,13 @@ Chandan."
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <View
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_craft_card"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
 
                 <LinearLayout
                     android:id="@+id/rowAiModel"
@@ -1749,10 +1747,7 @@ Chandan."
                         app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                </LinearLayout>
 
                 <!-- Next-Gen Autonomous Studios & Tools -->
                 <TextView
@@ -1766,10 +1761,13 @@ Chandan."
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <View
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_craft_card"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
 
                 <LinearLayout
                     android:id="@+id/rowOpenImageStudio"
@@ -1865,7 +1863,8 @@ Chandan."
                     <TextView android:id="@+id/settingsAgentStatusValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Idle" android:textColor="@color/nova_primary" android:textSize="12.5sp" />
                     <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_chevron_right" app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
-                <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/nova_outline_variant" />
+
+                </LinearLayout>
 
                 <!-- Restored Direct RailRadar Live Train API Settings Section -->
                 <TextView
@@ -2755,10 +2754,13 @@ Chandan."
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <View
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_craft_card"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
 
                 <LinearLayout
                     android:id="@+id/rowPowerProfile"
@@ -2851,7 +2853,7 @@ Chandan."
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:fontFamily="@font/inter"
-                        android:text="Vivo / Xiaomi Background Guide"
+                        android:text="Vivo T3 / OriginOS 6 Keep-Alive Checklist"
                         android:textColor="@color/nova_on_surface"
                         android:textSize="14.5sp" />
 
@@ -2894,10 +2896,7 @@ Chandan."
                         app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                </LinearLayout>
 
                 <!-- Terracotta Warning Actions -->
                 <LinearLayout

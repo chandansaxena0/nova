@@ -251,6 +251,35 @@ object NovaState {
         notifyListeners()
     }
 
+    private val waIncomingBuffer = java.util.concurrent.ConcurrentHashMap<String, ArrayDeque<String>>()
+
+    fun recordWhatsAppIncoming(sender: String, message: String) {
+        val key = sender.trim().lowercase(java.util.Locale.ROOT)
+        val cleanMsg = message.trim()
+        if (key.isEmpty() || cleanMsg.isEmpty()) return
+        val q = waIncomingBuffer.getOrPut(key) { ArrayDeque(6) }
+        synchronized(q) {
+            if (q.lastOrNull() != cleanMsg) {
+                q.addLast(cleanMsg)
+                while (q.size > 5) q.removeFirst()
+            }
+        }
+    }
+
+    fun getWhatsAppHistory(sender: String): List<String> {
+        val key = sender.trim().lowercase(java.util.Locale.ROOT)
+        val q = waIncomingBuffer[key] ?: return emptyList()
+        return synchronized(q) { q.toList() }
+    }
+
+    fun clearWhatsAppHistory(sender: String? = null) {
+        if (sender.isNullOrBlank()) {
+            waIncomingBuffer.clear()
+        } else {
+            waIncomingBuffer.remove(sender.trim().lowercase(java.util.Locale.ROOT))
+        }
+    }
+
     fun notifyListeners() {
         main?.post {
             listeners.forEach {

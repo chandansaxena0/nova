@@ -135,11 +135,11 @@ object NovaDiagnostics {
     }
 
     fun vivoSetupInstructions(): String =
-        "Vivo / iQOO (OriginOS / FuntouchOS) Best Reliability Steps:\n\n" +
-        "1. Settings > Apps > Nova > Battery > select 'Unrestricted' (or Allow high background power consumption).\n" +
-        "2. Settings > Apps > Nova > Permissions > enable Autostart / Background Start.\n" +
-        "3. Open Recent Apps, tap the menu above Nova, and select 'Lock' so the system doesn't clear it.\n" +
-        "4. Note: Android OS still enforces microphone & Doze limits on all apps; Nova automatically recovers where permitted."
+        "Vivo T3 5G (OriginOS 6 / FuntouchOS) Background Keep-Alive Checklist:\n\n" +
+        "1. Battery: Settings > Apps > Nova > Battery > 'Unrestricted' (Allow high background power consumption).\n" +
+        "2. Autostart: Settings > Apps > Nova > Permissions > Enable 'Autostart' & 'Associated Startup'.\n" +
+        "3. Accessibility & Notifications: Settings > Accessibility > Nova ON + Notification Access ON.\n" +
+        "4. Lock in Recents: Open Recent Apps > tap menu on Nova card > select 'Lock' so OriginOS never kills Nova."
 
     fun sanitizeDiagnosticText(raw: String): String = raw
         .replace(Regex("(AIza[0-9A-Za-z_\\-]{15,}|sk-(?:ant-|proj-)?[0-9A-Za-z_\\-]{15,}|gsk_[0-9A-Za-z_\\-]{15,}|xai-[0-9A-Za-z_\\-]{15,}|AQ\\.[0-9A-Za-z_\\-.]{15,}|gh[pousr]_[0-9A-Za-z_]{15,}|github_pat_[0-9A-Za-z_]{15,}|hf_[0-9A-Za-z_]{15,})"), "[REDACTED_KEY]")
@@ -148,7 +148,7 @@ object NovaDiagnostics {
     fun buildSanitizedExportReport(context: Context): String {
         val report = buildDiagnosticsReport(context)
         return sanitizeDiagnosticText(
-            "=== Nova v16.0 Ultra Diagnostic Report ===\n" +
+            "=== Nova v25.0 Diagnostic Report ===\n" +
                 "Android SDK: ${Build.VERSION.SDK_INT} (${Build.MANUFACTURER} ${Build.MODEL})\n" +
                 "$report\n" +
                 "Note: API keys, GitHub tokens, user memories, and private chat history are automatically excluded."
