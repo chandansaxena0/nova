@@ -602,6 +602,51 @@ class MainActivity : AppCompatActivity() {
         homeWaveform.setOnClickListener { openVoiceListening(Screen.HOME) }
         findViewById<View>(R.id.btnHomeMic).setOnClickListener { openVoiceListening(Screen.HOME) }
 
+        // --- Nova v23.1 Approved Craft Home UI Wiring ---
+        findViewById<View>(R.id.homeCompanionCard)?.setOnClickListener {
+            findViewById<NovaCompanionView>(R.id.homeCompanionSprite)?.triggerTapSquash()
+            EditorialMotion.animateSquashBounce(findViewById(R.id.homeCharAvatarBox))
+            openVoiceListening(Screen.HOME)
+        }
+        findViewById<View>(R.id.btnCharKibo)?.setOnClickListener { selectHomeCompanionCharacter("kibo") }
+        findViewById<View>(R.id.btnCharMochi)?.setOnClickListener { selectHomeCompanionCharacter("mochi") }
+        findViewById<View>(R.id.btnCharSora)?.setOnClickListener { selectHomeCompanionCharacter("sora") }
+
+        findViewById<View>(R.id.tileHomeWake)?.setOnClickListener {
+            val next = !Prefs.wake(this)
+            Prefs.setWake(this, next)
+            if (next) runCatching { ContextCompat.startForegroundService(this, Intent(this, ListenService::class.java)) } else runCatching { stopService(Intent(this, ListenService::class.java)) }
+            refreshCraftHomeTiles(animate = true)
+        }
+        findViewById<View>(R.id.tileHomeChar)?.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+                Toast.makeText(this, "Overlay permission ON karo taaki Character screen par dikhe", Toast.LENGTH_LONG).show()
+            } else {
+                val next = !Prefs.floatingOrb(this)
+                Prefs.setFloatingOrb(this, next)
+                FloatingOrbService.syncState(this)
+            }
+            refreshCraftHomeTiles(animate = true)
+        }
+        findViewById<View>(R.id.tileHomeWa)?.setOnClickListener {
+            val next = !Prefs.whatsappAwayAutoReplyEnabled(this)
+            Prefs.setWhatsappAwayAutoReplyEnabled(this, next)
+            refreshCraftHomeTiles(animate = true)
+        }
+        findViewById<View>(R.id.tileHomeNc)?.setOnClickListener {
+            val next = !Prefs.noiseCancellationEnabled(this)
+            Prefs.setNoiseCancellationEnabled(this, next)
+            refreshCraftHomeTiles(animate = true)
+        }
+
+        findViewById<View>(R.id.navDockHome)?.setOnClickListener { navigateTo(Screen.HOME, forward = false) }
+        findViewById<View>(R.id.navDockChat)?.setOnClickListener { navigateTo(Screen.CONVERSATION, forward = true) }
+        findViewById<View>(R.id.navDockHubs)?.setOnClickListener { openHubDirectorySheet() }
+        findViewById<View>(R.id.navDockSettings)?.setOnClickListener { navigateTo(Screen.SETTINGS, forward = true) }
+
         findViewById<View>(R.id.rowPrompt1).setOnClickListener {
             executeCommand(findViewById<TextView>(R.id.homePrompt1Text).text.toString(), isVoice = false)
         }
@@ -1536,10 +1581,76 @@ class MainActivity : AppCompatActivity() {
             else -> "Good evening"
         }
         val name = Prefs.userName(this)
-        homeGreetingText.text = if (name.isNotEmpty()) "$tod, $name.\nWhat are we working on?" else "$tod.\nWhat are we working on?"
+        homeGreetingText.text = if (name.isNotEmpty()) "$tod,\n$name." else "$tod,\nChandan."
 
         val p = Prefs.aiProvider(this)
         homeActiveModelPill.text = if (!PhoneInfoHelper.isOnline(this)) "Offline Engine" else Prefs.aiModel(this, p).ifEmpty { OpenAiCompat.label(p) }
+        refreshCraftHomeTiles(animate = false)
+    }
+
+    private fun selectHomeCompanionCharacter(style: String) {
+        Prefs.setCompanionCharacter(this, style)
+        findViewById<NovaCompanionView>(R.id.homeCompanionSprite)?.apply {
+            setCharacterStyle(style)
+            triggerTapSquash()
+        }
+        EditorialMotion.animateSquashBounce(findViewById(R.id.homeCharAvatarBox))
+        FloatingOrbService.syncState(this)
+        refreshCraftHomeTiles(animate = false)
+    }
+
+    private fun refreshCraftHomeTiles(animate: Boolean) {
+        val style = Prefs.companionCharacter(this)
+        findViewById<NovaCompanionView>(R.id.homeCompanionSprite)?.setCharacterStyle(style)
+
+        val charButtons = listOf(
+            "kibo" to findViewById<TextView>(R.id.btnCharKibo),
+            "mochi" to findViewById<TextView>(R.id.btnCharMochi),
+            "sora" to findViewById<TextView>(R.id.btnCharSora)
+        )
+        for ((key, tv) in charButtons) {
+            if (tv == null) continue
+            val active = key == style
+            tv.setBackgroundResource(if (active) R.drawable.bg_craft_dock_pill else R.drawable.bg_craft_tile)
+            tv.setTextColor(ContextCompat.getColor(this, if (active) R.color.nova_surface else R.color.nova_on_surface))
+        }
+
+        val wakeOn = Prefs.wake(this)
+        val charOn = Prefs.floatingOrb(this) && Settings.canDrawOverlays(this)
+        val waOn = Prefs.whatsappAwayAutoReplyEnabled(this)
+        val ncOn = Prefs.noiseCancellationEnabled(this)
+
+        findViewById<View>(R.id.homeSwWakeTrack)?.let { tr ->
+            findViewById<View>(R.id.homeSwWakeThumb)?.let { th ->
+                EditorialMotion.renderToggleVisual(this, tr, th, wakeOn, animate)
+            }
+        }
+        findViewById<TextView>(R.id.homeTileWakeStatus)?.text = if (wakeOn) "Mic Ready" else "Mic Off"
+
+        findViewById<View>(R.id.homeSwCharTrack)?.let { tr ->
+            findViewById<View>(R.id.homeSwCharThumb)?.let { th ->
+                EditorialMotion.renderToggleVisual(this, tr, th, charOn, animate)
+            }
+        }
+        findViewById<TextView>(R.id.homeTileCharStatus)?.text = when {
+            !Settings.canDrawOverlays(this) -> "Tap to Allow"
+            charOn -> "1-Line Only"
+            else -> "Hidden"
+        }
+
+        findViewById<View>(R.id.homeSwWaTrack)?.let { tr ->
+            findViewById<View>(R.id.homeSwWaThumb)?.let { th ->
+                EditorialMotion.renderToggleVisual(this, tr, th, waOn, animate)
+            }
+        }
+        findViewById<TextView>(R.id.homeTileWaStatus)?.text = if (waOn) "1:1 Only" else "Paused"
+
+        findViewById<View>(R.id.homeSwNcTrack)?.let { tr ->
+            findViewById<View>(R.id.homeSwNcThumb)?.let { th ->
+                EditorialMotion.renderToggleVisual(this, tr, th, ncOn, animate)
+            }
+        }
+        findViewById<TextView>(R.id.homeTileNcStatus)?.text = if (ncOn) "Active" else "Off (Natural)"
     }
 
     private fun refreshLiveState() {
@@ -1552,6 +1663,14 @@ class MainActivity : AppCompatActivity() {
             else -> "Voice ready"
         }
         homeWaveform.updateFromState(if (trulyRunning) NovaState.mode else ListenMode.WAKE_LISTENING)
+        findViewById<NovaCompanionView>(R.id.homeCompanionSprite)?.setCompanionMode(
+            when {
+                NovaState.mode == ListenMode.COMMAND_LISTENING -> NovaCompanionView.CompanionMode.LISTENING
+                NovaState.mode == ListenMode.SPEAKING -> NovaCompanionView.CompanionMode.SPEAKING
+                NovaState.taskRunning || NovaAccessibility.agentRunning -> NovaCompanionView.CompanionMode.ACTING
+                else -> NovaCompanionView.CompanionMode.IDLE
+            }
+        )
         listeningWaveform.updateFromState(if (currentScreen == Screen.VOICE) ListenMode.COMMAND_LISTENING else NovaState.mode)
         if (trulyRunning && NovaState.lastHeard.isNotBlank() && currentScreen == Screen.VOICE) {
             listeningTranscriptQuote.text = "“${NovaState.lastHeard}”"
