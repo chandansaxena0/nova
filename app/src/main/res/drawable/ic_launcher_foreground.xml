@@ -5,16 +5,24 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Minimalist horizontal stem within adaptive safe zone -->
+    <!-- Architectural "N" Monolith centered inside 66dp adaptive safe zone (33..75) -->
+    <!-- Left monolith pillar -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M34,54 L62,54"
-        android:strokeColor="#FAF9F5"
-        android:strokeLineCap="round"
-        android:strokeWidth="2.4" />
+        android:fillColor="#F5F2EB"
+        android:pathData="M35,33 H39.5 A2,2 0 0,1 41.5,35 V73 A2,2 0 0,1 39.5,75 H35 A2,2 0 0,1 33,73 V35 A2,2 0 0,1 35,33 Z" />
 
-    <!-- Minimalist Nova orb circle -->
+    <!-- Diagonal bridge -->
     <path
-        android:fillColor="#FAF9F5"
-        android:pathData="M62,43.2 A10.8,10.8 0 1,1 61.99,43.2 Z" />
+        android:fillColor="#F5F2EB"
+        android:pathData="M35,33 H41.5 L74.2,71.4 A2.4,2.4 0 0,1 74.8,73 V73.2 A1.8,1.8 0 0,1 73,75 H66.8 L33.8,36.2 A2,2 0 0,1 35,33 Z" />
+
+    <!-- Right lower monolith pillar -->
+    <path
+        android:fillColor="#F5F2EB"
+        android:pathData="M68.5,49 H73 A2,2 0 0,1 75,51 V73 A2,2 0 0,1 73,75 H68.5 A2,2 0 0,1 66.5,73 V51 A2,2 0 0,1 68.5,49 Z" />
+
+    <!-- Precision warm vermilion indicator aperture -->
+    <path
+        android:fillColor="#D94E28"
+        android:pathData="M70.75,33 A4.75,4.75 0 1,1 70.74,33 Z" />
 </vector>

@@ -372,6 +372,14 @@ object UiScreenMapper {
             indexedNodes.firstOrNull { !it.clickable && !it.editable && it.label.length in 3..45 }?.label.orEmpty()
         }
 
+        val focusedEdit = indexedNodes.firstOrNull { it.editable && it.focused }
+            ?: if (keyboardVisible) {
+                indexedNodes.firstOrNull {
+                    it.editable && (it.label.contains("search", ignoreCase = true) ||
+                        shortViewId(it.viewId).contains("search", ignoreCase = true))
+                } ?: indexedNodes.singleOrNull { it.editable }
+            } else null
+
         val header = buildString {
             append("package=").append(packageName.ifBlank { "unknown" })
             if (resolvedTitle.isNotBlank()) append(" | title=\"").append(resolvedTitle.replace("\"", "'").take(48)).append('"')
@@ -380,6 +388,17 @@ object UiScreenMapper {
             if (anyLoadingSpinner || textLoading) append(" | loading=true")
             if (noResults) append(" | noResults=true")
             append('\n')
+            if (focusedEdit != null) {
+                val sid = shortViewId(focusedEdit.viewId)
+                append("FOCUSED_EDIT_TEXT: [").append(focusedEdit.id).append("] ")
+                if (focusedEdit.label.isNotBlank()) {
+                    append('"').append(focusedEdit.label.replace("\"", "'").take(64)).append("\" ")
+                }
+                append("editable=true focused=").append(focusedEdit.focused)
+                if (sid.isNotBlank()) append(" id=").append(sid.take(36))
+                append(" (").append(focusedEdit.cx).append(", ").append(focusedEdit.cy).append(')')
+                append(" -> ALREADY focused & ready for type_text (do NOT tap Search icon again)\n")
+            }
             append(lines)
         }
 

@@ -26,6 +26,11 @@ class VirtualCursorOverlay @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    companion object {
+        const val AUTO_HIDE_AFTER_ACTION_MS = 650L
+        private const val HARD_WATCHDOG_MS = 950L
+    }
+
     private var cursorX: Float = -1f
     private var cursorY: Float = -1f
     private var cursorVisible: Boolean = false
@@ -40,10 +45,12 @@ class VirtualCursorOverlay @JvmOverloads constructor(
     private val pointerPath = Path()
 
     private val hideRunnable = Runnable {
-        if (!NovaState.liveControlActive && !NovaAccessibility.agentRunning) {
-            cursorVisible = false
-            visibility = INVISIBLE
-        }
+        cursorVisible = false
+        rippleAlpha = 0f
+        swipeTailX = -1f
+        swipeTailY = -1f
+        visibility = INVISIBLE
+        invalidate()
     }
 
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -91,6 +98,8 @@ class VirtualCursorOverlay @JvmOverloads constructor(
             swipeTailY = -1f
             cursorVisible = true
             visibility = VISIBLE
+            // Hard watchdog guarantees cursor hides even if system animations are disabled or cancelled
+            mainHandler.postDelayed(hideRunnable, HARD_WATCHDOG_MS)
 
             val startX = cursorX
             val startY = cursorY
@@ -109,7 +118,8 @@ class VirtualCursorOverlay @JvmOverloads constructor(
                         cursorY = y
                         playTapRipple()
                         onArrived()
-                        mainHandler.postDelayed(hideRunnable, 600L)
+                        mainHandler.removeCallbacks(hideRunnable)
+                        mainHandler.postDelayed(hideRunnable, AUTO_HIDE_AFTER_ACTION_MS)
                     }
                 })
             }
@@ -128,6 +138,7 @@ class VirtualCursorOverlay @JvmOverloads constructor(
             cursorY = y1
             swipeTailX = x1
             swipeTailY = y1
+            mainHandler.postDelayed(hideRunnable, HARD_WATCHDOG_MS)
 
             val anim = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 240L
@@ -144,7 +155,8 @@ class VirtualCursorOverlay @JvmOverloads constructor(
                         swipeTailY = -1f
                         invalidate()
                         onDone()
-                        mainHandler.postDelayed(hideRunnable, 600L)
+                        mainHandler.removeCallbacks(hideRunnable)
+                        mainHandler.postDelayed(hideRunnable, AUTO_HIDE_AFTER_ACTION_MS)
                     }
                 })
             }
@@ -180,6 +192,7 @@ class VirtualCursorOverlay @JvmOverloads constructor(
             swipeTailX = -1f
             swipeTailY = -1f
             visibility = INVISIBLE
+            invalidate()
         }
     }
 

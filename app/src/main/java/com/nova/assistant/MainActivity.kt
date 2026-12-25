@@ -1270,7 +1270,7 @@ class MainActivity : AppCompatActivity() {
         val repair = VoiceIntentRepair.repair(preClean, index.apps, Contacts.listDisplayNames(this))
         val hinglish = repair.repaired.ifBlank { preClean }
         if (repair.badgeText.isNotBlank()) {
-            FloatingOrbService.postBubble(this, repair.badgeText, hinglish, 4500L)
+            FloatingOrbService.postBubble(this, hinglish, "", 4500L)
         }
         AiRouter.resetCancellation()
 

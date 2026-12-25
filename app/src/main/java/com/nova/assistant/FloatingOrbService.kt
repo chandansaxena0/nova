@@ -97,13 +97,14 @@ class FloatingOrbService : Service() {
             detail: String = "",
             durationMs: Long = 10_000L
         ) {
-            val combined = title.trim().ifEmpty { detail.trim() }
-            if (combined.isNotEmpty() && Prefs.singleLineSubtitlesEnabled(context)) {
-                NovaState.postBubble(combined, "", durationMs)
+            val rawCombined = title.trim().ifEmpty { detail.trim() }
+            val clean = SingleLineSubtitleSplitter.sanitizeSubtitleLine(rawCombined)
+            if (clean != null && Prefs.singleLineSubtitlesEnabled(context)) {
+                NovaState.postBubble(clean, "", durationMs)
                 mainHandler.post {
-                    activeInstance?.captionPill?.showOneLineSequence(combined)
+                    activeInstance?.captionPill?.showOneLineSequence(clean)
                 }
-            } else {
+            } else if (rawCombined.isEmpty()) {
                 NovaState.clearBubble()
             }
             syncState(context)
@@ -160,7 +161,9 @@ class FloatingOrbService : Service() {
         }
 
         fun hideCursor() {
-            activeInstance?.cursorView?.hide()
+            mainHandler.post {
+                activeInstance?.cursorView?.hide()
+            }
         }
     }
 
@@ -436,13 +439,21 @@ class FloatingOrbService : Service() {
 
     private fun handleCompanionTap() {
         val autopilotOn = NovaState.autopilotActive || NovaAccessibility.agentRunning || NovaState.taskRunning
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (autopilotOn) {
-            stopAllAutopilotImmediately()
+            stopAllAutopilotImmediately(stopLiveControl = false)
             captionPill?.showImmediateSingleLine("Ruk gaya — bolo kya karna hai?", 1900L)
+            if (hasMic && !Prefs.privacyPaused(this)) {
+                runCatching {
+                    ContextCompat.startForegroundService(
+                        this,
+                        Intent(this, ListenService::class.java).setAction(ListenService.ACTION_INTERRUPT_AND_LISTEN)
+                    )
+                }
+            }
             return
         }
 
-        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (hasMic && !Prefs.privacyPaused(this)) {
             if (NovaState.liveControlActive || NovaState.mode == ListenMode.COMMAND_LISTENING) {
                 runCatching {
@@ -740,12 +751,12 @@ class FloatingOrbService : Service() {
         runCatching { sr.startListening(intent) }
     }
 
-    private fun stopAllAutopilotImmediately() {
+    private fun stopAllAutopilotImmediately(stopLiveControl: Boolean = true) {
         val cb = NovaState.onBubbleStop
         NovaAccessibility.instance?.stopAgent()
         NovaOrchestrator.cancelAutonomousRun()
         AiRouter.cancelActiveRequest()
-        if (NovaState.liveControlActive) {
+        if (stopLiveControl && NovaState.liveControlActive) {
             NovaState.setLiveControl(false, false)
             Prefs.setLiveHandsFreeMode(this, false)
             runCatching { startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_LIVE_CONTROL)) }
@@ -783,22 +794,18 @@ class FloatingOrbService : Service() {
             }
             companionView?.setCompanionMode(cMode)
 
-            // 3. Strictly 1-Line-at-a-Time Kinetic Subtitle Feed (ZERO multi-line bubble, ZERO top banner)
+            // 3. Strictly 1-Line-at-a-Time Kinetic Subtitle Feed (ZERO debug noise like "Thinking" or "Autopilot Update")
             val subtitlesOn = Prefs.singleLineSubtitlesEnabled(this)
             if (subtitlesOn) {
-                val activeStep = NovaState.autopilotActionLabel.trim()
                 val bubbleLine = if (NovaState.onBubbleConfirm == null && System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs) {
-                    NovaState.liveBubbleTitle.trim()
+                    SingleLineSubtitleSplitter.sanitizeSubtitleLine(NovaState.liveBubbleTitle).orEmpty()
                 } else ""
                 val summaryLine = if (NovaState.summaryCardVisible && System.currentTimeMillis() < NovaState.summaryCardExpiresAtMs) {
-                    NovaState.summaryCardTitle.trim().ifEmpty { NovaState.summaryCardBody.trim() }
+                    val rawSummary = NovaState.summaryCardTitle.trim().ifEmpty { NovaState.summaryCardBody.trim() }
+                    SingleLineSubtitleSplitter.sanitizeSubtitleLine(rawSummary).orEmpty()
                 } else ""
 
                 when {
-                    activeStep.isNotEmpty() && activeStep != lastSubtitleFed -> {
-                        lastSubtitleFed = activeStep
-                        captionPill?.showOneLineSequence(activeStep)
-                    }
                     bubbleLine.isNotEmpty() && bubbleLine != lastSubtitleFed -> {
                         lastSubtitleFed = bubbleLine
                         captionPill?.showOneLineSequence(bubbleLine)
@@ -808,8 +815,11 @@ class FloatingOrbService : Service() {
                         captionPill?.showOneLineSequence(summaryLine)
                         NovaState.clearSummaryCard()
                     }
-                    isListening && lastSubtitleFed.isEmpty() -> {
+                    isListening && lastSubtitleFed.isEmpty() && !autopilotOn -> {
                         captionPill?.showImmediateSingleLine("Haan bolo, sun raha hoon...", 2400L)
+                    }
+                    !autopilotOn && !isListening && !isSpeaking && bubbleLine.isEmpty() && summaryLine.isEmpty() -> {
+                        lastSubtitleFed = ""
                     }
                 }
             } else {

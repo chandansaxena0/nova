@@ -318,7 +318,7 @@ object NovaOrchestrator {
         if (unifiedAutopilotKeywordRegex.containsMatchIn(l)) return true
         val hasAppOrSite = detectPlatformMention(l) != null || extractWebsiteTarget(l).isNotEmpty() ||
             Regex("\\b(spotify|youtube|instagram|whatsapp|play store|swiggy|zomato|naukri|linkedin|amazon|flipkart|phonepe)\\b").containsMatchIn(l)
-        val hasRichVerb = Regex("\\b(banao|add|follow|comment|like|apply|order|install|login|profile|book|subscribe)\\b").containsMatchIn(l)
+        val hasRichVerb = Regex("\\b(banao|add|follow|comment|like|apply|order|install|login|profile|book|subscribe|reply|type|write|dm|share|post|watch)\\b").containsMatchIn(l)
         return hasAppOrSite && hasRichVerb
     }
 
@@ -453,6 +453,23 @@ object NovaOrchestrator {
                     "Open Reels & post comments"
                 ),
                 initialSpeech = "Theek hai, $igApp khol kar profile aur reels par kaam shuru karta hoon."
+            )
+        }
+
+        // 6b) YouTube Multi-Step Video / Comment / Like / Subscribe
+        if (l.contains("youtube") && (l.contains("comment") || l.contains("like") || l.contains("subscribe") || l.contains("reply"))) {
+            val ytApp = findInstalled("YouTube") ?: "YouTube"
+            return AutopilotPlan(
+                mode = "ui_autopilot",
+                goal = clean,
+                targetApp = ytApp,
+                subGoals = listOf(
+                    "Open $ytApp",
+                    "Search target channel or video",
+                    "Open latest matching video",
+                    "Complete requested comment/like/action"
+                ),
+                initialSpeech = "Theek hai, $ytApp khol raha hoon."
             )
         }
 
