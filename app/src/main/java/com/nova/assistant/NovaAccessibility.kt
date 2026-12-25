@@ -1288,7 +1288,7 @@ class NovaAccessibility : AccessibilityService() {
         if (appHint.contains("youtube", ignoreCase = true) || goal.contains("youtube", ignoreCase = true)) {
             val ytQuery = extractYouTubeFastSearchQuery(goal)
             if (ytQuery != null && tryLaunchYouTubeDirectSearch(ytQuery)) {
-                FloatingOrbService.postBubble(context, "YouTube par $ytQuery khol diya!", "", 6000L)
+                FloatingOrbService.postBubble(applicationContext, "YouTube par $ytQuery khol diya!", "", 6000L)
                 return index.byPackage("com.google.android.youtube") ?: openAppByName(index, appHint)
             }
         }
