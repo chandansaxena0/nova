@@ -1,6 +1,7 @@
 package com.nova.assistant
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -23,9 +24,11 @@ import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -33,12 +36,14 @@ import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 /**
- * Bhavishya-Grade Floating Nova Visual Overlay (Nova v18.0 Ultra Autopilot):
- * 1) Full-screen animated Rainbow/Editorial Edge Glow Aura (`EdgeGlowView`)
- * 2) Full-screen Target Highlight Box (`TargetHighlightOverlay`) pulsing around every tap/type Rect
- * 3) Compact Top `AUTOPILOT` Control Pill (`Step X • Action` + Voice Mute + Pause/Resume + Instant Stop)
- * 4) Draggable Floating Nova Orb + Live Hinglish Commentary & Confirmation Bubble
- * 5) Interactive `ask_user` OTP/Choice Pause-Resume Card (keyboard + mic) & Rich Completion Summary Card
+ * Nova v23.0 Tactile Companion Character & 1-Line Kinetic Subtitle Overlay (Zero AI Slop):
+ * 1) Tiny Tappable Companion Character (`NovaCompanionView` — Kibo / Mochi / Sora) with 1-tap ON/OFF,
+ *    squash-bounce feedback, velocity-tilt drag, and elastic spring snap to left/right edges.
+ * 2) Strictly 1-Line-at-a-Time Kinetic Subtitles (`SingleLineCaptionPillView`) — old line rolls out
+ *    cleanly before the next single line enters; NEVER stacks 4–5 lines.
+ * 3) Permanently removes the long top AUTOPILOT/status banner and bulky routine live bubble.
+ * 4) Preserves ultra-subtle 2.5dp warm vermilion edge contour, 600ms white pointer cursor,
+ *    and safety-critical OTP / Payment Confirmation cards.
  */
 class FloatingOrbService : Service() {
 
@@ -51,11 +56,12 @@ class FloatingOrbService : Service() {
             val appCtx = context.applicationContext
             mainHandler.post {
                 val canDraw = Settings.canDrawOverlays(appCtx)
-                val hasBubble = Prefs.liveBubbleEnabled(appCtx) &&
+                val hasConfirm = NovaState.onBubbleConfirm != null &&
                     NovaState.liveBubbleTitle.isNotBlank() &&
                     System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs
-                val hasSummary = NovaState.summaryCardVisible &&
-                    System.currentTimeMillis() < NovaState.summaryCardExpiresAtMs
+                val hasCaption = Prefs.singleLineSubtitlesEnabled(appCtx) &&
+                    NovaState.liveBubbleTitle.isNotBlank() &&
+                    System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs
                 val hasInputPrompt = NovaState.autopilotWaitingInputPrompt.isNotBlank()
                 val autopilotOn = NovaState.autopilotActive || NovaAccessibility.agentRunning
                 val liveControlOn = NovaState.liveControlActive
@@ -69,7 +75,7 @@ class FloatingOrbService : Service() {
                         NovaState.mode == ListenMode.SPEAKING
                     )
                 val want = canDraw && (
-                    Prefs.floatingOrb(appCtx) || wantGlow || hasBubble || autopilotOn || liveControlOn || hasInputPrompt || hasSummary
+                    Prefs.floatingOrb(appCtx) || wantGlow || hasConfirm || hasCaption || autopilotOn || liveControlOn || hasInputPrompt
                     )
                 val i = Intent(appCtx, FloatingOrbService::class.java)
                 if (want) {
@@ -91,8 +97,12 @@ class FloatingOrbService : Service() {
             detail: String = "",
             durationMs: Long = 10_000L
         ) {
-            if (Prefs.liveBubbleEnabled(context)) {
-                NovaState.postBubble(title, detail, durationMs)
+            val combined = title.trim().ifEmpty { detail.trim() }
+            if (combined.isNotEmpty() && Prefs.singleLineSubtitlesEnabled(context)) {
+                NovaState.postBubble(combined, "", durationMs)
+                mainHandler.post {
+                    activeInstance?.captionPill?.showOneLineSequence(combined)
+                }
             } else {
                 NovaState.clearBubble()
             }
@@ -108,11 +118,7 @@ class FloatingOrbService : Service() {
             onConfirm: () -> Unit,
             onCancel: () -> Unit
         ) {
-            if (Prefs.liveBubbleEnabled(context)) {
-                NovaState.postConfirmBubble(title, detail, confirmLabel, cancelLabel, onConfirm, onCancel)
-            } else {
-                NovaState.clearBubble()
-            }
+            NovaState.postConfirmBubble(title, detail, confirmLabel, cancelLabel, onConfirm, onCancel)
             if (Prefs.edgeGlowEnabled(context)) {
                 NovaState.setOverlayGlow(true)
             }
@@ -120,15 +126,11 @@ class FloatingOrbService : Service() {
         }
 
         fun flashTargetRect(context: Context, rect: Rect, badge: String = "", durationMs: Long = 320L) {
-            if (!Settings.canDrawOverlays(context)) return
-            mainHandler.post {
-                activeInstance?.highlightView?.flashRect(rect, badge, durationMs)
-            }
+            // Kept as clean no-op in Stealth Mode to prevent yellow box clutter
         }
 
         fun flashTargetPoint(context: Context, x: Float, y: Float, badge: String = "", durationMs: Long = 320L) {
-            val r = Rect((x - 42f).toInt(), (y - 42f).toInt(), (x + 42f).toInt(), (y + 42f).toInt())
-            flashTargetRect(context, r, badge, durationMs)
+            // Kept as clean no-op in Stealth Mode
         }
 
         fun glideCursorClick(context: Context, x: Float, y: Float, onArrived: () -> Unit = {}) {
@@ -164,54 +166,35 @@ class FloatingOrbService : Service() {
 
     private var wm: WindowManager? = null
     private var glowView: EdgeGlowView? = null
-    private var highlightView: TargetHighlightOverlay? = null
     private var cursorView: VirtualCursorOverlay? = null
 
-    // Top Autopilot Control Pill
-    private var autopilotPillView: LinearLayout? = null
-    private var autopilotDotView: View? = null
-    private var autopilotStatusTv: TextView? = null
-    private var autopilotMuteBtn: TextView? = null
-    private var autopilotPauseBtn: TextView? = null
-    private var autopilotStopBtn: TextView? = null
-    private var cornerStopDot: TextView? = null
+    // Companion Character + 1-Line Kinetic Subtitle Dock
+    private var dockRow: LinearLayout? = null
+    private var companionView: NovaCompanionView? = null
+    private var captionPill: SingleLineCaptionPillView? = null
+    private var dockLp: WindowManager.LayoutParams? = null
+    private var dockOnRight: Boolean = true
+    private var snapAnimator: ValueAnimator? = null
 
-    // Floating Orb + Commentary Bubble
-    private var rootView: LinearLayout? = null
-    private var orbPill: LinearLayout? = null
-    private var orbWave: VoiceWaveformView? = null
-    private var orbLabel: TextView? = null
-    private var bubbleCard: LinearLayout? = null
-    private var bubbleTitleView: TextView? = null
-    private var bubbleDetailView: TextView? = null
-    private var bubbleActionsRow: LinearLayout? = null
-    private var btnConfirm: TextView? = null
-    private var btnCancel: TextView? = null
-    private var btnStop: TextView? = null
-    private var lp: WindowManager.LayoutParams? = null
-
-    // Interactive OTP/Input Prompt & Rich Completion Summary Card
+    // Safety-Critical Modals ONLY (OTP Input & Explicit Payment/Confirm Hard-Stop)
     private var modalContainer: LinearLayout? = null
     private var modalLp: WindowManager.LayoutParams? = null
+    private var confirmCard: LinearLayout? = null
+    private var confirmTitleTv: TextView? = null
+    private var confirmDetailTv: TextView? = null
+    private var btnConfirm: TextView? = null
+    private var btnCancel: TextView? = null
+
     private var inputCard: LinearLayout? = null
     private var inputTitleTv: TextView? = null
     private var inputPromptTv: TextView? = null
     private var inputEditText: EditText? = null
     private var inputMicBtn: TextView? = null
-    private var inputSubmitBtn: TextView? = null
-    private var inputCancelBtn: TextView? = null
-
-    private var summaryCard: LinearLayout? = null
-    private var summaryTitleTv: TextView? = null
-    private var summaryBodyTv: TextView? = null
-    private var summaryOpenChatBtn: TextView? = null
-    private var summaryDismissBtn: TextView? = null
 
     private var overlaySr: SpeechRecognizer? = null
     private var lastInputPromptRendered: String = ""
-    private var detailExpanded: Boolean = false
-    private var idleOrbY: Int = 0
-    private var dockedAtTopForBubble: Boolean = false
+    private var lastSubtitleFed: String = ""
+    private var lastSummaryFed: String = ""
 
     private val expireRunnable = Runnable {
         val now = System.currentTimeMillis()
@@ -252,8 +235,7 @@ class FloatingOrbService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        // 1. Full-screen Edge Glow Aura
-        val glow = EdgeGlowView(this).apply { visibility = View.INVISIBLE }
+        // 1. Ultra-subtle 2.5dp Warm Craft Edge Contour + Auto-Fade White Pointer Cursor
         val fullScreenParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -268,16 +250,10 @@ class FloatingOrbService : Service() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        val glow = EdgeGlowView(this).apply { visibility = View.INVISIBLE }
         runCatching {
             windowManager.addView(glow, fullScreenParams)
             glowView = glow
-        }
-
-        // 2. Full-screen Target Highlight Overlay + White Pointer Cursor
-        val highlight = TargetHighlightOverlay(this).apply { visibility = View.INVISIBLE }
-        runCatching {
-            windowManager.addView(highlight, fullScreenParams)
-            highlightView = highlight
         }
         val cursor = VirtualCursorOverlay(this).apply { visibility = View.INVISIBLE }
         runCatching {
@@ -285,354 +261,50 @@ class FloatingOrbService : Service() {
             cursorView = cursor
         }
 
-        // 3. Compact Top AUTOPILOT Control Pill (kept hidden in Stealth Mode) + Tiny 28dp Corner Stop Dot
-        setupTopAutopilotPill(windowManager, overlayType, dm.widthPixels, density)
-        setupCornerStopDot(windowManager, overlayType, density)
+        // 2. Tiny Tappable Companion Character + Strictly 1-Line Kinetic Subtitle Pill
+        setupCompanionDock(windowManager, overlayType, dm.widthPixels, dm.heightPixels, density)
 
-        // 4. Draggable Orb + Live Commentary Bubble
-        setupOrbAndBubble(windowManager, overlayType, dm.widthPixels, dm.heightPixels, density)
-
-        // 5. Interactive OTP Input & Rich Summary Card
-        setupModalCards(windowManager, overlayType, dm.widthPixels, density)
+        // 3. Safety-Critical Modals ONLY (OTP Input & Explicit Payment/Confirm Hard-Stop)
+        setupSafetyModals(windowManager, overlayType, dm.widthPixels, density)
 
         NovaState.addListener(stateListener)
         refreshUi()
     }
 
-    private fun setupCornerStopDot(
-        windowManager: WindowManager,
-        overlayType: Int,
-        density: Float
-    ) {
-        val sz = (28 * density).toInt()
-        val dotBg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0xB8141816.toInt())
-            setStroke((1 * density).toInt(), 0x88FFFFFF.toInt())
-        }
-        val dot = TextView(this).apply {
-            text = "✕"
-            textSize = 12f
-            setTextColor(0xFFFFFFFF.toInt())
-            gravity = Gravity.CENTER
-            background = dotBg
-            visibility = View.GONE
-            setOnClickListener {
-                stopAllAutopilotImmediately()
-            }
-        }
-        val dotLp = WindowManager.LayoutParams(
-            sz,
-            sz,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            x = (12 * density).toInt()
-            y = (20 * density).toInt()
-        }
-        runCatching {
-            windowManager.addView(dot, dotLp)
-            cornerStopDot = dot
-        }
-    }
-
-    private fun setupTopAutopilotPill(
-        windowManager: WindowManager,
-        overlayType: Int,
-        screenWidth: Int,
-        density: Float
-    ) {
-        val pillBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 24 * density
-            setColor(0xF0121815.toInt())
-            setStroke((1.5f * density).toInt(), 0xFF1DB954.toInt())
-        }
-        val dotBg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0xFF1DB954.toInt())
-        }
-        val ctrlBtnBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12 * density
-            setColor(0xFF24302A.toInt())
-        }
-        val stopPillBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12 * density
-            setColor(0xFFD32F2F.toInt())
-        }
-
-        val dot = View(this).apply {
-            background = dotBg
-            val sz = (9 * density).toInt()
-            layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginEnd = (7 * density).toInt() }
-        }
-        val statusTv = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            text = "AUTOPILOT"
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val muteBtn = TextView(this).apply {
-            background = ctrlBtnBg
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (6 * density).toInt() }
-            text = if (NovaState.autopilotVoiceMuted) "🔇" else "🔊"
-            setOnClickListener {
-                val nextMuted = !NovaState.autopilotVoiceMuted
-                NovaState.autopilotVoiceMuted = nextMuted
-                Prefs.setAutopilotVoiceMuted(this@FloatingOrbService, nextMuted)
-                refreshUi()
-            }
-        }
-        val pauseBtn = TextView(this).apply {
-            background = ctrlBtnBg
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (5 * density).toInt() }
-            text = "⏸"
-            setOnClickListener {
-                if (NovaState.autopilotActive || NovaAccessibility.agentRunning) {
-                    NovaAccessibility.instance?.togglePauseAgent()
-                } else if (NovaState.liveControlActive) {
-                    val nextPaused = !NovaState.liveControlPaused
-                    NovaState.setLiveControl(true, nextPaused)
-                    val act = if (nextPaused) ListenService.ACTION_PAUSE_LIVE_CONTROL else ListenService.ACTION_START_LIVE_CONTROL
-                    runCatching { ContextCompat.startForegroundService(this@FloatingOrbService, Intent(this@FloatingOrbService, ListenService::class.java).setAction(act)) }
-                }
-                refreshUi()
-            }
-        }
-        val stopBtn = TextView(this).apply {
-            background = stopPillBg
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (5 * density).toInt() }
-            text = "✕"
-            setOnClickListener {
-                stopAllAutopilotImmediately()
-            }
-        }
-
-        val pill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = pillBg
-            elevation = 14 * density
-            setPadding((12 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
-            addView(dot)
-            addView(statusTv)
-            addView(muteBtn)
-            addView(pauseBtn)
-            addView(stopBtn)
-            visibility = View.GONE
-        }
-
-        val statusBarH = resources.getIdentifier("status_bar_height", "dimen", "android")
-            .takeIf { it > 0 }?.let { resources.getDimensionPixelSize(it) } ?: (28 * density).toInt()
-        val maxPillW = (screenWidth * 0.92f).toInt().coerceAtMost((390 * density).toInt())
-        val params = WindowManager.LayoutParams(
-            maxPillW,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = statusBarH + (6 * density).toInt()
-        }
-
-        runCatching {
-            windowManager.addView(pill, params)
-            autopilotPillView = pill
-            autopilotDotView = dot
-            autopilotStatusTv = statusTv
-            autopilotMuteBtn = muteBtn
-            autopilotPauseBtn = pauseBtn
-            autopilotStopBtn = stopBtn
-        }
-    }
-
-    private fun setupOrbAndBubble(
+    private fun setupCompanionDock(
         windowManager: WindowManager,
         overlayType: Int,
         screenWidth: Int,
         screenHeight: Int,
         density: Float
     ) {
-        val bubbleBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 18 * density
-            setColor(0xEB101715.toInt())
-            setStroke((1.5f * density).toInt(), 0xFF1DB954.toInt())
-        }
-        val pillBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 26 * density
-            setColor(0xEA121A17.toInt())
-            setStroke((1.5f * density).toInt(), 0xFF00E5FF.toInt())
-        }
-        val confirmBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 14 * density
-            setColor(0xFF1DB954.toInt())
-        }
-        val cancelBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 14 * density
-            setColor(0xFF323C38.toInt())
-        }
-        val stopBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 14 * density
-            setColor(0xFFD32F2F.toInt())
+        val charSize = (58 * density).toInt()
+        val companion = NovaCompanionView(this).apply {
+            setCharacterStyle(Prefs.companionCharacter(this@FloatingOrbService))
+            setDockOnRight(true)
+            layoutParams = LinearLayout.LayoutParams(charSize, charSize)
         }
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
-        }
-
-        val titleTv = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 3
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        val detailTv = TextView(this).apply {
-            setTextColor(0xFFCFD8DC.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            maxLines = 8
-            setPadding(0, (4 * density).toInt(), 0, 0)
-            visibility = View.GONE
-        }
-        val confirmBtn = TextView(this).apply {
-            background = confirmBg
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
-            text = "Confirm Send"
-            setOnClickListener {
-                val cb = NovaState.onBubbleConfirm
-                NovaState.clearBubble()
-                cb?.invoke()
-                refreshUi()
-            }
-        }
-        val cancelBtn = TextView(this).apply {
-            background = cancelBg
-            setTextColor(0xFFE0E0E0.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
-            text = "Cancel"
+        val caption = SingleLineCaptionPillView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (6 * density).toInt() }
-            setOnClickListener {
-                val cb = NovaState.onBubbleCancel
-                NovaState.clearBubble()
-                cb?.invoke()
-                refreshUi()
-            }
-        }
-        val stopBtn = TextView(this).apply {
-            background = stopBg
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
-            text = "Stop"
-            setOnClickListener { stopAllAutopilotImmediately() }
-        }
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, (8 * density).toInt(), 0, 0)
-            addView(confirmBtn)
-            addView(cancelBtn)
-            addView(stopBtn)
-            visibility = View.GONE
-        }
-
-        val maxCardWidth = (screenWidth * 0.72f).toInt().coerceAtMost((280 * density).toInt())
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = bubbleBg
-            elevation = 10 * density
-            val padH = (13 * density).toInt()
-            val padV = (9 * density).toInt()
-            setPadding(padH, padV, padH, padV)
-            addView(titleTv)
-            addView(detailTv)
-            addView(actionsRow)
-            visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(
-                maxCardWidth.coerceAtLeast((180 * density).toInt()),
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (6 * density).toInt() }
-            setOnClickListener {
-                if (NovaState.liveBubbleDetail.isNotBlank()) {
-                    detailExpanded = !detailExpanded
-                    refreshUi()
-                } else if (NovaState.onBubbleConfirm == null && !NovaAccessibility.agentRunning && !NovaState.taskRunning) {
-                    NovaState.clearBubble()
-                    syncState(this@FloatingOrbService)
-                }
+            ).apply {
+                marginEnd = (6 * density).toInt()
             }
         }
 
-        val wave = VoiceWaveformView(this).apply {
-            displayMode = VoiceWaveformView.DisplayMode.MINI_ORB
-            layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (24 * density).toInt())
-        }
-        val lbl = TextView(this).apply {
-            text = "Nova"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            setPadding((6 * density).toInt(), 0, (4 * density).toInt(), 0)
-        }
-        val pill = LinearLayout(this).apply {
+        val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBg
-            elevation = 12 * density
-            val hPad = (11 * density).toInt()
-            val vPad = (7 * density).toInt()
-            setPadding(hPad, vPad, hPad, vPad)
-            addView(wave)
-            addView(lbl)
+            clipChildren = false
+            clipToPadding = false
+            addView(caption)
+            addView(companion)
         }
 
-        root.addView(pill)
-        root.addView(card)
-
-        val defaultY = (screenHeight * 0.62f).toInt()
-        idleOrbY = defaultY
+        val defaultY = (screenHeight * 0.66f).toInt()
+        val edgeMargin = (10 * density).toInt()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -640,8 +312,8 @@ class FloatingOrbService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = (14 * density).toInt()
+            gravity = Gravity.TOP or Gravity.START
+            x = (screenWidth - charSize - edgeMargin).coerceAtLeast(edgeMargin)
             y = defaultY
         }
 
@@ -649,48 +321,46 @@ class FloatingOrbService : Service() {
         var startY = 0
         var touchX = 0f
         var touchY = 0f
+        var lastRawX = 0f
         var moved = false
 
-        pill.setOnTouchListener { _, ev ->
+        companion.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    snapAnimator?.cancel()
                     startX = params.x
                     startY = params.y
                     touchX = ev.rawX
                     touchY = ev.rawY
+                    lastRawX = ev.rawX
                     moved = false
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (ev.rawX - touchX).toInt()
                     val dy = (ev.rawY - touchY).toInt()
+                    val vx = ev.rawX - lastRawX
+                    lastRawX = ev.rawX
                     if (abs(dx) > 10 || abs(dy) > 10) moved = true
-                    params.x = (startX - dx).coerceIn(0, screenWidth - 80)
-                    params.y = (startY + dy).coerceIn(60, screenHeight - 120)
-                    if (!dockedAtTopForBubble) idleOrbY = params.y
-                    runCatching { windowManager.updateViewLayout(root, params) }
+
+                    val rowW = row.width.coerceAtLeast(charSize)
+                    params.x = (startX + dx).coerceIn(edgeMargin, (screenWidth - rowW - edgeMargin).coerceAtLeast(edgeMargin))
+                    params.y = (startY + dy).coerceIn((56 * density).toInt(), (screenHeight - charSize - (56 * density).toInt()).coerceAtLeast(100))
+                    companion.rotation = (vx * 0.75f).coerceIn(-14f, 14f)
+                    runCatching { windowManager.updateViewLayout(row, params) }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                        if (hasMic && !Prefs.privacyPaused(this)) {
-                            val act = if (NovaState.liveControlActive) {
-                                ListenService.ACTION_STOP_LIVE_CONTROL
-                            } else {
-                                ListenService.ACTION_START_LIVE_CONTROL
-                            }
-                            runCatching {
-                                ContextCompat.startForegroundService(
-                                    this,
-                                    Intent(this, ListenService::class.java).setAction(act)
-                                )
-                            }
-                        } else {
-                            val launch = Intent(this, AssistActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            runCatching { startActivity(launch) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    companion.animate().rotation(0f).setDuration(220L).start()
+                    if (!moved && ev.actionMasked == MotionEvent.ACTION_UP) {
+                        companion.triggerTapSquash()
+                        if (Prefs.tactileHaptics(this)) {
+                            val flag = if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.KEYBOARD_PRESS else HapticFeedbackConstants.KEYBOARD_TAP
+                            v.performHapticFeedback(flag)
                         }
+                        handleCompanionTap()
+                    } else {
+                        snapDockToNearestEdge(windowManager, row, params, screenWidth, edgeMargin, charSize, density)
                     }
                     true
                 }
@@ -698,22 +368,107 @@ class FloatingOrbService : Service() {
             }
         }
 
-        rootView = root
-        orbPill = pill
-        orbWave = wave
-        orbLabel = lbl
-        bubbleCard = card
-        bubbleTitleView = titleTv
-        bubbleDetailView = detailTv
-        bubbleActionsRow = actionsRow
-        btnConfirm = confirmBtn
-        btnCancel = cancelBtn
-        btnStop = stopBtn
-        lp = params
-        runCatching { windowManager.addView(root, params) }
+        dockRow = row
+        companionView = companion
+        captionPill = caption
+        dockLp = params
+        runCatching { windowManager.addView(row, params) }
     }
 
-    private fun setupModalCards(
+    private fun snapDockToNearestEdge(
+        windowManager: WindowManager,
+        row: LinearLayout,
+        params: WindowManager.LayoutParams,
+        screenWidth: Int,
+        edgeMargin: Int,
+        charSize: Int,
+        density: Float
+    ) {
+        val currentW = row.width.coerceAtLeast(charSize)
+        val centerX = params.x + currentW / 2
+        val snapRight = centerX >= screenWidth / 2
+        updateDockSideOrder(snapRight, density)
+
+        val targetX = if (snapRight) {
+            (screenWidth - currentW - edgeMargin).coerceAtLeast(edgeMargin)
+        } else {
+            edgeMargin
+        }
+
+        snapAnimator?.cancel()
+        snapAnimator = ValueAnimator.ofInt(params.x, targetX).apply {
+            duration = 340L
+            interpolator = OvershootInterpolator(1.1f)
+            addUpdateListener { anim ->
+                params.x = anim.animatedValue as Int
+                runCatching { windowManager.updateViewLayout(row, params) }
+            }
+            start()
+        }
+    }
+
+    private fun updateDockSideOrder(onRight: Boolean, density: Float) {
+        if (dockOnRight == onRight) return
+        dockOnRight = onRight
+        companionView?.setDockOnRight(onRight)
+        val row = dockRow ?: return
+        val cap = captionPill ?: return
+        val comp = companionView ?: return
+        row.removeAllViews()
+        val lpCap = (cap.layoutParams as? LinearLayout.LayoutParams) ?: LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        if (onRight) {
+            lpCap.marginStart = 0
+            lpCap.marginEnd = (6 * density).toInt()
+            cap.layoutParams = lpCap
+            row.addView(cap)
+            row.addView(comp)
+        } else {
+            lpCap.marginStart = (6 * density).toInt()
+            lpCap.marginEnd = 0
+            cap.layoutParams = lpCap
+            row.addView(comp)
+            row.addView(cap)
+        }
+    }
+
+    private fun handleCompanionTap() {
+        val autopilotOn = NovaState.autopilotActive || NovaAccessibility.agentRunning || NovaState.taskRunning
+        if (autopilotOn) {
+            stopAllAutopilotImmediately()
+            captionPill?.showImmediateSingleLine("Ruk gaya — bolo kya karna hai?", 1900L)
+            return
+        }
+
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (hasMic && !Prefs.privacyPaused(this)) {
+            if (NovaState.liveControlActive || NovaState.mode == ListenMode.COMMAND_LISTENING) {
+                runCatching {
+                    ContextCompat.startForegroundService(
+                        this,
+                        Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_LIVE_CONTROL)
+                    )
+                }
+                captionPill?.hideImmediately()
+            } else {
+                captionPill?.showImmediateSingleLine("Haan bolo, sun raha hoon...", 2400L)
+                runCatching {
+                    ContextCompat.startForegroundService(
+                        this,
+                        Intent(this, ListenService::class.java).setAction(ListenService.ACTION_START_LIVE_CONTROL)
+                    )
+                }
+            }
+        } else {
+            val launch = Intent(this, AssistActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { startActivity(launch) }
+        }
+    }
+
+    private fun setupSafetyModals(
         windowManager: WindowManager,
         overlayType: Int,
         screenWidth: Int,
@@ -721,36 +476,25 @@ class FloatingOrbService : Service() {
     ) {
         val cardBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 20 * density
-            setColor(0xF5111815.toInt())
-            setStroke((1.5f * density).toInt(), 0xFFF59E0B.toInt())
-        }
-        val summaryBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 20 * density
-            setColor(0xF5101814.toInt())
-            setStroke((1.5f * density).toInt(), 0xFF1DB954.toInt())
+            cornerRadius = 22 * density
+            setColor(0xF5151513.toInt())
+            setStroke((1.5f * density).toInt(), 0xFFE85D35.toInt())
         }
         val fieldBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 12 * density
-            setColor(0xFF1D2722.toInt())
-            setStroke((1f * density).toInt(), 0xFF394B42.toInt())
+            setColor(0xFF1F1E1C.toInt())
+            setStroke((1f * density).toInt(), 0xFF3A3834.toInt())
         }
         val primaryBtnBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12 * density
-            setColor(0xFF1DB954.toInt())
+            cornerRadius = 999f * density
+            setColor(0xFFD94E28.toInt())
         }
         val secondaryBtnBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12 * density
-            setColor(0xFF2B3731.toInt())
-        }
-        val micBtnBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12 * density
-            setColor(0xFFF59E0B.toInt())
+            cornerRadius = 999f * density
+            setColor(0xFF2B2A27.toInt())
         }
 
         val container = LinearLayout(this).apply {
@@ -758,10 +502,69 @@ class FloatingOrbService : Service() {
             visibility = View.GONE
         }
 
-        // --- A. Interactive ask_user / OTP Card ---
+        // --- A. Explicit Safety Confirmation Card (Payment / Send Hard-Stop ONLY) ---
+        val cTitle = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val cDetail = TextView(this).apply {
+            setTextColor(0xFFD6D1C7.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, (5 * density).toInt(), 0, (10 * density).toInt())
+        }
+        val cCancel = TextView(this).apply {
+            text = "Cancel"
+            background = secondaryBtnBg
+            setTextColor(0xFFEAE6DF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            setOnClickListener {
+                val cb = NovaState.onBubbleCancel
+                NovaState.clearBubble()
+                cb?.invoke()
+                refreshUi()
+            }
+        }
+        val cConfirm = TextView(this).apply {
+            text = "Confirm"
+            background = primaryBtnBg
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding((15 * density).toInt(), (8 * density).toInt(), (15 * density).toInt(), (8 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (8 * density).toInt() }
+            setOnClickListener {
+                val cb = NovaState.onBubbleConfirm
+                NovaState.clearBubble()
+                cb?.invoke()
+                refreshUi()
+            }
+        }
+        val cActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            addView(cCancel)
+            addView(cConfirm)
+        }
+        val cCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg
+            elevation = 16 * density
+            setPadding((16 * density).toInt(), (14 * density).toInt(), (16 * density).toInt(), (14 * density).toInt())
+            addView(cTitle)
+            addView(cDetail)
+            addView(cActions)
+            visibility = View.GONE
+        }
+
+        // --- B. Interactive OTP / User Input Pause-Resume Card ---
         val inTitle = TextView(this).apply {
             text = "OTP / Input Required"
-            setTextColor(0xFFFBBF24.toInt())
+            setTextColor(0xFFE85D35.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -773,7 +576,7 @@ class FloatingOrbService : Service() {
         }
         val inEt = EditText(this).apply {
             hint = "OTP ya jawab likhein..."
-            setHintTextColor(0xFF94A3B8.toInt())
+            setHintTextColor(0xFF9C9890.toInt())
             setTextColor(Color.WHITE)
             background = fieldBg
             textSize = 14.5f
@@ -782,9 +585,9 @@ class FloatingOrbService : Service() {
         }
         val inMic = TextView(this).apply {
             text = "🎤 Bolen"
-            background = micBtnBg
-            setTextColor(0xFF111827.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            background = secondaryBtnBg
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
@@ -802,7 +605,7 @@ class FloatingOrbService : Service() {
         val inCancel = TextView(this).apply {
             text = "Cancel"
             background = secondaryBtnBg
-            setTextColor(0xFFE2E8F0.toInt())
+            setTextColor(0xFFEAE6DF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
             setOnClickListener {
@@ -853,87 +656,10 @@ class FloatingOrbService : Service() {
             visibility = View.GONE
         }
 
-        // --- B. Rich Completion / Checkout Summary Card ---
-        val sBadge = TextView(this).apply {
-            text = "NOVA AUTOPILOT SUMMARY"
-            setTextColor(0xFF34D399.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val sTitle = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
-        }
-        val sBody = TextView(this).apply {
-            setTextColor(0xFFD1D5DB.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            maxLines = 10
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        val sDismiss = TextView(this).apply {
-            text = "Dismiss"
-            background = secondaryBtnBg
-            setTextColor(0xFFE5E7EB.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
-            setOnClickListener {
-                NovaState.clearSummaryCard()
-                NovaState.clearBubble()
-                syncState(this@FloatingOrbService)
-            }
-        }
-        val sOpenChat = TextView(this).apply {
-            text = "Open chat"
-            background = primaryBtnBg
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((14 * density).toInt(), (7 * density).toInt(), (14 * density).toInt(), (7 * density).toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (8 * density).toInt() }
-            setOnClickListener {
-                val title = NovaState.summaryCardTitle
-                val body = NovaState.summaryCardBody
-                NovaState.clearSummaryCard()
-                NovaState.clearBubble()
-                NovaState.setOverlayGlow(false)
-                val i = Intent(this@FloatingOrbService, MainActivity::class.java).apply {
-                    putExtra("open_conversation", true)
-                    putExtra("summary_title", title)
-                    putExtra("summary_body", body)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
-                runCatching { startActivity(i) }
-                syncState(this@FloatingOrbService)
-            }
-        }
-        val sActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, (12 * density).toInt(), 0, 0)
-            addView(sDismiss)
-            addView(sOpenChat)
-        }
-        val sCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = summaryBg
-            elevation = 16 * density
-            setPadding((16 * density).toInt(), (14 * density).toInt(), (16 * density).toInt(), (14 * density).toInt())
-            addView(sBadge)
-            addView(sTitle)
-            addView(sBody)
-            addView(sActions)
-            visibility = View.GONE
-        }
-
+        container.addView(cCard)
         container.addView(iCard)
-        container.addView(sCard)
 
-        val cardW = (screenWidth * 0.88f).toInt().coerceAtMost((360 * density).toInt())
+        val cardW = (screenWidth * 0.88f).toInt().coerceAtMost((350 * density).toInt())
         val mParams = WindowManager.LayoutParams(
             cardW,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -942,53 +668,45 @@ class FloatingOrbService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = (112 * density).toInt()
+            y = (104 * density).toInt()
         }
 
         runCatching {
             windowManager.addView(container, mParams)
             modalContainer = container
             modalLp = mParams
+            confirmCard = cCard
+            confirmTitleTv = cTitle
+            confirmDetailTv = cDetail
+            btnConfirm = cConfirm
+            btnCancel = cCancel
             inputCard = iCard
             inputTitleTv = inTitle
             inputPromptTv = inPrompt
             inputEditText = inEt
             inputMicBtn = inMic
-            inputSubmitBtn = inSubmit
-            inputCancelBtn = inCancel
-            summaryCard = sCard
-            summaryTitleTv = sTitle
-            summaryBodyTv = sBody
-            summaryOpenChatBtn = sOpenChat
-            summaryDismissBtn = sDismiss
         }
     }
 
     private fun startOverlayVoiceInput() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            inputPromptTv?.text = "${NovaState.autopilotWaitingInputPrompt}\n(Mic permission missing — please type below)"
+            inputPromptTv?.text = "${NovaState.autopilotWaitingInputPrompt}\n(Mic permission missing — type below)"
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            inputPromptTv?.text = "${NovaState.autopilotWaitingInputPrompt}\n(Speech unavailable — please type below)"
+            inputPromptTv?.text = "${NovaState.autopilotWaitingInputPrompt}\n(Speech unavailable — type below)"
             return
         }
         runCatching { overlaySr?.destroy() }
         val sr = SpeechRecognizer.createSpeechRecognizer(this)
         overlaySr = sr
         sr.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {
-                inputMicBtn?.text = "Listening..."
-            }
+            override fun onReadyForSpeech(params: Bundle?) { inputMicBtn?.text = "Listening..." }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {
-                inputMicBtn?.text = "🎤 Bolen"
-            }
-            override fun onError(error: Int) {
-                inputMicBtn?.text = "🎤 Bolen"
-            }
+            override fun onEndOfSpeech() { inputMicBtn?.text = "🎤 Bolen" }
+            override fun onError(error: Int) { inputMicBtn?.text = "🎤 Bolen" }
             override fun onResults(results: Bundle?) {
                 inputMicBtn?.text = "🎤 Bolen"
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
@@ -1037,8 +755,8 @@ class FloatingOrbService : Service() {
         NovaState.clearInputPrompt()
         NovaState.setOverlayGlow(false)
         NovaState.clearBubble()
-        highlightView?.clear()
         cursorView?.hide()
+        captionPill?.hideImmediately()
         cb?.invoke()
         syncState(this@FloatingOrbService)
     }
@@ -1047,103 +765,63 @@ class FloatingOrbService : Service() {
         mainHandler.post {
             val autopilotOn = NovaState.autopilotActive || NovaAccessibility.agentRunning
             val liveControlOn = NovaState.liveControlActive
-            val activeGlow = Prefs.edgeGlowEnabled(this) && (
-                NovaState.overlayGlowActive ||
-                    NovaState.taskRunning ||
-                    autopilotOn ||
-                    liveControlOn ||
-                    NovaState.mode == ListenMode.COMMAND_LISTENING ||
-                    NovaState.mode == ListenMode.PROCESSING ||
-                    NovaState.mode == ListenMode.SPEAKING
-                )
+            val isListening = NovaState.mode == ListenMode.COMMAND_LISTENING || (liveControlOn && !NovaState.liveControlPaused)
+            val isSpeaking = NovaState.mode == ListenMode.SPEAKING
+            val isActing = autopilotOn || NovaState.taskRunning || NovaState.mode == ListenMode.PROCESSING
+
+            // 1. Subtle 2.5dp warm vermilion edge contour only when active
+            val activeGlow = Prefs.edgeGlowEnabled(this) && (NovaState.overlayGlowActive || isListening || isSpeaking || isActing)
             glowView?.setGlowActive(activeGlow)
 
-            // 1. Zero-Obstruction Stealth Mode: NEVER show top AUTOPILOT / LIVE CONTROL banner; show tiny 28dp corner Stop dot only when active
-            autopilotPillView?.visibility = View.GONE
-            cornerStopDot?.visibility = if (autopilotOn || liveControlOn || NovaState.taskRunning) View.VISIBLE else View.GONE
-
-            // 2. Update Floating Orb + Commentary Bubble
-            val effMode = when {
-                autopilotOn || NovaState.taskRunning -> ListenMode.PROCESSING
-                liveControlOn && !NovaState.liveControlPaused -> ListenMode.COMMAND_LISTENING
-                else -> NovaState.mode
+            // 2. Companion Character mode & style
+            companionView?.setCharacterStyle(Prefs.companionCharacter(this))
+            val cMode = when {
+                isListening -> NovaCompanionView.CompanionMode.LISTENING
+                isActing -> NovaCompanionView.CompanionMode.ACTING
+                isSpeaking -> NovaCompanionView.CompanionMode.SPEAKING
+                else -> NovaCompanionView.CompanionMode.IDLE
             }
-            orbWave?.updateFromState(effMode)
-            orbLabel?.text = when {
-                NovaState.autopilotWaitingInputPrompt.isNotBlank() -> "Need Input"
-                NovaState.onBubbleConfirm != null -> "Confirm?"
-                NovaState.autopilotPaused -> "Paused"
-                autopilotOn -> "Autopilot"
-                liveControlOn && NovaState.liveControlPaused -> "Paused"
-                liveControlOn -> "Live"
-                NovaState.taskRunning -> "Multi-Task"
-                NovaState.mode == ListenMode.COMMAND_LISTENING -> "Listening"
-                NovaState.mode == ListenMode.SPEAKING -> "Speaking"
-                else -> "Nova"
-            }
+            companionView?.setCompanionMode(cMode)
 
-            // Stealth Mode: hide floating live bubble & orb during routine automation; show ONLY for explicit confirmation/hard-stop
-            val showBubble = NovaState.onBubbleConfirm != null &&
-                NovaState.liveBubbleTitle.isNotBlank() &&
-                System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs
-            orbPill?.visibility = if (showBubble) View.VISIBLE else View.GONE
-            val card = bubbleCard
-            if (card != null) {
-                if (showBubble) {
-                    card.visibility = View.VISIBLE
-                    bubbleTitleView?.text = NovaState.liveBubbleTitle
-                    val hasDetail = NovaState.liveBubbleDetail.isNotBlank()
-                    val confirmMode = NovaState.onBubbleConfirm != null
-                    if (hasDetail && (detailExpanded || confirmMode)) {
-                        bubbleDetailView?.text = NovaState.liveBubbleDetail
-                        bubbleDetailView?.visibility = View.VISIBLE
-                    } else if (hasDetail) {
-                        bubbleDetailView?.text = "Tap to view details ▾"
-                        bubbleDetailView?.visibility = View.VISIBLE
-                    } else {
-                        bubbleDetailView?.visibility = View.GONE
-                    }
+            // 3. Strictly 1-Line-at-a-Time Kinetic Subtitle Feed (ZERO multi-line bubble, ZERO top banner)
+            val subtitlesOn = Prefs.singleLineSubtitlesEnabled(this)
+            if (subtitlesOn) {
+                val activeStep = NovaState.autopilotActionLabel.trim()
+                val bubbleLine = if (NovaState.onBubbleConfirm == null && System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs) {
+                    NovaState.liveBubbleTitle.trim()
+                } else ""
+                val summaryLine = if (NovaState.summaryCardVisible && System.currentTimeMillis() < NovaState.summaryCardExpiresAtMs) {
+                    NovaState.summaryCardTitle.trim().ifEmpty { NovaState.summaryCardBody.trim() }
+                } else ""
 
-                    val running = autopilotOn || NovaState.taskRunning
-                    if (confirmMode || running) {
-                        bubbleActionsRow?.visibility = View.VISIBLE
-                        btnConfirm?.visibility = if (confirmMode) View.VISIBLE else View.GONE
-                        btnCancel?.visibility = if (confirmMode) View.VISIBLE else View.GONE
-                        btnConfirm?.text = NovaState.liveBubbleConfirmLabel.ifEmpty { "Confirm Send" }
-                        btnCancel?.text = NovaState.liveBubbleCancelLabel.ifEmpty { "Cancel" }
-                        btnStop?.visibility = if (!confirmMode && running) View.VISIBLE else View.GONE
-                    } else {
-                        bubbleActionsRow?.visibility = View.GONE
+                when {
+                    activeStep.isNotEmpty() && activeStep != lastSubtitleFed -> {
+                        lastSubtitleFed = activeStep
+                        captionPill?.showOneLineSequence(activeStep)
                     }
-
-                    val topSafeY = (resources.displayMetrics.heightPixels * 0.14f).toInt()
-                    val params = lp
-                    val rv = rootView
-                    if (params != null && rv != null && params.y > resources.displayMetrics.heightPixels * 0.34f) {
-                        dockedAtTopForBubble = true
-                        params.y = topSafeY
-                        runCatching { wm?.updateViewLayout(rv, params) }
+                    bubbleLine.isNotEmpty() && bubbleLine != lastSubtitleFed -> {
+                        lastSubtitleFed = bubbleLine
+                        captionPill?.showOneLineSequence(bubbleLine)
                     }
-                } else {
-                    card.visibility = View.GONE
-                    detailExpanded = false
-                    if (dockedAtTopForBubble) {
-                        dockedAtTopForBubble = false
-                        val params = lp
-                        val rv = rootView
-                        if (params != null && rv != null) {
-                            params.y = idleOrbY
-                            runCatching { wm?.updateViewLayout(rv, params) }
-                        }
+                    summaryLine.isNotEmpty() && summaryLine != lastSummaryFed -> {
+                        lastSummaryFed = summaryLine
+                        captionPill?.showOneLineSequence(summaryLine)
+                        NovaState.clearSummaryCard()
+                    }
+                    isListening && lastSubtitleFed.isEmpty() -> {
+                        captionPill?.showImmediateSingleLine("Haan bolo, sun raha hoon...", 2400L)
                     }
                 }
+            } else {
+                captionPill?.hideImmediately()
             }
 
-            // 3. Update Interactive OTP Input Card & Summary Card
+            // 4. Safety-Critical Modals ONLY (OTP Input or Explicit Payment/Confirm Hard-Stop)
             val promptTxt = NovaState.autopilotWaitingInputPrompt
             val showInput = promptTxt.isNotBlank()
-            val showSummary = !showInput && NovaState.summaryCardVisible &&
-                System.currentTimeMillis() < NovaState.summaryCardExpiresAtMs
+            val showConfirm = !showInput && NovaState.onBubbleConfirm != null &&
+                NovaState.liveBubbleTitle.isNotBlank() &&
+                System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs
 
             val mCont = modalContainer
             val mLp = modalLp
@@ -1151,7 +829,7 @@ class FloatingOrbService : Service() {
                 if (showInput) {
                     mCont.visibility = View.VISIBLE
                     inputCard?.visibility = View.VISIBLE
-                    summaryCard?.visibility = View.GONE
+                    confirmCard?.visibility = View.GONE
                     inputTitleTv?.text = when (NovaState.autopilotWaitingInputType) {
                         "otp" -> "OTP Required — Autopilot Paused"
                         "confirm" -> "Confirmation Required"
@@ -1166,11 +844,6 @@ class FloatingOrbService : Service() {
                         } else {
                             InputType.TYPE_CLASS_TEXT
                         }
-                        inputEditText?.hint = if (NovaState.autopilotWaitingInputType == "otp") {
-                            "OTP type ya mic se bolein..."
-                        } else {
-                            "Apna jawab likhein..."
-                        }
                     }
                     val wantFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     if ((mLp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0) {
@@ -1178,13 +851,16 @@ class FloatingOrbService : Service() {
                         runCatching { wm?.updateViewLayout(mCont, mLp) }
                     }
                     inputEditText?.requestFocus()
-                } else if (showSummary) {
+                } else if (showConfirm) {
                     lastInputPromptRendered = ""
                     mCont.visibility = View.VISIBLE
                     inputCard?.visibility = View.GONE
-                    summaryCard?.visibility = View.VISIBLE
-                    summaryTitleTv?.text = NovaState.summaryCardTitle.ifBlank { "Task Complete" }
-                    summaryBodyTv?.text = NovaState.summaryCardBody
+                    confirmCard?.visibility = View.VISIBLE
+                    confirmTitleTv?.text = NovaState.liveBubbleTitle
+                    confirmDetailTv?.text = NovaState.liveBubbleDetail
+                    confirmDetailTv?.visibility = if (NovaState.liveBubbleDetail.isNotBlank()) View.VISIBLE else View.GONE
+                    btnConfirm?.text = NovaState.liveBubbleConfirmLabel.ifEmpty { "Confirm" }
+                    btnCancel?.text = NovaState.liveBubbleCancelLabel.ifEmpty { "Cancel" }
                     val wantFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     if (mLp.flags != wantFlags) {
                         mLp.flags = wantFlags
@@ -1194,7 +870,7 @@ class FloatingOrbService : Service() {
                     lastInputPromptRendered = ""
                     mCont.visibility = View.GONE
                     inputCard?.visibility = View.GONE
-                    summaryCard?.visibility = View.GONE
+                    confirmCard?.visibility = View.GONE
                     val wantFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                     if (mLp.flags != wantFlags) {
                         mLp.flags = wantFlags
@@ -1203,14 +879,10 @@ class FloatingOrbService : Service() {
                 }
             }
 
-            // 4. Schedule auto-expiry timers cleanly
+            // 5. Auto-expiry timer
             mainHandler.removeCallbacks(expireRunnable)
-            val nextExpiry = listOfNotNull(
-                if (showBubble && NovaState.liveBubbleExpiresAtMs != Long.MAX_VALUE) NovaState.liveBubbleExpiresAtMs else null,
-                if (showSummary && NovaState.summaryCardExpiresAtMs != Long.MAX_VALUE) NovaState.summaryCardExpiresAtMs else null
-            ).minOrNull()
-            if (nextExpiry != null) {
-                val remaining = (nextExpiry - System.currentTimeMillis()).coerceIn(400L, 120_000L)
+            if (showConfirm && NovaState.liveBubbleExpiresAtMs != Long.MAX_VALUE) {
+                val remaining = (NovaState.liveBubbleExpiresAtMs - System.currentTimeMillis()).coerceIn(400L, 120_000L)
                 mainHandler.postDelayed(expireRunnable, remaining + 120L)
             }
         }
@@ -1225,24 +897,20 @@ class FloatingOrbService : Service() {
         isShowing = false
         if (activeInstance === this) activeInstance = null
         mainHandler.removeCallbacks(expireRunnable)
+        snapAnimator?.cancel()
         NovaState.removeListener(stateListener)
         runCatching { overlaySr?.destroy() }
         overlaySr = null
-        runCatching { rootView?.let { wm?.removeView(it) } }
-        runCatching { autopilotPillView?.let { wm?.removeView(it) } }
-        runCatching { cornerStopDot?.let { wm?.removeView(it) } }
-        cornerStopDot = null
+        runCatching { dockRow?.let { wm?.removeView(it) } }
         runCatching { modalContainer?.let { wm?.removeView(it) } }
         runCatching { cursorView?.let { wm?.removeView(it) } }
-        runCatching { highlightView?.let { wm?.removeView(it) } }
         runCatching { glowView?.let { wm?.removeView(it) } }
-        rootView = null
-        autopilotPillView = null
+        dockRow = null
+        companionView = null
+        captionPill = null
         modalContainer = null
         cursorView = null
-        highlightView = null
         glowView = null
-        orbWave = null
         super.onDestroy()
     }
 

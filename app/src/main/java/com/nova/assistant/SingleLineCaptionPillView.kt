@@ -1,0 +1,275 @@
+package com.nova.assistant
+
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.TextUtils
+import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.animation.LinearInterpolator
+import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.PI
+import kotlin.math.sin
+
+/**
+ * Nova v23.0 Single-Line Kinetic Subtitle Pill.
+ * Guarantees strictly 1 line on screen at any instant: old line rolls out cleanly
+ * before the next single line enters, accompanied by 3 tiny voice bars and a
+ * bottom hairline timer bar. Auto-fades to GONE when finished.
+ */
+class SingleLineCaptionPillView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : FrameLayout(context, attrs, defStyleAttr) {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val springEase = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    private val density = resources.displayMetrics.density
+
+    private val voiceBarsView: MiniVoiceBarsView
+    private val captionTextView: TextView
+    private val progressBar: View
+    private val contentRow: LinearLayout
+
+    private val queue = ArrayDeque<SingleLineSubtitleSplitter.SubtitleChunk>()
+    private var lastEnqueuedRaw: String = ""
+    private var isPlaying: Boolean = false
+    private var activeRunnable: Runnable? = null
+
+    init {
+        val dark = isDarkTheme()
+        val bgColor = if (dark) 0xF2F2EFE9.toInt() else 0xF00F0E0D.toInt()
+        val inkColor = if (dark) 0xFF121210.toInt() else 0xFFF7F4EE.toInt()
+        val strokeColor = if (dark) 0x33121210 else 0x3DFFFFFF
+        val accentColor = if (dark) 0xFFE85D35.toInt() else 0xFFD94E28.toInt()
+
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 999f * density
+            setColor(bgColor)
+            setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
+        }
+        elevation = 10f * density
+        clipToOutline = true
+        visibility = View.GONE
+        alpha = 0f
+
+        voiceBarsView = MiniVoiceBarsView(context, accentColor).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                (14 * density).toInt(),
+                (12 * density).toInt()
+            ).apply {
+                marginEnd = (7 * density).toInt()
+            }
+        }
+
+        captionTextView = TextView(context).apply {
+            setTextColor(inkColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = (224 * density).toInt()
+        }
+
+        contentRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(
+                (13 * density).toInt(),
+                (7 * density).toInt(),
+                (13 * density).toInt(),
+                (8 * density).toInt()
+            )
+            addView(voiceBarsView)
+            addView(captionTextView)
+        }
+
+        progressBar = View(context).apply {
+            setBackgroundColor(accentColor)
+            layoutParams = LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                (1.8f * density).toInt().coerceAtLeast(2),
+                Gravity.BOTTOM
+            ).apply {
+                marginStart = (14 * density).toInt()
+                marginEnd = (14 * density).toInt()
+                bottomMargin = (2 * density).toInt()
+            }
+            pivotX = 0f
+            scaleX = 0f
+        }
+
+        addView(contentRow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addView(progressBar)
+    }
+
+    private fun isDarkTheme(): Boolean {
+        val uiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return uiMode == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    /** Replaces current queue with fresh single-line chunks and plays them 1-by-1. */
+    fun showOneLineSequence(rawText: String, forceReplay: Boolean = false) {
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return
+        if (!forceReplay && trimmed == lastEnqueuedRaw && isPlaying) return
+        lastEnqueuedRaw = trimmed
+
+        val chunks = SingleLineSubtitleSplitter.splitIntoLines(trimmed, maxCharsPerLine = 36)
+        if (chunks.isEmpty()) return
+
+        cancelScheduled()
+        queue.clear()
+        chunks.forEach { queue.addLast(it) }
+        playNextChunk()
+    }
+
+    /** Shows a single immediate status line (e.g., "Haan bolo, sun raha hoon...") without stacking. */
+    fun showImmediateSingleLine(line: String, durationMs: Long = 2200L) {
+        val clean = line.trim().replace("\n", " ")
+        if (clean.isEmpty()) return
+        if (clean == lastEnqueuedRaw && isPlaying) return
+        lastEnqueuedRaw = clean
+        cancelScheduled()
+        queue.clear()
+        queue.addLast(SingleLineSubtitleSplitter.SubtitleChunk(clean, durationMs.coerceIn(1100L, 4500L)))
+        playNextChunk()
+    }
+
+    fun hideImmediately() {
+        cancelScheduled()
+        queue.clear()
+        lastEnqueuedRaw = ""
+        isPlaying = false
+        voiceBarsView.setAnimating(false)
+        animate().cancel()
+        progressBar.animate().cancel()
+        if (visibility == View.VISIBLE) {
+            animate()
+                .alpha(0f)
+                .translationY(-8f * density)
+                .setDuration(180L)
+                .setInterpolator(springEase)
+                .withEndAction {
+                    visibility = View.GONE
+                    translationY = 0f
+                    progressBar.scaleX = 0f
+                }
+                .start()
+        }
+    }
+
+    private fun cancelScheduled() {
+        activeRunnable?.let { mainHandler.removeCallbacks(it) }
+        activeRunnable = null
+    }
+
+    private fun playNextChunk() {
+        val chunk = queue.removeFirstOrNull()
+        if (chunk == null) {
+            hideImmediately()
+            return
+        }
+        isPlaying = true
+        voiceBarsView.setAnimating(true)
+
+        val applyAndRollIn = {
+            captionTextView.text = chunk.text
+            visibility = View.VISIBLE
+            alpha = 0f
+            translationY = 8f * density
+            progressBar.animate().cancel()
+            progressBar.pivotX = 0f
+            progressBar.scaleX = 0f
+
+            animate().cancel()
+            animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(springEase)
+                .start()
+
+            progressBar.animate()
+                .scaleX(1f)
+                .setDuration((chunk.durationMs - 220L).coerceAtLeast(600L))
+                .setInterpolator(LinearInterpolator())
+                .start()
+
+            val nextRun = Runnable { playNextChunk() }
+            activeRunnable = nextRun
+            mainHandler.postDelayed(nextRun, chunk.durationMs)
+        }
+
+        if (visibility == View.VISIBLE && alpha > 0.2f) {
+            animate().cancel()
+            animate()
+                .alpha(0f)
+                .translationY(-8f * density)
+                .setDuration(150L)
+                .setInterpolator(springEase)
+                .withEndAction { applyAndRollIn() }
+                .start()
+        } else {
+            applyAndRollIn()
+        }
+    }
+
+    private class MiniVoiceBarsView(
+        context: Context,
+        accentColor: Int
+    ) : View(context) {
+        private var running = false
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            style = Paint.Style.FILL
+        }
+        private val barRect = RectF()
+
+        fun setAnimating(enable: Boolean) {
+            if (running != enable) {
+                running = enable
+                if (enable) postInvalidateOnAnimation() else invalidate()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val now = SystemClock.uptimeMillis()
+            val barW = (w / 5.5f).coerceAtLeast(2f)
+            val gap = barW * 0.9f
+            val totalW = barW * 3f + gap * 2f
+            val startX = (w - totalW) / 2f
+
+            for (i in 0 until 3) {
+                val phase = ((now + i * 160L) % 720L) / 720.0 * 2.0 * PI
+                val frac = if (running) 0.32f + 0.68f * (0.5f + 0.5f * sin(phase).toFloat()) else 0.35f
+                val bh = (h * frac).coerceAtLeast(barW)
+                val x = startX + i * (barW + gap)
+                val top = (h - bh) / 2f
+                barRect.set(x, top, x + barW, top + bh)
+                canvas.drawRoundRect(barRect, barW / 2f, barW / 2f, paint)
+            }
+            if (running && visibility == VISIBLE) {
+                postInvalidateOnAnimation()
+            }
+        }
+    }
+}

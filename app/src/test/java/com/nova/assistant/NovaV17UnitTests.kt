@@ -407,4 +407,28 @@ class NovaV17UnitTests {
         val cmd = parser.parse("privacy mode on karo")
         assertEquals(Kind.PRIVACY_PAUSE, cmd.kind)
     }
+
+    @Test
+    fun testSingleLineSubtitleSplitterSplitsLongParagraph() {
+        val chunks = SingleLineSubtitleSplitter.splitIntoLines(
+            "Aaj Jaipur me mausam bilkul saaf hai. Temperature lagbhag 23 degree rahega aur shaam ko thandi hawa chal sakti hai.",
+            maxCharsPerLine = 34
+        )
+        assertTrue(chunks.size >= 3)
+        chunks.forEach { chunk ->
+            assertTrue(chunk.text.isNotBlank())
+            assertTrue(chunk.text.length <= 34)
+            assertFalse(chunk.text.contains("\n"))
+            assertTrue(chunk.durationMs in 1500L..2400L)
+        }
+    }
+
+    @Test
+    fun testSingleLineSubtitleSplitterStripsMarkdownAndEmptyInput() {
+        assertTrue(SingleLineSubtitleSplitter.splitIntoLines("   ").isEmpty())
+        val chunks = SingleLineSubtitleSplitter.splitIntoLines("**YouTube** khol diya `#music`")
+        assertEquals(1, chunks.size)
+        assertFalse(chunks[0].text.contains("**"))
+        assertFalse(chunks[0].text.contains("`"))
+    }
 }

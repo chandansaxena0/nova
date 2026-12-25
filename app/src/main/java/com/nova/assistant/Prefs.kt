@@ -439,9 +439,35 @@ object Prefs {
         p(c).edit().putBoolean("offline_dictation_sync", enabled).apply()
     }
 
-    fun floatingOrb(c: Context): Boolean = p(c).getBoolean("floating_orb", false)
+    fun floatingOrb(c: Context): Boolean = p(c).getBoolean("floating_orb", true)
     fun setFloatingOrb(c: Context, enabled: Boolean) {
         p(c).edit().putBoolean("floating_orb", enabled).apply()
+    }
+
+    /** Companion character sprite style: "kibo" (default) | "mochi" | "sora". */
+    fun companionCharacter(c: Context): String {
+        val v = p(c).getString("companion_character", "kibo") ?: "kibo"
+        return if (v in setOf("kibo", "mochi", "sora")) v else "kibo"
+    }
+    fun setCompanionCharacter(c: Context, style: String) {
+        val clean = style.trim().lowercase()
+        p(c).edit().putString("companion_character", if (clean in setOf("kibo", "mochi", "sora")) clean else "kibo").apply()
+    }
+
+    /** UI transition & spring motion feel: "snappy" (default) | "silky". */
+    fun motionFeel(c: Context): String {
+        val v = p(c).getString("motion_feel", "snappy") ?: "snappy"
+        return if (v in setOf("snappy", "silky")) v else "snappy"
+    }
+    fun setMotionFeel(c: Context, feel: String) {
+        val clean = feel.trim().lowercase()
+        p(c).edit().putString("motion_feel", if (clean == "silky") "silky" else "snappy").apply()
+    }
+
+    /** Strictly 1-line-at-a-time kinetic subtitles next to the companion character. */
+    fun singleLineSubtitlesEnabled(c: Context): Boolean = p(c).getBoolean("single_line_subtitles_enabled", true)
+    fun setSingleLineSubtitlesEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("single_line_subtitles_enabled", enabled).apply()
     }
 
     fun focusModeActive(c: Context): Boolean = p(c).getBoolean("focus_mode_active", false)

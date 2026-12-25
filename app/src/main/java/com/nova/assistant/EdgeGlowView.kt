@@ -14,9 +14,8 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Full-screen non-touchable animated perimeter aura shown when Nova is listening,
- * speaking, or executing an autonomous cross-app task (similar to modern AI overlays).
- * Uses hardware-accelerated multi-pass graduated strokes (no software blur overhead).
+ * Ultra-subtle 2.5dp Warm Craft Perimeter Contour shown only when Nova is actively
+ * listening, speaking, or running a task. Zero rainbow neon bloat.
  */
 class EdgeGlowView @JvmOverloads constructor(
     context: Context,
@@ -32,14 +31,14 @@ class EdgeGlowView @JvmOverloads constructor(
     private val shaderMatrix = Matrix()
     private var gradient: SweepGradient? = null
 
+    // Approved Nova Craft Palette: warm vermilion / terracotta contour (zero neon AI slop)
     private val colors = intArrayOf(
-        0xFF00E5FF.toInt(), // cyan
-        0xFF2979FF.toInt(), // electric blue
-        0xFF9C27B0.toInt(), // orchid purple
-        0xFFFF4081.toInt(), // neon rose
-        0xFFFFAB00.toInt(), // warm gold
-        0xFF00E676.toInt(), // emerald
-        0xFF00E5FF.toInt()  // wrap cleanly to cyan
+        0xFFD94E28.toInt(),
+        0xFFE85D35.toInt(),
+        0xFFF08A65.toInt(),
+        0xFFC4421F.toInt(),
+        0xFFE85D35.toInt(),
+        0xFFD94E28.toInt()
     )
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -48,10 +47,10 @@ class EdgeGlowView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
 
-    // Graduated lush neon layers like Siri / Gemini edge aura: (strokeWidthDp, alphaMultiplier)
+    // Razor-thin 2.5dp craft contour + subtle 4.5dp soft halo
     private val glowPasses = arrayOf(
-        6f to 0.16f,
-        3f to 0.90f
+        4.5f to 0.16f,
+        2.5f to 0.82f
     )
 
     fun setGlowActive(enable: Boolean) {
@@ -134,17 +133,17 @@ class EdgeGlowView @JvmOverloads constructor(
             strokePaint.shader = it
         }
 
-        val angle = ((now % 3600L) / 3600f) * 360f
+        val angle = ((now % 4200L) / 4200f) * 360f
         shaderMatrix.setRotate(angle, w / 2f, h / 2f)
         grad.setLocalMatrix(shaderMatrix)
 
-        val pulse = 0.88f + 0.12f * sin((now % 2200L) / 2200.0 * Math.PI * 2.0).toFloat()
+        val pulse = 0.72f + 0.28f * sin((now % 2100L) / 2100.0 * Math.PI * 2.0).toFloat()
         val density = resources.displayMetrics.density
         val cornerRadius = 32f * density
 
         for ((widthDp, layerAlpha) in glowPasses) {
             val sw = widthDp * density
-            val inset = sw * 0.25f
+            val inset = sw * 0.35f
             rect.set(inset, inset, w - inset, h - inset)
             strokePaint.strokeWidth = sw
             strokePaint.alpha = (255f * layerAlpha * alphaLevel * pulse).toInt().coerceIn(0, 255)

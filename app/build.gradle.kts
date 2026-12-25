@@ -11,8 +11,8 @@ android {
         applicationId = "com.nova.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "22.3"
+        versionCode = 38
+        versionName = "23.0"
 
         // Lightweight APK for real ARM Android devices
         ndk {
