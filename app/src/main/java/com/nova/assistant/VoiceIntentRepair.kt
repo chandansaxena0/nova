@@ -41,6 +41,7 @@ object VoiceIntentRepair {
         "yootube" to "YouTube",
         "youtbe" to "YouTube",
         "utube" to "YouTube",
+        "utub" to "YouTube",
         "whatsap" to "WhatsApp",
         "watsap" to "WhatsApp",
         "whastapp" to "WhatsApp",
@@ -59,8 +60,7 @@ object VoiceIntentRepair {
     private val CURATED_DICTIONARY = listOf(
         "Ashke", "PhonePe", "Swiggy", "Spotify", "Naukri", "YouTube",
         "WhatsApp", "Instagram", "Zomato", "Paytm", "Blinkit", "Zepto",
-        "Hotstar", "JioSaavn", "Google", "Chrome", "Biryani", "MrBeast",
-        "Roblox", "Telegram", "Gmail"
+        "Hotstar", "JioSaavn", "Google", "Chrome", "Biryani"
     )
 
     private val PROTECTED_TOKENS = setOf(
@@ -108,25 +108,6 @@ object VoiceIntentRepair {
         "hai", "ho", "kar", "karna", "aa", "ja", "mil", "chal", "pata", "kuch", "mat", "kaam", "samajh"
     )
 
-    private val MULTI_WORD_PHONETIC_FIXES: List<Pair<Regex, String>> = listOf(
-        Regex("""\b(you\s+tube\s+music|u\s+tube\s+music)\b""", RegexOption.IGNORE_CASE) to "YouTube Music",
-        Regex("""\b(you\s+tube|u\s+tube|u-tube|yoo\s*tube)\b""", RegexOption.IGNORE_CASE) to "YouTube",
-        Regex("""\b(insta\s+gram)\b""", RegexOption.IGNORE_CASE) to "Instagram",
-        Regex("""\b(whats\s+app|what'?s\s+up|what\s+app|wats\s+app)\b""", RegexOption.IGNORE_CASE) to "WhatsApp",
-        Regex("""\b(mr\.?\s*beast|mister\s+beast|mister\s+bist|mr\s+bist)\b""", RegexOption.IGNORE_CASE) to "MrBeast",
-        Regex("""\b(play\s+store)\b""", RegexOption.IGNORE_CASE) to "Play Store",
-        Regex("""\b(phone\s+pe|phone\s+pay|fome\s*pe)\b""", RegexOption.IGNORE_CASE) to "PhonePe",
-        Regex("""\b(google\s+pay|g\s+pay)\b""", RegexOption.IGNORE_CASE) to "Google Pay",
-        Regex("""\b(rob\s*locks|road\s*blocks|row\s*blocks)\b""", RegexOption.IGNORE_CASE) to "Roblox"
-    )
-
-    private val KNOWN_APP_NAMES_FOR_FOLLOW = listOf(
-        "YouTube Music", "YouTube", "Instagram", "WhatsApp", "Spotify", "Chrome",
-        "Swiggy", "Zomato", "Blinkit", "Zepto", "PhonePe", "Paytm", "Google Pay",
-        "Play Store", "Telegram", "Gmail", "Maps", "Settings", "Camera", "Snapchat",
-        "Facebook", "Twitter", "LinkedIn", "JioSaavn", "Hotstar", "Roblox"
-    )
-
     fun repair(
         rawInput: String,
         installedApps: List<AppInfo> = emptyList(),
@@ -137,16 +118,25 @@ object VoiceIntentRepair {
             return RepairResult("", "", emptyList(), false, "", false)
         }
 
-        val corrections = ArrayList<String>()
-        val preFixed = applyPhrasePhoneticRepairs(original, installedApps, contactNames, corrections)
-        val hinglish = HinglishConverter.toHinglish(preFixed)
+        var hinglish = HinglishConverter.toHinglish(original)
+        val phraseFixes = listOf(
+            Regex("""(?i)\byusuf\s+(?:follow|kholo|khol|open)\b""") to "YouTube kholo",
+            Regex("""(?i)\byoutube\s+follow\b""") to "YouTube kholo",
+            Regex("""(?i)\b(?:tecno|techno)\s+(?:camon|common|gamers?|gamer)\b""") to "Techno Gamerz",
+            Regex("""(?i)\bmr\.?\s+beast\b""") to "MrBeast"
+        )
+        for ((rx, repl) in phraseFixes) {
+            if (rx.containsMatchIn(hinglish)) {
+                hinglish = rx.replace(hinglish, repl)
+            }
+        }
         val (selfCorrected, didSelfCorrect, selfCorrectionNote) = applySelfCorrection(hinglish)
 
         val candidates = buildFuzzyCandidates(installedApps, contactNames)
+        val corrections = ArrayList<String>()
         if (selfCorrectionNote.isNotBlank()) corrections.add(selfCorrectionNote)
 
-        val afterTokens = repairTokens(selfCorrected, candidates, corrections)
-        val repaired = applyContextualFollowToKholo(afterTokens, installedApps, corrections)
+        val repaired = repairTokens(selfCorrected, candidates, corrections)
         val deictic = DEICTIC_REGEX.containsMatchIn(repaired)
         val badge = when {
             corrections.isNotEmpty() -> "Fixed: ${corrections.joinToString(", ")}"
@@ -162,76 +152,6 @@ object VoiceIntentRepair {
             badgeText = badge,
             usedSelfCorrection = didSelfCorrect
         )
-    }
-
-    private fun applyPhrasePhoneticRepairs(
-        input: String,
-        installedApps: List<AppInfo>,
-        contactNames: List<String>,
-        correctionsOut: MutableList<String>
-    ): String {
-        var text = input
-        for ((regex, replacement) in MULTI_WORD_PHONETIC_FIXES) {
-            text = regex.replace(text) { m ->
-                val matched = m.value
-                if (!matched.equals(replacement, ignoreCase = true) || matched != replacement) {
-                    if (!matched.equals(replacement, ignoreCase = true)) {
-                        correctionsOut.add("\"$matched\" -> \"$replacement\"")
-                    }
-                }
-                replacement
-            }
-        }
-
-        // Contextual "yusuf" -> "YouTube" when paired with app/media/action cues or when not a contact
-        val hasYusufContact = contactNames.any { it.contains("yusuf", ignoreCase = true) }
-        val yusufContextualRegex = Regex(
-            """\b(yusuf)\b(?=\s+(?:follow|kholo|khol|open|par|pe|per|mein|me|se|aur|and|video|videos|shorts|channel|search|music|comment|like)\b)""",
-            RegexOption.IGNORE_CASE
-        )
-        if (yusufContextualRegex.containsMatchIn(text)) {
-            text = yusufContextualRegex.replace(text) { m ->
-                correctionsOut.add("\"${m.value}\" -> \"YouTube\"")
-                "YouTube"
-            }
-        } else if (!hasYusufContact) {
-            val standaloneYusuf = Regex("""\byusuf\b""", RegexOption.IGNORE_CASE)
-            val looksLikeContactCall = Regex("""\b(call|dial|message|msg|sms)\s+yusuf\b|\byusuf\s+ko\s+(?:call|message|msg|bhejo|bol)\b""", RegexOption.IGNORE_CASE)
-            if (standaloneYusuf.containsMatchIn(text) && !looksLikeContactCall.containsMatchIn(text)) {
-                text = standaloneYusuf.replace(text) { m ->
-                    correctionsOut.add("\"${m.value}\" -> \"YouTube\"")
-                    "YouTube"
-                }
-            }
-        }
-
-        return text.replace(Regex("\\s+"), " ").trim()
-    }
-
-    private fun applyContextualFollowToKholo(
-        input: String,
-        installedApps: List<AppInfo>,
-        correctionsOut: MutableList<String>
-    ): String {
-        val appNames = (KNOWN_APP_NAMES_FOR_FOLLOW + installedApps.map { it.label })
-            .map { it.trim() }
-            .filter { it.length >= 3 }
-            .distinctBy { it.lowercase(Locale.ROOT) }
-            .sortedByDescending { it.length }
-        if (appNames.isEmpty()) return input
-
-        val appAlternation = appNames.joinToString("|") { Regex.escape(it) }
-        // Matches "<App> follow" when followed by continuation/action ("aur", "and", "then", ",", "karo", "par", "pe", etc.) or end of utterance
-        val followAfterAppRegex = Regex(
-            """\b($appAlternation)\s+(follow)\b(?=\s*(?:$|,|aur\b|and\b|then\b|karo\b|kardo\b|par\b|pe\b|per\b|mein\b|me\b|se\b))""",
-            RegexOption.IGNORE_CASE
-        )
-        return followAfterAppRegex.replace(input) { m ->
-            val app = m.groupValues[1]
-            val followWord = m.groupValues[2]
-            correctionsOut.add("\"$followWord\" -> \"kholo\"")
-            "$app kholo"
-        }
     }
 
     internal fun applySelfCorrection(input: String): Triple<String, Boolean, String> {

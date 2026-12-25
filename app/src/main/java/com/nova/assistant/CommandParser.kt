@@ -906,7 +906,18 @@ class CommandParser(private val index: AppIndex) {
         if (lower == "paste karo" || lower == "paste" || lower.contains("yahan paste karo")) {
             return Command(Kind.DEVICE_ACTION, query = "screen_paste", heard = raw)
         }
-        if (lower.contains("kya buttons") || lower.contains("buttons batao") || lower.contains("screen par kya likha")) {
+        if (lower.contains("yeh photo kya hai") || lower.contains("ye photo kya hai") ||
+            lower.contains("screen dekho") || lower.contains("visually read") || lower.contains("photo describe")
+        ) {
+            return Command(Kind.DEVICE_ACTION, query = "screen_read_visual", heard = raw)
+        }
+        if (lower.contains("screen read") || lower.contains("read screen") || lower.contains("read my screen") ||
+            lower.contains("screen padho") || lower.contains("screen par kya hai") || lower.contains("screen par kya likha") ||
+            lower.contains("what is on my screen") || lower.contains("what's on my screen")
+        ) {
+            return Command(Kind.DEVICE_ACTION, query = "screen_read", heard = raw)
+        }
+        if (lower.contains("kya buttons") || lower.contains("buttons batao")) {
             return Command(Kind.DEVICE_ACTION, query = "screen_elements", heard = raw)
         }
 

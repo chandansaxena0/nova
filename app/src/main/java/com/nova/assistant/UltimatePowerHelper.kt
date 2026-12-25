@@ -134,6 +134,16 @@ object UltimatePowerHelper {
             "screen_select_all" -> runAcc("Saara text select kar diya hai.") { it.selectAllText() }
             "screen_copy" -> runAcc("Text copy kar diya hai.") { it.copySelectedText() }
             "screen_paste" -> runAcc("Clipboard se paste kar diya hai.") { it.pasteFromClipboard() }
+            "screen_read_visual" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Screen dekhne ke liye Settings mein Nova Accessibility ON karo."
+                acc.readScreenAloud(context, preferVision = true)
+            }
+            "screen_read" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Screen padhne ke liye Settings mein Nova Accessibility ON karo."
+                acc.readScreenAloud(context, preferVision = false)
+            }
             "screen_elements" -> {
                 val acc = NovaAccessibility.instance
                     ?: return "Screen ke buttons dekhne ke liye Settings me Nova Accessibility enable karo."

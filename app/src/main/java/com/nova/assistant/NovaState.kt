@@ -76,6 +76,62 @@ object NovaState {
     @Volatile var liveControlActive: Boolean = false
     @Volatile var liveControlPaused: Boolean = false
 
+    // v24.0 Interactive Ask-User-First WhatsApp Reply state (1:1 personal chats ONLY)
+    data class PendingWhatsAppReply(
+        val sender: String,
+        val messageText: String,
+        val target: NovaNotificationListener.ChatMessage,
+        val expiresAtMs: Long
+    )
+
+    @Volatile private var pendingWhatsAppReply: PendingWhatsAppReply? = null
+    private val waRecentMessagesBySender = java.util.concurrent.ConcurrentHashMap<String, ArrayDeque<String>>()
+
+    fun recordIncomingWhatsAppContext(sender: String, messageText: String) {
+        val key = sender.trim().lowercase(java.util.Locale.ROOT)
+        val clean = messageText.trim()
+        if (key.isBlank() || clean.isBlank()) return
+        synchronized(waRecentMessagesBySender) {
+            val q = waRecentMessagesBySender.getOrPut(key) { ArrayDeque() }
+            if (q.lastOrNull() != clean) {
+                q.addLast(clean)
+                while (q.size > 5) q.removeFirst()
+            }
+        }
+    }
+
+    fun recentWhatsAppContextFor(sender: String): List<String> {
+        val key = sender.trim().lowercase(java.util.Locale.ROOT)
+        if (key.isBlank()) return emptyList()
+        synchronized(waRecentMessagesBySender) {
+            return waRecentMessagesBySender[key]?.toList().orEmpty()
+        }
+    }
+
+    fun setPendingWhatsAppReply(target: NovaNotificationListener.ChatMessage, ttlMs: Long = 60_000L) {
+        pendingWhatsAppReply = PendingWhatsAppReply(
+            sender = target.sender,
+            messageText = target.messageText,
+            target = target,
+            expiresAtMs = System.currentTimeMillis() + ttlMs
+        )
+        notifyListeners()
+    }
+
+    fun peekPendingWhatsAppReply(nowMs: Long = System.currentTimeMillis()): PendingWhatsAppReply? {
+        val cur = pendingWhatsAppReply ?: return null
+        if (nowMs > cur.expiresAtMs) {
+            pendingWhatsAppReply = null
+            return null
+        }
+        return cur
+    }
+
+    fun clearPendingWhatsAppReply() {
+        pendingWhatsAppReply = null
+        notifyListeners()
+    }
+
     data class AgentStepEntry(
         val agent: String,
         val step: String,

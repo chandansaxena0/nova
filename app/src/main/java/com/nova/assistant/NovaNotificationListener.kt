@@ -535,28 +535,21 @@ class NovaNotificationListener : NotificationListenerService() {
         )
         if (awayDecision.shouldReply) {
             recordAwayReplySent(chatMsg.sender, now)
-            thread {
-                runCatching {
-                    val customHint = Prefs.whatsappAwayCustomMessage(appCtx)
-                    val userPrompt = buildString {
-                        append("Sender: ").append(HinglishConverter.toHinglish(chatMsg.sender)).append('\n')
-                        append("Message: ").append(HinglishConverter.toHinglish(chatMsg.messageText)).append('\n')
-                        if (customHint.isNotBlank()) append("User status note: ").append(customHint).append('\n')
-                    }
-                    val sys = "You are Nova answering on WhatsApp while the user is in Away Mode. Write ONE short, warm, polite Hinglish reply (max 22 words, Roman script, zero markdown, never promise payments or OTPs)."
-                    val aiReply = if (PhoneInfoHelper.isOnline(appCtx) && Prefs.hasAi(appCtx)) {
-                        GeminiClient.askWithAgentPrompt(appCtx, sys, userPrompt, keepContext = false, maxTokens = 90)
-                    } else ""
-                    val cleanBody = if (aiReply.isBlank() || aiReply.startsWith("Gemini error") || aiReply.startsWith("No AI key")) {
-                        customHint.ifBlank { "Abhi phone se thoda door hoon, thodi der mein reply karta hoon." }
-                    } else {
-                        aiReply.trim()
-                    }
-                    val finalReply = "[Nova Auto-Reply] $cleanBody"
-                    val sendStatus = sendInlineReply(appCtx, chatMsg, finalReply)
-                    NovaState.recordAgentStep("WhatsAppAway", chatMsg.sender, "REPLIED", sendStatus.take(120))
+            val cleanSender = HinglishConverter.toHinglish(chatMsg.sender).trim().ifBlank { "Kisi" }
+            val cleanIncoming = HinglishConverter.toHinglish(chatMsg.messageText).trim().take(100)
+            NovaState.recordIncomingWhatsAppContext(cleanSender, cleanIncoming)
+            // v25.0 Human-like Ask-User-First interactive reply with 5-message thread context (1:1 ONLY)
+            NovaState.setPendingWhatsAppReply(chatMsg, ttlMs = 60_000L)
+            val askPrompt = "$cleanSender ne WhatsApp par pucha hai: $cleanIncoming. Kya reply bhejun?"
+            FloatingOrbService.postBubble(appCtx, askPrompt, "WhatsApp · $cleanSender", 12_000L)
+            runCatching {
+                val i = Intent(appCtx, ListenService::class.java).apply {
+                    action = ListenService.ACTION_ASK_AND_LISTEN
+                    putExtra("message", askPrompt)
                 }
+                androidx.core.content.ContextCompat.startForegroundService(appCtx, i)
             }
+            NovaState.recordAgentStep("WhatsAppAsk", cleanSender, "ASKING_USER", cleanIncoming)
         }
     }
 

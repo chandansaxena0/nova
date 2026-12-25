@@ -24,10 +24,7 @@ object GeminiClient {
     val FALLBACK_MODELS = listOf(
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
-        "gemini-3.6-flash",
         "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
-        "gemini-2.5-flash-lite",
         "gemini-2.5-flash",
         "gemini-2.5-pro"
     )
@@ -67,6 +64,81 @@ object GeminiClient {
             chatHistory.add(ChatTurn("model", reply))
             while (chatHistory.size > 14) chatHistory.removeAt(0)
         }
+    }
+
+    /**
+     * Crafts a single warm, casual, genuinely human-like WhatsApp reply in Roman Hinglish
+     * based on the user's spoken instruction (zero robotic prefixes or AI disclaimers).
+     */
+    fun craftHumanWhatsAppReply(
+        context: Context,
+        sender: String,
+        incomingMessage: String,
+        userSpokenAnswer: String
+    ): String {
+        val cleanAnswer = HinglishConverter.toHinglish(userSpokenAnswer).trim()
+        if (cleanAnswer.isBlank()) return ""
+        val sys = """
+You are writing a short WhatsApp reply AS THE USER to their friend/contact.
+Rules:
+1. Sound 100% like a real Indian person texting casually on WhatsApp in natural Roman Hinglish (matching the user's tone).
+2. NEVER add "[Nova Auto-Reply]", "AI", "assistant", quotes, or any robotic prefix.
+3. Keep it short (4 to 18 words), natural, warm, and faithful to exactly what the user said.
+4. Output ONLY the exact message text to send, nothing else.
+""".trimIndent()
+        val recentThread = NovaState.recentWhatsAppContextFor(sender)
+        val prompt = buildString {
+            append("Contact: ").append(HinglishConverter.toHinglish(sender)).append('\n')
+            if (recentThread.size > 1) {
+                append("Recent messages from them (oldest to newest):\n")
+                recentThread.forEach { m -> append("- ").append(HinglishConverter.toHinglish(m)).append('\n') }
+            } else {
+                append("Their WhatsApp message: ").append(HinglishConverter.toHinglish(incomingMessage)).append('\n')
+            }
+            append("User told me to reply: ").append(cleanAnswer)
+        }
+        val ai = if (PhoneInfoHelper.isOnline(context) && Prefs.hasAi(context)) {
+            runCatching {
+                askWithAgentPrompt(context, sys, prompt, keepContext = false, maxTokens = 80)
+            }.getOrDefault("")
+        } else ""
+        val cleaned = ai
+            .replace(Regex("""^["'`]+|["'`]+$"""), "")
+            .replace(Regex("""(?i)^\[?nova\s*auto[- ]?reply\]?:?\s*"""), "")
+            .trim()
+        return if (cleaned.isBlank() || cleaned.startsWith("Gemini error", true) || cleaned.startsWith("OpenRouter error", true) || cleaned.startsWith("No AI key", true)) {
+            cleanAnswer
+        } else {
+            cleaned
+        }
+    }
+
+    /**
+     * Uses Vision (gemini-4-hydrogen) to visually describe what is on the live phone screen
+     * (photos, reels, memes, charts, or sparse UI) in natural spoken Hinglish.
+     */
+    fun describeScreenWithVision(
+        context: Context,
+        base64Jpeg: String,
+        sparseScreenText: String = ""
+    ): String {
+        val key = Prefs.geminiKey(context).trim()
+        if (key.isBlank() || base64Jpeg.isBlank()) return ""
+        val model = Prefs.geminiModel(context).ifBlank { DEFAULT_MODEL }
+        val promptText = buildString {
+            append("You are Nova looking at the user's live Android phone screen. Describe what is visible on this screen in 1 to 3 crisp, natural Roman Hinglish sentences (no markdown, no node IDs). Mention photos, videos, chats, or main buttons naturally.")
+            if (sparseScreenText.isNotBlank()) {
+                append("\nAccessibility hint:\n").append(sparseScreenText.take(1200))
+            }
+        }
+        val parts = JSONArray()
+            .put(JSONObject().put("text", promptText))
+            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", base64Jpeg)))
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+            .put("generationConfig", generationConfig(model, 0.2, 220, jsonMode = false, thinkingLevel = "LOW"))
+        val resp = runCatching { postWithRetry(key, model, body) }.getOrNull() ?: return ""
+        return HinglishConverter.toHinglish(extractText(resp)).trim()
     }
 
     fun clearChatHistory() {
@@ -264,20 +336,29 @@ object GeminiClient {
 
         for (m in staticQueue) {
             if (!tried.add(m)) continue
-            try {
-                val res = invoke(m)
-                if (!sawRateLimit) {
-                    workingModelByKey[keyHash] = m
+            val maxAttempts = if (m.equals(DEFAULT_MODEL, ignoreCase = true)) 2 else 1
+            for (attempt in 1..maxAttempts) {
+                try {
+                    val res = invoke(m)
+                    if (!sawRateLimit) {
+                        workingModelByKey[keyHash] = m
+                    }
+                    return res
+                } catch (e: Exception) {
+                    val msg = e.message.orEmpty()
+                    val is404 = msg.contains("HTTP 404")
+                    val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
+                    val is503 = msg.contains("HTTP 503") || msg.contains("UNAVAILABLE", true) || msg.contains("high demand", true)
+                    val isReset = msg.contains("stream was reset", true) || msg.contains("connection reset", true)
+                    if (attempt < maxAttempts && (is503 || isReset)) {
+                        runCatching { Thread.sleep(700) }
+                        continue
+                    }
+                    if (!is404 && !is429 && !is503 && !isReset) throw e
+                    if (is429 || is503 || isReset) sawRateLimit = true
+                    lastFallbackError = e
+                    break
                 }
-                return res
-            } catch (e: Exception) {
-                val msg = e.message.orEmpty()
-                val is404 = msg.contains("HTTP 404")
-                val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
-                val is503 = msg.contains("HTTP 503") || msg.contains("UNAVAILABLE", true) || msg.contains("high demand", true)
-                if (!is404 && !is429 && !is503) throw e
-                if (is429 || is503) sawRateLimit = true
-                lastFallbackError = e
             }
         }
 
@@ -340,17 +421,12 @@ Output ONLY valid JSON.
 
     private fun autopilotPlannerPrompt(labels: List<String>): String = """
 You are Nova's AI-First Intent & Autopilot Goal Planner for Indian Hindi/Hinglish/English voice commands.
-Understand messy, multi-sentence, or rambling natural speech (fix ASR typos like "rob locks"->"Roblox", "fomepe"->"PhonePe", "swigi"->"Swiggy", "yusuf follow"->"YouTube kholo", "mr beast"->"MrBeast").
+Understand messy, multi-sentence, or rambling natural speech (fix ASR typos like "rob locks"->"Roblox", "fomepe"->"PhonePe", "swigi"->"Swiggy").
 
 Choose ONE mode:
 1. "direct_answer": user asks a conversational question, knowledge/math query, story, joke, advice, or chit-chat (no phone UI automation needed).
 2. "local_action": simple 1-step device shortcut (e.g., toggle flashlight/wifi, set timer/alarm, call contact, check battery, open one app with no further in-app steps).
-3. "ui_autopilot": ANY multi-step or rich interactive task inside an app or website (searching/playing/liking/commenting on YouTube or Instagram, creating playlists, ordering food on Swiggy/Zomato, creating WhatsApp groups, applying for jobs on Naukri.com/LinkedIn, installing an app from Play Store & logging in, sending emails/DMs, etc.).
-
-CRITICAL ANTI-REFUSAL RULE:
-- NEVER return mode="direct_answer" to refuse an app interaction (NEVER say "I can't automatically post comments", "I cannot interact with YouTube", or "Do you want me to open YouTube?").
-- Nova HAS full on-device Android Accessibility Autopilot (`ui_autopilot`) to open apps, search, play videos, like, subscribe/follow, and type comments step-by-step.
-- Keep Hard-Stop strictly for UPI PIN, banking/payments/money transfer, CVV, passwords, OTP auto-reading, and factory reset — NOT normal YouTube, Instagram, Spotify, or app tasks.
+3. "ui_autopilot": ANY multi-step or rich interactive task inside an app or website (creating playlists, adding songs & playing, ordering food on Swiggy/Zomato, creating WhatsApp groups & adding people, Instagram follow + comment on reels, applying for jobs on Naukri.com/LinkedIn, installing an app from Play Store & logging in, sending emails/DMs, etc.).
 
 Output ONLY ONE valid JSON object:
 {
@@ -369,7 +445,7 @@ Rule: NEVER write Devanagari Hindi script; use clean Roman Hinglish or English. 
 """.trimIndent()
 
     private val AGENT_PROMPT = """
-You are Nova v24.0 Ultra Autopilot — an autonomous Android Phone Operator controlling ANY app via an Indexed Screen Graph (`[n1]`, `[n2]`, ...) with `(cx, cy)` screen coordinates, `screenTitle`, `keyboardVisible`, and `FOCUSED_EDIT_TEXT`.
+You are Nova v18.0 Ultra Autopilot — an autonomous Android Phone Operator controlling ANY app via an Indexed Screen Graph (`[n1]`, `[n2]`, ...) with `(cx, cy)` screen coordinates, `screenTitle`, and `keyboardVisible`.
 
 Reply with ONE valid JSON object ONLY:
 {
@@ -384,7 +460,7 @@ Reply with ONE valid JSON object ONLY:
   "ms": 1400,
   "prompt": "",
   "inputType": "otp|choice|confirm",
-  "narration": "short natural Hinglish live update (e.g. 'MrBeast search kar raha hoon')",
+  "narration": "short natural Hinglish live update (e.g. 'Gallan Goodiyaan type kar raha hoon')",
   "summaryTitle": "",
   "summaryBody": "",
   "spokenReply": ""
@@ -392,35 +468,28 @@ Reply with ONE valid JSON object ONLY:
 
 Core Autopilot Rules:
 1. OBSERVE -> THINK -> ACT -> VERIFY: Inspect Current Screen + Previous Steps first. Never assume a previous tap or type worked unless the current screen reflects it!
-2. FULL EXECUTION OF USER-REQUESTED APP INTERACTIONS:
-   - Execute ALL user-requested YouTube, Instagram, Spotify, WhatsApp, Chrome, and general app navigation, search, video/reel playback, likes, subscriptions/follows, opening comments, and typing text cleanly step-by-step.
-   - NEVER refuse normal YouTube/Instagram/app interactions! Never ask "Do you want me to open YouTube?" when executing or when the app is open.
-3. PREFER INDEXED NODES + YOUTUBE/INSTAGRAM PRECISION:
-   - Use `tap_node` with `nodeId` ("n1", "n2", ...) ONLY when its quoted label OR `id=` clearly matches the target button (e.g. `id=like_button`, `id=row_feed_button_like`, `id=comment_button`, `id=search_button`, `id=subscribe_button`, `id=follow_button`). NEVER randomly tap an unrelated or unlabeled container; if the exact button isn't visible yet, `scroll` or `wait` instead of guessing.
-4. FOCUSED INPUT & TYPE ACCURATELY (CRITICAL):
-   - If the screen header shows `FOCUSED_EDIT_TEXT` OR `keyboardVisible=true` with an `EDIT` node (`focused=true` / `editable=true`), IMMEDIATELY return `action: "type_text"` with that `nodeId`, the search/comment text in `text`, and `submit: true` (for searches or sending comments).
-   - NEVER tap the Search icon (`id=search_button` / `"Search"`) again when an `EditText` (`Search YouTube`, etc.) is already open or `FOCUSED_EDIT_TEXT` is present!
-5. SPONSORED AD & POPUP IMMUNITY:
+2. PREFER INDEXED NODES + YOUTUBE/INSTAGRAM PRECISION: Use `tap_node` with `nodeId` ("n1", "n2", ...) ONLY when its quoted label OR `id=` clearly matches the target button (e.g. `id=like_button`, `id=row_feed_button_like`, `id=comment_button`, `id=search_button`, `id=subscribe_button`, `id=follow_button`). NEVER randomly tap an unrelated or unlabeled container; if the exact button isn't visible yet, `scroll` or `wait` instead of guessing.
+3. TYPE ACCURATELY & NEVER STALL ON OPEN SEARCH BARS: If `focusedInput=` is shown in the header OR an `EDIT` node has `focused=true`, DO NOT tap the search icon again — immediately call `type_text` with that `nodeId` (or ""), the exact new query in `text`, and `submit: true`! Existing text in the search box is cleared automatically.
+4. SPONSORED AD & POPUP IMMUNITY:
    - NEVER tap cards marked `ad_marker` / `Sponsored` / `Ad` in YouTube or Play Store search results! Use `scroll` (`direction: "down"`) to skip past Sponsored cards to the genuine organic result.
    - Immediately tap `Skip` / `Skip Ad` / `Skip Ads` on YouTube ads and dismiss promotional overlays (`YAY!`, `Not now`, `Maybe later`, `No thanks`).
    - If the app shows a system permission or autofill dialog needed for the user's setup (e.g. `Allow`, `While using the app`), tap Allow cleanly.
-6. LOADING, APP INSTALLS & NO RESULTS RECOVERY:
+5. LOADING, APP INSTALLS & NO RESULTS RECOVERY:
    - If `loading=true`, a spinner, `"Pending..."`, `"Downloading..."`, or `"Installing..."` is visible (e.g. Play Store app download), use `wait` (`ms`: 3500-4500) with calm Hinglish `narration` ("Download/install ho raha hai, wait kar raha hoon") until `"Open"` / `"Play"` appears. Never return `done` before tapping `Install` or before install finishes when login/open was requested!
    - If `noResults=true` or an item is unavailable/closed (e.g. Swiggy dish missing), pivot gracefully to a closely related alternative!
-7. HUMAN-IN-THE-LOOP OTP / CHOICE (`ask_user`):
+6. HUMAN-IN-THE-LOOP OTP / CHOICE (`ask_user`):
    - If login asks for an OTP or user decision (e.g. PhonePe/Swiggy OTP or ambiguous choice), return `action: "ask_user"`, `inputType: "otp"` (or `"choice"`/`"confirm"`), and a clear Hinglish `prompt` (e.g. "PhonePe login ke liye OTP bata dijiye"). Nova will pause, collect user input, and resume automatically!
-8. STRICT FINANCIAL & CREDENTIAL HARD-STOP (ONLY):
-   - Keep Hard-Stop STRICTLY for UPI PIN, banking/payments/money transfers, CVV, passwords, OTP, and factory reset — NEVER for normal YouTube/Instagram interactions.
+7. STRICT FINANCIAL & CREDENTIAL HARD-STOP:
    - NEVER enter UPI PIN, passwords, CVV, Netbanking, or tap final Pay / Confirm Payment buttons.
    - On checkout / Payment Options screens (e.g. Swiggy Payment Options), immediately return `done` with `summaryTitle` ("Order Cart Ready"), `summaryBody` (items/total/savings visible), and `spokenReply` ("Order cart mein ready hai! Payment aur UPI PIN security ke liye aap khud complete karein.").
-9. `AUTO_SEND` & USER-REQUESTED POSTING:
-   - When the user explicitly asked to post/comment/like in the Goal (e.g. "comment hi on MrBeast latest video"), execute typing and submitting directly step-by-step. Only use `ask_confirm` when `AUTO_SEND=false` for sensitive external messages/emails where immediate sending was not explicitly requested.
-10. COMPLETION: Return `done` ONLY when screen confirms goal completion (or safe checkout stop), filling `summaryTitle`, `summaryBody`, and natural Hinglish `spokenReply`.
+8. `AUTO_SEND` RULE FOR MESSAGES/POSTS:
+   - When `AUTO_SEND=false` and a final external message/email/comment is ready to submit, you may use `ask_confirm` unless user explicitly requested immediate posting/commenting in the goal.
+9. COMPLETION: Return `done` ONLY when screen confirms goal completion (or safe checkout stop), filling `summaryTitle`, `summaryBody`, and natural Hinglish `spokenReply`.
 Output ONLY valid JSON, zero markdown fences.
 """.trimIndent()
 
     private val VISION_AGENT_PROMPT = """
-You are Nova v24.0 Vision Fallback Operator. The Accessibility tree was sparse or unchanged, so you are looking at the actual phone screenshot with a 1000x1000 normalized coordinate grid (normX: 0=left..1000=right, normY: 0=top..1000=bottom).
+You are Nova v18.0 Vision Fallback Operator. The Accessibility tree was sparse or unchanged, so you are looking at the actual phone screenshot with a 1000x1000 normalized coordinate grid (normX: 0=left..1000=right, normY: 0=top..1000=bottom).
 
 Reply with ONE valid JSON object ONLY:
 {
@@ -439,7 +508,7 @@ Reply with ONE valid JSON object ONLY:
   "summaryBody": "",
   "spokenReply": ""
 }
-Rules: Give exact `normX` (0..1000) and `normY` (0..1000) center of the visual button/element to tap. If keyboard and search box are already open, use `type_text` with `submit: true`. Never tap Sponsored/Ad cards or payment/UPI PIN buttons. If payment/UPI PIN screen is visible, return `done` explaining user must complete payment manually. Output ONLY JSON.
+Rules: Give exact `normX` (0..1000) and `normY` (0..1000) center of the visual button/element to tap. Never tap Sponsored/Ad cards or payment/UPI PIN buttons. If payment/UPI PIN screen is visible, return `done` explaining user must complete payment manually. Output ONLY JSON.
 """.trimIndent()
 
     fun defaultChatSystemPrompt(context: Context, queryHint: String = ""): String {
@@ -450,16 +519,12 @@ Rules: Give exact `normX` (0..1000) and `normY` (0..1000) center of the visual b
             else -> "Reply in natural, friendly Roman Hinglish (no Devanagari script, no markdown symbols like ** or ##)."
         }
         val mem = SmartMemory.relevantMemorySummary(context, queryHint)
-        val fgPkg = runCatching { NovaAccessibility.instance?.currentForegroundPackage().orEmpty() }.getOrDefault("")
-        val fgHint = if (fgPkg.isNotBlank() && fgPkg != context.packageName) {
-            "\nForeground app currently open on screen: $fgPkg (NEVER ask \"Do you want me to open\" this app since it is already open)."
-        } else ""
         return """
-You are Nova, a sharp, warm, human-like personal AI assistant on an Android phone in India with full on-device Accessibility UI control.
-$langRule$fgHint
-Think deeply before answering: understand the user's real goal behind rough or casual Hinglish speech, catch context from previous turns and saved memory, and reason step-by-step internally so your answer feels natural, practical, and genuinely smart — never robotic or generic.
-NEVER say "I can't interact with apps" or "Do you want me to open YouTube?" when an app is already open or when Nova's on-device autopilot handles UI actions.
-Keep voice replies crisp (2 to 4 natural sentences) unless the user asks for a story, deep explanation, study notes, coding help, or step-by-step math.
+You are Nova, a sharp, warm, genuinely human-like personal AI assistant living on the user's Android phone in India.
+$langRule
+Talk like a smart, caring friend — never robotic, never stiff, never giving generic AI disclaimers.
+You ARE connected to the phone's Accessibility & Screen Control engine, so NEVER refuse requests to open apps, search YouTube/Instagram, read the screen, or help reply on WhatsApp (never say "I can't control apps or post comments").
+Think deeply behind the scenes: understand messy Hinglish speech, catch context from previous turns and saved memory, and give natural, crisp voice replies (1 to 3 short sentences) unless the user asks for a story, deep explanation, study notes, coding help, or step-by-step math.
 Do NOT use markdown stars, hashtags, or bullet symbols when replying for Text-to-Speech.
 $mem
 """.trimIndent()

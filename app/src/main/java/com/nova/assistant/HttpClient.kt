@@ -4,24 +4,28 @@ import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Shared HTTP/2 + TLS connection-pooled networking client for Nova v17.0.
- * Eliminates repeated TCP/TLS handshakes across Gemini, OpenAI, Groq, Claude, Grok, and OpenRouter,
- * cutting first-token latency by ~300-600ms and enabling instant clean call cancellation.
+ * Shared TLS connection-pooled networking client for Nova v24.0.
+ * Uses HTTP/1.1 by default to permanently eliminate OkHttp HTTP/2 `stream was reset`
+ * errors on mobile networks / OpenRouter / Gemini proxies, with automatic 1-time retry
+ * on transient connection resets.
  */
 object HttpClient {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
     val shared: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
@@ -43,18 +47,38 @@ object HttpClient {
         runCatching { activeCallRef.getAndSet(null)?.cancel() }
     }
 
+    private fun isTransientReset(e: IOException): Boolean {
+        val m = e.message.orEmpty().lowercase()
+        return m.contains("stream was reset") ||
+            m.contains("unexpected end of stream") ||
+            m.contains("connection reset") ||
+            m.contains("broken pipe")
+    }
+
     fun get(url: String, headers: Map<String, String> = emptyMap(), trackActive: Boolean = false): HttpResponse {
         val builder = Request.Builder().url(url).get()
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val call = shared.newCall(builder.build())
-        if (trackActive) activeCallRef.set(call)
-        return try {
-            call.execute().use { resp ->
-                HttpResponse(resp.code, resp.body?.string().orEmpty())
+        val req = builder.build()
+        var lastErr: IOException? = null
+        for (attempt in 0..1) {
+            val call = shared.newCall(req)
+            if (trackActive) activeCallRef.set(call)
+            try {
+                return call.execute().use { resp ->
+                    HttpResponse(resp.code, resp.body?.string().orEmpty())
+                }
+            } catch (e: IOException) {
+                lastErr = e
+                if (attempt == 0 && !AiRouter.isCancelled() && isTransientReset(e)) {
+                    runCatching { Thread.sleep(280) }
+                    continue
+                }
+                throw e
+            } finally {
+                if (trackActive) activeCallRef.compareAndSet(call, null)
             }
-        } finally {
-            if (trackActive) activeCallRef.compareAndSet(call, null)
         }
+        throw lastErr ?: IOException("HTTP GET failed")
     }
 
     fun postJson(
@@ -67,19 +91,31 @@ object HttpClient {
             .url(url)
             .post(jsonBody.toRequestBody(JSON_MEDIA))
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val call = shared.newCall(builder.build())
-        if (trackActive) activeCallRef.set(call)
-        return try {
-            call.execute().use { resp ->
-                HttpResponse(resp.code, resp.body?.string().orEmpty())
+        val req = builder.build()
+        var lastErr: IOException? = null
+        for (attempt in 0..1) {
+            val call = shared.newCall(req)
+            if (trackActive) activeCallRef.set(call)
+            try {
+                return call.execute().use { resp ->
+                    HttpResponse(resp.code, resp.body?.string().orEmpty())
+                }
+            } catch (e: IOException) {
+                lastErr = e
+                if (attempt == 0 && !AiRouter.isCancelled() && isTransientReset(e)) {
+                    runCatching { Thread.sleep(320) }
+                    continue
+                }
+                throw e
+            } finally {
+                if (trackActive) activeCallRef.compareAndSet(call, null)
             }
-        } finally {
-            if (trackActive) activeCallRef.compareAndSet(call, null)
         }
+        throw lastErr ?: IOException("HTTP POST failed")
     }
 
     /**
-     * Streams Server-Sent Events (SSE) over HTTP/2 pooled OkHttp connection.
+     * Streams Server-Sent Events (SSE) over pooled OkHttp connection.
      * Invokes [onDataLine] for every `data: ...` payload line until `[DONE]` or cancellation.
      * Returns HTTP status code and error body (empty string on 2xx).
      */

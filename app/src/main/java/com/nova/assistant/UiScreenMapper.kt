@@ -373,32 +373,21 @@ object UiScreenMapper {
         }
 
         val focusedEdit = indexedNodes.firstOrNull { it.editable && it.focused }
-            ?: if (keyboardVisible) {
-                indexedNodes.firstOrNull {
-                    it.editable && (it.label.contains("search", ignoreCase = true) ||
-                        shortViewId(it.viewId).contains("search", ignoreCase = true))
-                } ?: indexedNodes.singleOrNull { it.editable }
-            } else null
-
+            ?: indexedNodes.firstOrNull { it.editable }
         val header = buildString {
             append("package=").append(packageName.ifBlank { "unknown" })
             if (resolvedTitle.isNotBlank()) append(" | title=\"").append(resolvedTitle.replace("\"", "'").take(48)).append('"')
             append(" | screen=").append(sw).append('x').append(sh)
             append(" | keyboardVisible=").append(keyboardVisible)
+            if (focusedEdit != null) {
+                append(" | focusedInput=\"[")
+                append(focusedEdit.id).append("] ")
+                append(focusedEdit.label.replace("\"", "'").take(40))
+                append('"')
+            }
             if (anyLoadingSpinner || textLoading) append(" | loading=true")
             if (noResults) append(" | noResults=true")
             append('\n')
-            if (focusedEdit != null) {
-                val sid = shortViewId(focusedEdit.viewId)
-                append("FOCUSED_EDIT_TEXT: [").append(focusedEdit.id).append("] ")
-                if (focusedEdit.label.isNotBlank()) {
-                    append('"').append(focusedEdit.label.replace("\"", "'").take(64)).append("\" ")
-                }
-                append("editable=true focused=").append(focusedEdit.focused)
-                if (sid.isNotBlank()) append(" id=").append(sid.take(36))
-                append(" (").append(focusedEdit.cx).append(", ").append(focusedEdit.cy).append(')')
-                append(" -> ALREADY focused & ready for type_text (do NOT tap Search icon again)\n")
-            }
             append(lines)
         }
 
@@ -416,6 +405,26 @@ object UiScreenMapper {
             fingerprint = header.hashCode(),
             promptText = header.trimEnd()
         )
+    }
+
+    /**
+     * Produces a clean, natural Hinglish spoken summary of what is currently visible on screen.
+     */
+    fun readVisibleScreenSummary(graph: IndexedScreenGraph): String {
+        val appShort = graph.packageName.substringAfterLast('.').replaceFirstChar { it.uppercaseChar() }.ifBlank { "App" }
+        val meaningfulTexts = graph.nodes
+            .asSequence()
+            .filter { !it.adMarker && it.label.length >= 2 }
+            .map { it.label.trim() }
+            .distinct()
+            .take(10)
+            .toList()
+        if (meaningfulTexts.isEmpty()) {
+            return "$appShort screen khuli hai, par readable text abhi detect nahi hua."
+        }
+        val titlePart = if (graph.screenTitle.isNotBlank()) " (${graph.screenTitle})" else ""
+        val joined = meaningfulTexts.joinToString(", ")
+        return "$appShort$titlePart par yeh dikh raha hai: $joined."
     }
 
     fun shortViewId(viewId: String): String {

@@ -83,6 +83,7 @@ class ListenService : Service(), VoskListener {
         const val ACTION_STOP_SERVICE = "com.nova.assistant.STOP"
         const val ACTION_STOP_AGENT = "com.nova.assistant.STOP_AGENT"
         const val ACTION_SPEAK_ALERT = "com.nova.assistant.SPEAK_ALERT"
+        const val ACTION_ASK_AND_LISTEN = "com.nova.assistant.ASK_AND_LISTEN"
         const val ACTION_APPLY_SETTINGS = "com.nova.assistant.APPLY_SETTINGS"
 
         const val CH_LISTEN = "nova_listen"
@@ -131,53 +132,10 @@ class ListenService : Service(), VoskListener {
     private var errorRetryCount = 0
     private var lowBatteryAlerted = false
     private var thermalAlertedAtMs = 0L
-    @Volatile private var wasAutopilotPausedMic = false
-
-    private fun isMicSuppressedByAutopilotOrSpeech(): Boolean =
-        NovaAccessibility.agentRunning ||
-            NovaState.autopilotActive ||
-            isSpeakingReply ||
-            NovaState.mode == ListenMode.SPEAKING
-
-    private val resumeAfterAutopilotRunnable = Runnable {
-        if (!running || isProcessingCommand || isMicSuppressedByAutopilotOrSpeech()) return@Runnable
-        if (inCommandSession && ((NovaState.liveControlActive && !NovaState.liveControlPaused) || Prefs.continuousMode(this))) {
-            resetSessionTimer()
-            startCommandRecognizer()
-        } else if (!inCommandSession && Prefs.wake(this) && !Prefs.privacyPaused(this)) {
-            enterWakeMode()
-        }
-    }
-
-    private val autopilotStateListener: () -> Unit = {
-        val suppressed = NovaAccessibility.agentRunning || NovaState.autopilotActive || NovaState.mode == ListenMode.SPEAKING
-        if (suppressed) {
-            if (NovaAccessibility.agentRunning || NovaState.autopilotActive) {
-                wasAutopilotPausedMic = true
-            }
-            main.removeCallbacks(resumeAfterAutopilotRunnable)
-            main.post {
-                if (running && isMicSuppressedByAutopilotOrSpeech()) {
-                    stopAllRecognizers()
-                    if (NovaAccessibility.agentRunning || NovaState.autopilotActive) {
-                        updateNotification("Autopilot active — mic paused")
-                    }
-                }
-            }
-        } else if (wasAutopilotPausedMic) {
-            wasAutopilotPausedMic = false
-            main.removeCallbacks(resumeAfterAutopilotRunnable)
-            main.postDelayed(resumeAfterAutopilotRunnable, 650L)
-        }
-    }
 
     private val sessionTickRunnable = object : Runnable {
         override fun run() {
             if (!running || !inCommandSession) return
-            if (NovaAccessibility.agentRunning || NovaState.autopilotActive) {
-                main.postDelayed(this, 600L)
-                return
-            }
             val leftMs = sessionEndAt - SystemClock.elapsedRealtime()
             if (leftMs <= 0L) {
                 if (userSpeaking || isProcessingCommand || isSpeakingReply) {
@@ -198,7 +156,7 @@ class ListenService : Service(), VoskListener {
     private val wakeWatchdogRunnable = object : Runnable {
         override fun run() {
             if (!running || !Prefs.wake(this@ListenService) || Prefs.privacyPaused(this@ListenService)) return
-            if (!inCommandSession && !isProcessingCommand && !isMicSuppressedByAutopilotOrSpeech()) {
+            if (!inCommandSession && !isProcessingCommand && !isSpeakingReply) {
                 acquireWakeLock()
                 val eng = wakeEngine
                 if (eng != null && (eng.isNeuralReady() || eng.isMultiPhraseReady())) {
@@ -308,7 +266,6 @@ class ListenService : Service(), VoskListener {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             am.registerAudioRecordingCallback(recordingCallback, main)
         }
-        NovaState.addListener(autopilotStateListener)
     }
 
     private fun initTts() {
@@ -355,6 +312,7 @@ class ListenService : Service(), VoskListener {
         // 2) Never run if Privacy Mode is ON, or Wake is OFF (except explicit one-shot / live control listen)
         val allowManual = action == ACTION_LISTEN_NOW ||
             action == ACTION_INTERRUPT_AND_LISTEN ||
+            action == ACTION_ASK_AND_LISTEN ||
             action == ACTION_START_LIVE_CONTROL ||
             action == ACTION_PAUSE_LIVE_CONTROL ||
             action == ACTION_STOP_LIVE_CONTROL
@@ -389,12 +347,24 @@ class ListenService : Service(), VoskListener {
             }
             ACTION_SPEAK_ALERT -> {
                 val msg = intent.getStringExtra("message").orEmpty()
-                if (msg.isNotBlank() && running && !isProcessingCommand) {
+                if (msg.isNotBlank() && running && !inCommandSession && !isProcessingCommand) {
                     stopAllRecognizers()
                     speakAndThen(msg) {
-                        if (!running || isMicSuppressedByAutopilotOrSpeech()) return@speakAndThen
-                        if (inCommandSession) continueSessionOrSleep()
-                        else if (Prefs.wake(this) && !Prefs.privacyPaused(this)) enterWakeMode()
+                        if (running && Prefs.wake(this) && !Prefs.privacyPaused(this)) {
+                            enterWakeMode()
+                        }
+                    }
+                }
+                return stickyMode()
+            }
+            ACTION_ASK_AND_LISTEN -> {
+                val msg = intent.getStringExtra("message").orEmpty()
+                if (msg.isNotBlank() && running && !isProcessingCommand && !NovaAccessibility.agentRunning) {
+                    stopAllRecognizers()
+                    speakAndThen(msg) {
+                        if (running && !Prefs.privacyPaused(this)) {
+                            activateCommandSession(initialCommand = null, spokenAck = false)
+                        }
                     }
                 }
                 return stickyMode()
@@ -475,8 +445,6 @@ class ListenService : Service(), VoskListener {
         isProcessingCommand = false
         isSpeakingReply = false
         micConflictPaused = false
-        wasAutopilotPausedMic = false
-        NovaState.removeListener(autopilotStateListener)
         invalidateActiveStream()
         afterSpeechAction = null
         activeSpeechId = null
@@ -495,12 +463,6 @@ class ListenService : Service(), VoskListener {
     private fun interruptAndListenNow() {
         invalidateActiveStream()
         AiRouter.cancelActiveRequest()
-        if (NovaAccessibility.agentRunning || NovaState.autopilotActive) {
-            NovaAccessibility.instance?.stopAgent()
-            NovaOrchestrator.cancelAutonomousRun()
-            FloatingOrbService.hideCursor()
-        }
-        wasAutopilotPausedMic = false
         tts?.stop()
         isSpeakingReply = false
         afterSpeechAction = null
@@ -820,10 +782,7 @@ class ListenService : Service(), VoskListener {
     }
 
     private fun startCommandRecognizer() {
-        if (!running || !inCommandSession || isProcessingCommand || isMicSuppressedByAutopilotOrSpeech()) {
-            stopAllRecognizers()
-            return
-        }
+        if (!running || !inCommandSession || isProcessingCommand || isSpeakingReply) return
         stopAllRecognizers()
 
         val canUseAndroidSr = SpeechRecognizer.isRecognitionAvailable(this) &&
@@ -837,10 +796,6 @@ class ListenService : Service(), VoskListener {
     }
 
     private fun startAndroidSpeechRecognizer() {
-        if (isMicSuppressedByAutopilotOrSpeech()) {
-            destroyAndroidSr()
-            return
-        }
         try {
             val sr = SpeechRecognizer.createSpeechRecognizer(this)
             androidSr = sr
@@ -876,8 +831,7 @@ class ListenService : Service(), VoskListener {
                             bestPartial = h
                         }
                         val merged = NovaOrchestrator.mergePartialAppPrefix(bestPartial, h)
-                        val repairedPartial = VoiceIntentRepair.repair(merged, index.apps).repaired
-                        updateOverlayPill(repairedPartial)
+                        updateOverlayPill(merged)
                         if (WakeStopDetector.isStopCommand(h)) handlePriorityStop()
                     }
                 }
@@ -898,7 +852,7 @@ class ListenService : Service(), VoskListener {
                 override fun onError(error: Int) {
                     userSpeaking = false
                     destroyAndroidSr()
-                    if (!running || !inCommandSession || isMicSuppressedByAutopilotOrSpeech()) return
+                    if (!running || !inCommandSession || isSpeakingReply) return
                     when (error) {
                         SpeechRecognizer.ERROR_NETWORK,
                         SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
@@ -929,24 +883,14 @@ class ListenService : Service(), VoskListener {
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (endPauseMs - 500L).coerceIn(2200L, 4600L))
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, listenTimeoutMs.coerceIn(5500L, 20_000L))
             }
-            if (isMicSuppressedByAutopilotOrSpeech()) {
-                destroyAndroidSr()
-                return
-            }
             sr.startListening(intent)
         } catch (_: Exception) {
             destroyAndroidSr()
-            if (!isMicSuppressedByAutopilotOrSpeech()) {
-                startOfflineVoskCommandFallback()
-            }
+            startOfflineVoskCommandFallback()
         }
     }
 
     private fun startOfflineVoskCommandFallback() {
-        if (isMicSuppressedByAutopilotOrSpeech()) {
-            stopAllRecognizers()
-            return
-        }
         val m = voskModel ?: run {
             updateOverlayPill("Offline — voice model not installed yet.")
             endCommandSession(announce = false)
@@ -969,8 +913,11 @@ class ListenService : Service(), VoskListener {
     }
 
     private fun continueSessionOrSleep() {
-        if (!running || !inCommandSession || isProcessingCommand || isMicSuppressedByAutopilotOrSpeech()) {
-            if (isMicSuppressedByAutopilotOrSpeech()) stopAllRecognizers()
+        if (!running || !inCommandSession || isSpeakingReply || isProcessingCommand) return
+        // v24.0: Never keep restarting Android SpeechRecognizer beeps while Autopilot is operating the screen
+        if (NovaAccessibility.agentRunning || NovaState.autopilotActive) {
+            stopAllRecognizers()
+            main.postDelayed({ continueSessionOrSleep() }, 1500L)
             return
         }
         if (NovaState.liveControlActive) {
@@ -981,9 +928,7 @@ class ListenService : Service(), VoskListener {
             }
             resetSessionTimer()
             main.postDelayed({
-                if (running && inCommandSession && NovaState.liveControlActive && !NovaState.liveControlPaused &&
-                    !isProcessingCommand && !isMicSuppressedByAutopilotOrSpeech()
-                ) {
+                if (running && inCommandSession && NovaState.liveControlActive && !NovaState.liveControlPaused && !isProcessingCommand && !isSpeakingReply) {
                     startCommandRecognizer()
                 }
             }, 120L)
@@ -994,7 +939,7 @@ class ListenService : Service(), VoskListener {
             endCommandSession(announce = false)
         } else {
             main.postDelayed({
-                if (running && inCommandSession && !isProcessingCommand && !isMicSuppressedByAutopilotOrSpeech()) {
+                if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply) {
                     startCommandRecognizer()
                 }
             }, 250L)
@@ -1054,9 +999,40 @@ class ListenService : Service(), VoskListener {
         }
 
         val repair = VoiceIntentRepair.repair(effectiveText, index.apps, Contacts.listDisplayNames(this))
-        val repairedText = repair.repaired.ifBlank { effectiveText }
-        updateOverlayPill(repairedText)
+        val repairedText = repair.repaired
+        if (repair.badgeText.isNotBlank()) {
+            FloatingOrbService.postBubble(this, repair.badgeText, repairedText, 4500L)
+        }
+        updateOverlayPill(if (repair.badgeText.isNotBlank()) repair.badgeText else "Thinking: $repairedText")
         NovaState.update(mode = ListenMode.PROCESSING, status = "Processing: $repairedText", heard = repairedText, micActive = false)
+
+        val pendingWa = NovaState.peekPendingWhatsAppReply()
+        if (pendingWa != null) {
+            NovaState.clearPendingWhatsAppReply()
+            val lowWa = repairedText.lowercase(Locale.ROOT).trim()
+            val cancelWords = setOf("mat bhejo", "nahi bhejna", "rehne do", "chhodo", "skip", "cancel", "ignore", "baad mein")
+            if (cancelWords.any { lowWa == it || lowWa.startsWith("$it ") }) {
+                finishCommandReply(repairedText, "Theek hai, ${pendingWa.sender} ko reply nahi bheja.", appPkg = null)
+                return
+            }
+            thread {
+                val humanReply = GeminiClient.craftHumanWhatsAppReply(
+                    context = this,
+                    sender = pendingWa.sender,
+                    incomingMessage = pendingWa.messageText,
+                    userSpokenAnswer = repairedText
+                )
+                val statusMsg = if (humanReply.isNotBlank()) {
+                    NovaNotificationListener.sendInlineReply(this, pendingWa.target, humanReply)
+                    NovaState.recordAgentStep("WhatsAppReply", pendingWa.sender, "SENT", humanReply.take(120))
+                    "${pendingWa.sender} ko reply bhej diya: $humanReply"
+                } else {
+                    "Reply samajh nahi aaya, ek baar phir bolna."
+                }
+                main.post { finishCommandReply(repairedText, statusMsg, appPkg = null) }
+            }
+            return
+        }
 
         if (ActionExecutor.hasActivePending()) {
             ActionExecutor.handleConfirmationInput(repairedText) { confirmReply ->
@@ -1645,8 +1621,6 @@ class ListenService : Service(), VoskListener {
         inCommandSession = false
         isSpeakingReply = false
         micConflictPaused = false
-        wasAutopilotPausedMic = false
-        NovaState.removeListener(autopilotStateListener)
         main.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(batteryReceiver) }
         headsetReceiver?.let { runCatching { unregisterReceiver(it) } }
