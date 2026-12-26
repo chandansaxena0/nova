@@ -1086,6 +1086,18 @@ object EditorialHubSheets {
                 dlg.dismiss()
                 showLiveControlAndAudioSheet(activity)
             }
+            val ytSkipOn = Prefs.youtubeAutoSkipAd(activity)
+            addActionRow(
+                activity,
+                box,
+                "YouTube Auto Skip-Ad",
+                "Automatically tap 'Skip' / 'Skip Ad' buttons in YouTube videos hands-free",
+                if (ytSkipOn) "ON" else "OFF"
+            ) {
+                Prefs.setYoutubeAutoSkipAd(activity, !ytSkipOn)
+                dlg.dismiss()
+                showLiveControlAndAudioSheet(activity)
+            }
             addActionRow(
                 activity,
                 box,

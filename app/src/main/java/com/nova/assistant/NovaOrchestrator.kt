@@ -605,12 +605,51 @@ object NovaOrchestrator {
         return emptyList()
     }
 
+    data class DownloadChainSpec(
+        val website: String,
+        val destApp: String,
+        val destContact: String
+    )
+
+    /** Pure-JVM extractor for YouTube -> Specific Website -> Download -> WhatsApp/Instagram Share workflows. */
+    fun extractDownloadChainSpec(rawInput: String): DownloadChainSpec? {
+        val clean = normalizeCreationSpeech(rawInput)
+        val l = clean.lowercase(Locale.ROOT)
+        if (!l.contains("youtube") && !l.contains("youtu.be")) return null
+        if (!l.contains("download") && !l.contains("downlod")) return null
+        val site = extractWebsiteTarget(clean).ifBlank {
+            Regex("\\b(y2mate|ssyoutube|savefrom|cobalt|ytmp3|ytmp4|snaptube|ymp4)\\b", RegexOption.IGNORE_CASE)
+                .find(l)?.value?.let { "$it.com" }.orEmpty()
+        }
+        val destApp = when {
+            l.contains("instagram") || l.contains("insta") -> "Instagram"
+            l.contains("whatsapp") -> "WhatsApp"
+            l.contains("telegram") -> "Telegram"
+            else -> ""
+        }
+        val contact = Regex("\\b([A-Za-z]{2,18}(?:\\s+[A-Za-z]{2,18})?)\\s+ko\\s+(?:whatsapp|instagram|insta|telegram)\\b", RegexOption.IGNORE_CASE)
+            .findAll(clean)
+            .lastOrNull()
+            ?.groupValues?.get(1)?.trim()
+            ?.replace(Regex("^(?:karke|aur|and|to|video|audio|mp3|mp4|file|se)\\s+", RegexOption.IGNORE_CASE), "")
+            ?.trim()
+            .orEmpty()
+        return DownloadChainSpec(website = site, destApp = destApp, destContact = contact)
+    }
+
     /**
      * Pure-JVM testable multi-step workflow planner for cross-agent requests.
      */
     fun detectMultiStepPlan(rawInput: String, installedApps: List<AppInfo> = emptyList()): List<PlanStep> {
         val clean = normalizeCreationSpeech(rawInput)
         val l = clean.lowercase(Locale.ROOT)
+
+        // Pipeline 0: YouTube -> Specific Website -> Download -> WhatsApp/Instagram Share
+        extractDownloadChainSpec(clean)?.let { spec ->
+            if (spec.website.isNotBlank() || spec.destApp.isNotBlank()) {
+                return listOf(PlanStep(AgentType.SCREEN_UI, "youtube_web_download_share", clean))
+            }
+        }
 
         // Pipeline 1: Image generation + Website upload + preview confirmation
         val hasNamedCreationTool = creationPlatforms.any { Regex("\\b${Regex.escape(it.first)}\\b").containsMatchIn(l) } ||
@@ -696,6 +735,158 @@ object NovaOrchestrator {
             NovaState.setTaskProgress(true, rawRequest.take(64), "Step ${idx + 1}/${orderedSteps.size}: ${step.action}")
 
             when (step.action) {
+                "youtube_web_download_share" -> {
+                    val spec = extractDownloadChainSpec(step.input)
+                    val acc = NovaAccessibility.instance
+                    if (acc == null || !Prefs.hasAi(context)) {
+                        val msg = "YouTube download aur share chain chalane ke liye Accessibility aur AI provider ON rakhein."
+                        outputs.add(msg)
+                        NovaState.recordAgentStep(step.agent.displayName, step.action, "NEEDS_SETUP", msg)
+                    } else {
+                        val provider = AiRouter.resolveProviderChain(context, AiTaskType.REASONING).firstOrNull()
+                            ?: Prefs.aiProvider(context)
+                        val key = Prefs.aiKey(context, provider)
+                        val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.REASONING)
+                        val customUrl = Prefs.customAiBaseUrl(context)
+                        val sinceMs = System.currentTimeMillis()
+
+                        // Phase 1: Copy YouTube video link to clipboard via Share -> Copy link
+                        val copyLatch = CountDownLatch(1)
+                        var copiedUrl = ""
+                        acc.startAgent(
+                            goal = "On the current YouTube video (or open YouTube first if not foreground), tap Share -> Copy link so the YouTube URL is copied to clipboard.",
+                            key = key,
+                            model = model,
+                            provider = provider,
+                            customBaseUrl = customUrl,
+                            initialAppHint = "YouTube",
+                            initialSpeech = "YouTube video link copy kar raha hoon",
+                            onComplete = { _, _ ->
+                                copiedUrl = acc.readClipboardText()
+                                copyLatch.countDown()
+                            }
+                        )
+                        copyLatch.await(75, TimeUnit.SECONDS)
+                        if (copiedUrl.isBlank()) copiedUrl = acc.readClipboardText()
+
+                        if (!NovaAccessibility.hasValidYouTubeClipboardUrl(copiedUrl)) {
+                            val msg = "Clipboard par valid YouTube link nahi mila. Video khol kar dubara bolo."
+                            outputs.add(msg)
+                            NovaState.recordAgentStep(step.agent.displayName, step.action, "FAILED", msg)
+                        } else if (spec != null && spec.website.isNotBlank()) {
+                            // Phase 2: Open specified website in Chrome, paste URL & trigger Download (pause + voice alert if CAPTCHA)
+                            val targetUrl = if (spec.website.startsWith("http")) spec.website else "https://${spec.website}"
+                            val chromeIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl)).apply {
+                                setPackage("com.android.chrome")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(chromeIntent) }.onFailure {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                            runCatching { Thread.sleep(1600) }
+                            val webLatch = CountDownLatch(1)
+                            var captchaHit = false
+                            acc.startAgent(
+                                goal = "Paste the copied YouTube URL ($copiedUrl) into the input box on ${spec.website} and tap Download. If any CAPTCHA appears, STOP and ask user.",
+                                key = key,
+                                model = model,
+                                provider = provider,
+                                customBaseUrl = customUrl,
+                                initialAppHint = "Chrome",
+                                extraContext = "Clipboard already contains: $copiedUrl. Focus the URL input box, paste or type it, and click Download.",
+                                initialSpeech = "${spec.website} par download shuru kar raha hoon",
+                                onComplete = { _, msg ->
+                                    val live = UiScreenMapper.captureLiveScreen(acc)?.graph?.let { UiScreenMapper.readVisibleScreenSummary(it) }.orEmpty()
+                                    if (NovaAccessibility.isCaptchaText(msg) || NovaAccessibility.isCaptchaText(live)) {
+                                        captchaHit = true
+                                    }
+                                    webLatch.countDown()
+                                }
+                            )
+                            webLatch.await(90, TimeUnit.SECONDS)
+
+                            if (captchaHit) {
+                                val captchaMsg = "${spec.website} par CAPTCHA verification aa gaya hai. Please screen par verify karo, phir main aage badhunga."
+                                FloatingOrbService.postBubble(context, "CAPTCHA Alert", captchaMsg, 10_000L)
+                                outputs.add(captchaMsg)
+                                NovaState.recordAgentStep(step.agent.displayName, step.action, "CAPTCHA_PAUSED", captchaMsg)
+                            } else {
+                                // Phase 3: Watch Downloads folder / MediaStore for completed .mp4/.mkv/.mp3
+                                FloatingOrbService.postBubble(context, "Download complete hone ka wait...", spec.website, 8_000L)
+                                val downloaded = FileAssistant.DownloadCompletionWatcher.waitForNewDownload(context, sinceMs, 90_000L)
+                                if (downloaded == null) {
+                                    val msg = "${spec.website} se download shuru kiya hai, file complete hote hi Downloads mein milegi."
+                                    outputs.add(msg)
+                                    NovaState.recordAgentStep(step.agent.displayName, step.action, "PENDING", msg)
+                                } else {
+                                    val mediaUri = downloaded.uri ?: downloaded.file?.let { f ->
+                                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                                    }
+                                    val destApp = spec.destApp.ifBlank { "WhatsApp" }
+                                    val destPkg = when {
+                                        destApp.equals("Instagram", true) -> "com.instagram.android"
+                                        destApp.equals("Telegram", true) -> "org.telegram.messenger"
+                                        else -> "com.whatsapp"
+                                    }
+                                    val shareTitle = "${downloaded.displayName} download ho gaya! $destApp par${if (spec.destContact.isNotBlank()) " ${spec.destContact} ko" else ""} bhejun?"
+                                    val doShare = {
+                                        if (mediaUri != null) {
+                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = downloaded.mimeType
+                                                putExtra(Intent.EXTRA_STREAM, mediaUri)
+                                                setPackage(destPkg)
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            runCatching { context.startActivity(sendIntent) }.onFailure {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent.createChooser(sendIntent.setPackage(null), "Share via Nova")
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (Prefs.autoSendCrossApp(context) && mediaUri != null) {
+                                        doShare()
+                                        val msg = "${downloaded.displayName} download ho gaya aur $destApp share khol diya hai."
+                                        outputs.add(msg)
+                                        NovaState.recordAgentStep(step.agent.displayName, step.action, "COMPLETED", msg)
+                                    } else {
+                                        ActionExecutor.pending = ActionExecutor.PendingConfirmation(
+                                            prompt = shareTitle,
+                                            onConfirm = {
+                                                doShare()
+                                                "${downloaded.displayName} $destApp par share karne ke liye khol diya hai."
+                                            },
+                                            onCancel = { "Theek hai, file Downloads mein save hai." }
+                                        )
+                                        FloatingOrbService.postConfirm(
+                                            context = context,
+                                            title = "Download Complete — Share?",
+                                            detail = shareTitle,
+                                            confirmLabel = "Share Now",
+                                            cancelLabel = "Keep Local",
+                                            onConfirm = { doShare() },
+                                            onCancel = {}
+                                        )
+                                        outputs.add(shareTitle)
+                                        NovaState.recordAgentStep(step.agent.displayName, step.action, "AWAITING_CONFIRM", shareTitle)
+                                    }
+                                }
+                            }
+                        } else {
+                            outputs.add("YouTube link copy ho gaya: $copiedUrl")
+                            NovaState.recordAgentStep(step.agent.displayName, step.action, "COMPLETED", copiedUrl)
+                        }
+                    }
+                }
+
                 "run_sub_command" -> {
                     FloatingOrbService.postBubble(context, "Chala raha hoon: ${step.input.take(40)}", "", 7_000L)
                     val reply = ActionExecutor.runSubCommandSync(context, step.input)

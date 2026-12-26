@@ -658,6 +658,12 @@ object Prefs {
         p(c).edit().putBoolean("live_hands_free_mode", enabled).apply()
     }
 
+    /** v26.1: Optional automatic YouTube Skip Ad / Skip button tapper (default ON). */
+    fun youtubeAutoSkipAd(c: Context): Boolean = p(c).getBoolean("yt_auto_skip_ad", true)
+    fun setYoutubeAutoSkipAd(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("yt_auto_skip_ad", enabled).apply()
+    }
+
     /** Clears all locally stored keys, memories, history, expenses, vault docs, and user profile. */
     fun clearAllLocalData(c: Context) {
         runCatching { GeminiClient.clearChatHistory() }

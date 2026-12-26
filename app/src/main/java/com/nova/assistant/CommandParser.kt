@@ -884,6 +884,47 @@ class CommandParser(private val index: AppIndex) {
         if (lower.contains("quick settings")) {
             return Command(Kind.DEVICE_ACTION, query = "nav_quick_settings", heard = raw)
         }
+        if (lower.contains("number grid dikhao") || lower.contains("show number grid") || lower.contains("grid dikhao")) {
+            return Command(Kind.DEVICE_ACTION, query = "voice_grid_show", heard = raw)
+        }
+        if (lower.contains("number grid hatao") || lower.contains("grid band karo") || lower.contains("hide number grid") || lower.contains("grid hatao")) {
+            return Command(Kind.DEVICE_ACTION, query = "voice_grid_hide", heard = raw)
+        }
+        Regex("\\b(?:number|no\\.?)\\s*(\\d{1,2})\\s*(?:dabao|tap|click|kholo)?\\b").find(lower)?.let {
+            val n = it.groupValues[1].toIntOrNull()
+            if (n != null && n in 1..20 && (lower.contains("dabao") || lower.contains("tap") || lower.contains("click") || lower.startsWith("number "))) {
+                return Command(Kind.DEVICE_ACTION, query = "voice_grid_tap", body = n.toString(), heard = raw)
+            }
+        }
+        Regex("(?:tap|click)\\s+number\\s*(\\d{1,2})\\b").find(lower)?.let {
+            val n = it.groupValues[1].toIntOrNull()
+            if (n != null && n in 1..20) {
+                return Command(Kind.DEVICE_ACTION, query = "voice_grid_tap", body = n.toString(), heard = raw)
+            }
+        }
+        if (lower.contains("dheere scroll") || lower.contains("auto scroll chalu") || lower.contains("auto scroll start") || lower.contains("slow scroll")) {
+            return Command(Kind.DEVICE_ACTION, query = "auto_scroll_start", heard = raw)
+        }
+        if (lower.contains("scroll roko") || lower.contains("auto scroll band") || lower.contains("stop scroll") || lower.contains("stop scrolling")) {
+            return Command(Kind.DEVICE_ACTION, query = "auto_scroll_stop", heard = raw)
+        }
+        if (lower.contains("agli reel") || lower.contains("next reel") || lower.contains("agla reel")) {
+            return Command(Kind.DEVICE_ACTION, query = "reel_next", heard = raw)
+        }
+        Regex("(?:is\\s+)?reel\\s+(?:par|pe|per|mein|me|on)\\s+comment\\s+(?:karo|likho|kar\\s+do)?\\s*(.+)", RegexOption.IGNORE_CASE).find(raw)?.let {
+            val commentBody = it.groupValues[1].trim()
+            if (commentBody.isNotBlank()) return Command(Kind.DEVICE_ACTION, query = "reel_comment", body = commentBody, heard = raw)
+        }
+        Regex("comment\\s+on\\s+this\\s+reel\\s+(.+)", RegexOption.IGNORE_CASE).find(raw)?.let {
+            val commentBody = it.groupValues[1].trim()
+            if (commentBody.isNotBlank()) return Command(Kind.DEVICE_ACTION, query = "reel_comment", body = commentBody, heard = raw)
+        }
+        if (lower.contains("reel kholo") || lower.contains("reels kholo") || lower.contains("open reel") || lower.contains("open reels")) {
+            return Command(Kind.DEVICE_ACTION, query = "reel_open", heard = raw)
+        }
+        if (lower == "like karo" || lower.contains("is reel ko like") || lower.contains("reel like karo") || lower.contains("like this reel")) {
+            return Command(Kind.DEVICE_ACTION, query = "reel_like", heard = raw)
+        }
         if (lower.contains("scroll down") || lower.contains("niche scroll") || lower.contains("neeche scroll")) {
             return Command(Kind.DEVICE_ACTION, query = "scroll_down", heard = raw)
         }

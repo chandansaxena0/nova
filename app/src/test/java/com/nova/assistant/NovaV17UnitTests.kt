@@ -746,4 +746,70 @@ class NovaV17UnitTests {
         )
         assertEquals(listOf(OpenAiCompat.CUSTOM, OpenAiCompat.OPENROUTER), customChain)
     }
+
+    @Test
+    fun testBatch2WorkflowsReelsGridAutoScrollAndDownloadChain() {
+        val index = AppIndex(null).apply {
+            setAppsForTest(
+                listOf(
+                    AppInfo("YouTube", "com.google.android.youtube"),
+                    AppInfo("Instagram", "com.instagram.android"),
+                    AppInfo("WhatsApp", "com.whatsapp"),
+                    AppInfo("Chrome", "com.android.chrome")
+                )
+            )
+        }
+        val parser = CommandParser(index)
+
+        // Voice Grid & Auto-Scroll & Reels commands
+        assertEquals("voice_grid_show", parser.parse("Number grid dikhao").query)
+        assertEquals("voice_grid_hide", parser.parse("Number grid hatao").query)
+        val tapNum = parser.parse("Number 7 dabao")
+        assertEquals("voice_grid_tap", tapNum.query)
+        assertEquals("7", tapNum.body)
+
+        assertEquals("auto_scroll_start", parser.parse("Dheere scroll chalu karo").query)
+        assertEquals("auto_scroll_stop", parser.parse("Scroll roko").query)
+
+        assertEquals("reel_open", parser.parse("Reel kholo").query)
+        assertEquals("reel_next", parser.parse("Agli reel").query)
+        assertEquals("reel_like", parser.parse("Like karo").query)
+        val reelComment = parser.parse("Is reel par comment karo Bahut badhiya video")
+        assertEquals("reel_comment", reelComment.query)
+        assertEquals("Bahut badhiya video", reelComment.body)
+
+        // Multi-app YouTube -> Website -> Download -> WhatsApp Share chaining
+        val chainPrompt = "Is YouTube video ko y2mate.com se download karke Rahul ko WhatsApp par bhejo"
+        val spec = NovaOrchestrator.extractDownloadChainSpec(chainPrompt)
+        assertNotNull(spec)
+        assertEquals("https://y2mate.com", spec!!.website)
+        assertEquals("WhatsApp", spec.destApp)
+        assertEquals("Rahul", spec.destContact)
+        val plan = NovaOrchestrator.detectMultiStepPlan(chainPrompt, index.apps)
+        assertEquals(1, plan.size)
+        assertEquals("youtube_web_download_share", plan[0].action)
+
+        // DownloadCompletionWatcher extension filter
+        assertTrue(FileAssistant.DownloadCompletionWatcher.isSupportedMediaDownloadName("mrbeast_video.mp4"))
+        assertTrue(FileAssistant.DownloadCompletionWatcher.isSupportedMediaDownloadName("song.mp3"))
+        assertTrue(FileAssistant.DownloadCompletionWatcher.isSupportedMediaDownloadName("movie.mkv"))
+        assertFalse(FileAssistant.DownloadCompletionWatcher.isSupportedMediaDownloadName("video.mp4.crdownload"))
+
+        // YouTube URL & CAPTCHA detection
+        assertTrue(NovaAccessibility.hasValidYouTubeClipboardUrl("https://youtu.be/dQw4w9WgXcQ"))
+        assertTrue(NovaAccessibility.hasValidYouTubeClipboardUrl("https://www.youtube.com/watch?v=abc123"))
+        assertFalse(NovaAccessibility.hasValidYouTubeClipboardUrl("https://example.com"))
+        assertTrue(NovaAccessibility.isCaptchaText("Please verify you are human - Cloudflare"))
+        assertFalse(NovaAccessibility.isCaptchaText("Download MP4 720p ready"))
+
+        // Smart Photos ranked keyword generator fallback
+        val keywords = GeminiClient.parsePhotoSearchKeywords(
+            rawAi = "",
+            userRequest = "Mere college ki fees jama karwane wali raseed Photos mein dhoondh kar Rahul ko bhejo",
+            userName = "Chandan"
+        )
+        assertTrue(keywords.size in 3..5)
+        assertTrue(keywords.any { it.contains("fee", ignoreCase = true) })
+        assertTrue(keywords.contains("Chandan"))
+    }
 }

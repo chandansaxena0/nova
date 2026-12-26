@@ -1081,6 +1081,68 @@ STRICT RULES:
         return cleaned
     }
 
+    /** Pure-JVM parser/fallback for 3–5 ranked Photos search keywords (e.g. fees receipt, college receipt, etc.). */
+    fun parsePhotoSearchKeywords(rawAi: String, userRequest: String, userName: String = ""): List<String> {
+        val out = LinkedHashSet<String>()
+        val trimmed = rawAi.trim()
+        if (trimmed.contains("[")) {
+            val jsonSlice = trimmed.substring(trimmed.indexOf('['), (trimmed.lastIndexOf(']') + 1).coerceAtLeast(trimmed.indexOf('[') + 1))
+            runCatching {
+                val arr = org.json.JSONArray(jsonSlice)
+                for (i in 0 until arr.length()) {
+                    val kw = arr.optString(i).trim()
+                    if (kw.length in 2..40) out.add(kw)
+                }
+            }
+        }
+        val low = HinglishConverter.toHinglish(userRequest).lowercase(Locale.ROOT)
+        if (out.isEmpty()) {
+            when {
+                low.contains("fee") || low.contains("fees") || low.contains("raseed") || low.contains("receipt") -> {
+                    out.addAll(listOf("fees receipt", "college receipt", "fee receipt", "receipt"))
+                }
+                low.contains("admit card") || low.contains("hall ticket") -> {
+                    out.addAll(listOf("admit card", "hall ticket", "exam card"))
+                }
+                low.contains("aadhar") || low.contains("aadhaar") || low.contains("id card") || low.contains("pan") -> {
+                    out.addAll(listOf("aadhaar card", "id card", "document"))
+                }
+                low.contains("marksheet") || low.contains("result") || low.contains("certificate") -> {
+                    out.addAll(listOf("marksheet", "certificate", "result"))
+                }
+                low.contains("bill") || low.contains("invoice") -> {
+                    out.addAll(listOf("invoice", "bill", "receipt"))
+                }
+                else -> {
+                    val nouns = low.split(Regex("[^a-z0-9]+"))
+                        .filter {
+                            it.length >= 3 && it !in setOf(
+                                "mere", "meri", "mera", "photos", "gallery", "mein", "dhoondh", "dhundo",
+                                "kar", "bhejo", "send", "share", "photo", "find", "select", "aur", "whatsapp", "instagram"
+                            )
+                        }
+                    if (nouns.size >= 2) out.add(nouns.take(2).joinToString(" "))
+                    nouns.take(3).forEach { out.add(it) }
+                }
+            }
+        }
+        if (userName.isNotBlank() && out.size < 5) {
+            out.add(userName.trim())
+        }
+        return out.take(5)
+    }
+
+    fun generatePhotoSearchKeywords(context: Context, userRequest: String, userName: String): List<String> {
+        val sys = "Generate 3 to 5 short search keywords for Google Photos / Gallery to locate the user's requested photo or document. Return ONLY a JSON array of strings ranked best-first."
+        val prompt = "User request: $userRequest\nUser name: ${userName.ifBlank { "unknown" }}"
+        val raw = if (PhoneInfoHelper.isOnline(context) && Prefs.hasAi(context)) {
+            runCatching {
+                askWithAgentPrompt(context, sys, prompt, keepContext = false, maxTokens = 90, task = AiTaskType.GENERAL_CHAT)
+            }.getOrDefault("")
+        } else ""
+        return parsePhotoSearchKeywords(raw, userRequest, userName)
+    }
+
     fun friendlyError(raw: String?): String {
         val m = raw.orEmpty()
         return when {

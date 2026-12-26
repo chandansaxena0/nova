@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.view.Display
@@ -189,6 +190,26 @@ class NovaAccessibility : AccessibilityService() {
             }
             return null
         }
+
+        fun hasValidYouTubeClipboardUrl(raw: String): Boolean {
+            val low = raw.trim().lowercase(Locale.ROOT)
+            return low.contains("youtube.com/watch") ||
+                low.contains("youtube.com/shorts/") ||
+                low.contains("youtu.be/") ||
+                low.contains("youtube.com/live/")
+        }
+
+        fun isCaptchaText(screenText: String): Boolean {
+            val low = screenText.lowercase(Locale.ROOT)
+            return low.contains("captcha") ||
+                low.contains("verify you are human") ||
+                low.contains("i'm not a robot") ||
+                low.contains("im not a robot") ||
+                low.contains("cloudflare") ||
+                low.contains("turnstile") ||
+                low.contains("hcaptcha") ||
+                low.contains("recaptcha")
+        }
     }
 
     private class Snap(
@@ -205,6 +226,16 @@ class NovaAccessibility : AccessibilityService() {
     @Volatile private var pendingUserInputValue: String? = null
     @Volatile private var pendingUserInputCancelled: Boolean = false
     private var lastVisionShotMs: Long = 0L
+    @Volatile private var lastAutoSkipAdAtMs: Long = 0L
+    @Volatile private var autoScrollActive: Boolean = false
+    @Volatile private var voiceGridNodes: List<Pair<Int, Rect>> = emptyList()
+    private val autoScrollRunnable = object : Runnable {
+        override fun run() {
+            if (!autoScrollActive || agentStop) return
+            scrollScreen(down = true)
+            main.postDelayed(this, 2200L)
+        }
+    }
 
     private var agentTts: TextToSpeech? = null
     @Volatile private var agentTtsReady: Boolean = false
@@ -289,13 +320,32 @@ class NovaAccessibility : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        stopAutoScroll()
         runCatching { agentTts?.stop(); agentTts?.shutdown() }
         agentTts = null
         agentTtsReady = false
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!Prefs.youtubeAutoSkipAd(this) || Prefs.privacyPaused(this)) return
+        val pkg = event?.packageName?.toString() ?: return
+        if (pkg != "com.google.android.youtube") return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastAutoSkipAdAtMs < 650L) return
+        val root = rootInActiveWindow ?: return
+        val skipNode = findNode(root) { n ->
+            if (!n.isVisibleToUser || !n.isClickable || n.isPassword) return@findNode false
+            val lbl = n.text?.toString()?.trim().orEmpty()
+                .ifEmpty { n.contentDescription?.toString()?.trim().orEmpty() }
+            val vid = n.viewIdResourceName.orEmpty()
+            UiScreenMapper.isVideoSkipAdLabel(lbl, vid)
+        }
+        if (skipNode != null) {
+            lastAutoSkipAdAtMs = now
+            click(skipNode)
+        }
+    }
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
@@ -584,6 +634,8 @@ class NovaAccessibility : AccessibilityService() {
         pendingConfirmSignal = false
         pendingUserInputCancelled = true
         agentRunning = false
+        stopAutoScroll()
+        FloatingOrbService.hideVoiceGrid()
         NovaState.updateAutopilotStatus(active = false)
         NovaState.clearInputPrompt()
         NovaState.setOverlayGlow(false)
@@ -2277,5 +2329,180 @@ class NovaAccessibility : AccessibilityService() {
         if (pkg.contains("systemui")) {
             performGlobalAction(GLOBAL_ACTION_BACK)
         }
+    }
+
+    fun readClipboardText(): String = runCatching {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+    }.getOrDefault("")
+
+    fun showVoiceGrid(): Int {
+        val snap = snapshot() ?: return 0
+        val rects = ArrayList<Rect>()
+        for (n in snap.nodes) {
+            if (!n.isVisibleToUser || n.isPassword) continue
+            if (!n.isClickable && !n.isEditable) continue
+            val r = Rect()
+            n.getBoundsInScreen(r)
+            if (r.width() >= 18 && r.height() >= 18) {
+                if (rects.none { existing ->
+                        kotlin.math.abs(existing.centerX() - r.centerX()) < 26 &&
+                            kotlin.math.abs(existing.centerY() - r.centerY()) < 26
+                    }
+                ) {
+                    rects.add(r)
+                    if (rects.size >= 20) break
+                }
+            }
+        }
+        val numbered = rects.mapIndexed { idx, rect -> (idx + 1) to rect }
+        voiceGridNodes = numbered
+        if (numbered.isNotEmpty()) {
+            FloatingOrbService.showVoiceGrid(this, numbered)
+        } else {
+            FloatingOrbService.hideVoiceGrid()
+        }
+        return numbered.size
+    }
+
+    fun hideVoiceGrid() {
+        voiceGridNodes = emptyList()
+        FloatingOrbService.hideVoiceGrid()
+    }
+
+    fun tapVoiceGridNumber(num: Int): String {
+        val match = voiceGridNodes.firstOrNull { it.first == num }
+            ?: return "Number $num abhi grid mein nahi hai. Pehle 'Number grid dikhao' bolo."
+        val rect = match.second
+        hideVoiceGrid()
+        val cx = rect.exactCenterX()
+        val cy = rect.exactCenterY()
+        FloatingOrbService.glideCursorClick(this, cx, cy) {
+            tap(cx, cy)
+        }
+        return "Number $num dabaa diya hai."
+    }
+
+    fun startAutoScroll(): String {
+        autoScrollActive = true
+        main.removeCallbacks(autoScrollRunnable)
+        main.postDelayed(autoScrollRunnable, 450L)
+        return "Dheere scroll chalu kar diya hai. Band karne ke liye 'Scroll roko' bolo."
+    }
+
+    fun stopAutoScroll(): String {
+        autoScrollActive = false
+        main.removeCallbacks(autoScrollRunnable)
+        return "Auto-scroll band kar diya hai."
+    }
+
+    fun openReels(index: AppIndex): String {
+        val curPkg = currentForegroundPackage().lowercase(Locale.ROOT)
+        if (curPkg.contains("instagram")) {
+            val root = rootInActiveWindow
+            if (root != null) {
+                val reelsTab = findNode(root) { n ->
+                    if (!n.isVisibleToUser) return@findNode false
+                    val id = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                    val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                    val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                    id.contains("clips_tab") || d == "reels" || t == "reels"
+                }
+                if (reelsTab != null && click(reelsTab)) {
+                    return "Instagram Reels khol diya hai."
+                }
+            }
+        }
+        val ig = index.byPackage("com.instagram.android")
+        if (ig != null) {
+            val li = packageManager.getLaunchIntentForPackage(ig.pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (li != null) {
+                startActivity(li)
+                main.postDelayed({
+                    val root = rootInActiveWindow ?: return@postDelayed
+                    val tab = findNode(root) { n ->
+                        val id = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+                        val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                        id.contains("clips_tab") || d == "reels"
+                    }
+                    if (tab != null) click(tab)
+                }, 1350L)
+                return "Instagram Reels khol raha hoon."
+            }
+        }
+        val yt = index.byPackage("com.google.android.youtube")
+        if (yt != null) {
+            val li = packageManager.getLaunchIntentForPackage(yt.pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (li != null) {
+                startActivity(li)
+                main.postDelayed({ clickByText("Shorts") }, 1250L)
+                return "YouTube Shorts khol raha hoon."
+            }
+        }
+        return "Reels ke liye Instagram ya YouTube phone par nahi mila."
+    }
+
+    fun nextReel(): String {
+        val ok = swipeDirection("down")
+        return if (ok) "Agli reel par aa gaya." else "Agli reel par swipe nahi ho paya."
+    }
+
+    fun likeCurrentReel(): String {
+        val root = rootInActiveWindow ?: return "Screen active nahi hai."
+        val likeNode = findNode(root) { n ->
+            if (!n.isVisibleToUser || n.isPassword) return@findNode false
+            val id = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+            val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            (id.contains("like_button") || id.contains("row_feed_button_like") ||
+                d == "like" || d.startsWith("like ") || t == "like") && n.isClickable
+        }
+        if (likeNode != null && click(likeNode)) {
+            return "Reel like kar diya hai."
+        }
+        val dm = resources.displayMetrics
+        val cx = dm.widthPixels * 0.5f
+        val cy = dm.heightPixels * 0.45f
+        tap(cx, cy)
+        main.postDelayed({ tap(cx, cy) }, 95L)
+        return "Reel like kar diya hai."
+    }
+
+    fun postCommentOnCurrentReel(commentText: String): String {
+        val root = rootInActiveWindow ?: return "Reel screen active nahi hai."
+        val pkg = root.packageName?.toString()?.lowercase(Locale.ROOT).orEmpty()
+        if (payApps.any { pkg.contains(it) }) return "Banking app par comment action allowed nahi hai."
+
+        val commentBtn = findNode(root) { n ->
+            if (!n.isVisibleToUser || n.isPassword) return@findNode false
+            val id = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+            val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            (id.contains("comment_button") || id.contains("row_feed_button_comment") ||
+                d.contains("comment") || t == "comment") && n.isClickable
+        }
+        if (commentBtn != null) {
+            click(commentBtn)
+            Thread.sleep(650L)
+        }
+        val freshRoot = rootInActiveWindow ?: root
+        val editNode = findNode(freshRoot) { it.isEditable && !it.isPassword }
+            ?: return "Comment box screen par nahi mila."
+        if (!typeIntoTarget(editNode, commentText, submit = true, allowPassword = false)) {
+            return "Comment type nahi ho paya."
+        }
+        Thread.sleep(320L)
+        val postRoot = rootInActiveWindow ?: freshRoot
+        val postBtn = findNode(postRoot) { n ->
+            if (!n.isVisibleToUser || !n.isClickable || n.isPassword) return@findNode false
+            val d = n.contentDescription?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val t = n.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val id = n.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
+            t in setOf("post", "send", "comment", "reply") ||
+                d in setOf("post", "send", "comment", "post comment", "send comment") ||
+                id.contains("post_button") || id.contains("send_button")
+        }
+        if (postBtn != null) click(postBtn)
+        return "Reel par comment post kar diya: \"$commentText\""
     }
 }

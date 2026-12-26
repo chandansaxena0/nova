@@ -140,25 +140,96 @@ object UltimatePowerHelper {
                 acc.describeInteractiveElements()
             }
 
+            "voice_grid_show" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Number grid dikhane ke liye Settings me Nova Accessibility enable karo."
+                val count = acc.showVoiceGrid()
+                if (count > 0) "Screen par $count numbered buttons dikhaye hain. Bolo 'Number X dabao'."
+                else "Is screen par koi clickable button nahi mila."
+            }
+            "voice_grid_hide" -> {
+                NovaAccessibility.instance?.hideVoiceGrid() ?: FloatingOrbService.hideVoiceGrid()
+                "Number grid hata diya hai."
+            }
+            "voice_grid_tap" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Button tap karne ke liye Settings me Nova Accessibility enable karo."
+                val num = arg.trim().toIntOrNull() ?: return "Kaunsa number dabana hai?"
+                acc.tapVoiceGridNumber(num)
+            }
+            "auto_scroll_start" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Auto-scroll ke liye Settings me Nova Accessibility enable karo."
+                acc.startAutoScroll()
+            }
+            "auto_scroll_stop" -> {
+                NovaAccessibility.instance?.stopAutoScroll() ?: "Auto-scroll band kar diya hai."
+            }
+            "reel_open" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Reels kholne ke liye Settings me Nova Accessibility enable karo."
+                acc.openReels(index)
+            }
+            "reel_next" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Agli reel ke liye Settings me Nova Accessibility enable karo."
+                acc.nextReel()
+            }
+            "reel_like" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Reel like karne ke liye Settings me Nova Accessibility enable karo."
+                acc.likeCurrentReel()
+            }
+            "reel_comment" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Reel par comment karne ke liye Settings me Nova Accessibility enable karo."
+                val commentText = arg.trim()
+                if (commentText.isBlank()) return "Reel par kya comment likhna hai?"
+                val askPrompt = "Comment likhun: '$commentText'? Post karne ke liye 'haan' bolo."
+                ActionExecutor.pending = ActionExecutor.PendingConfirmation(
+                    prompt = askPrompt,
+                    onConfirm = { acc.postCommentOnCurrentReel(commentText) },
+                    onCancel = { "Theek hai, comment cancel kar diya." }
+                )
+                askPrompt
+            }
 
             "photo_find_share" -> {
                 val acc = NovaAccessibility.instance
-                val galleryApp = index.byPackage("com.vivo.gallery")
-                    ?: index.byPackage("com.google.android.apps.photos")
-                    ?: index.bestMatch("gallery")?.first
+                val galleryApp = index.byPackage("com.google.android.apps.photos")
+                    ?: index.byPackage("com.vivo.gallery")
                     ?: index.bestMatch("photos")?.first
-                val key = Prefs.activeKey(context)
-                if (acc != null && key.isNotEmpty() && PhoneInfoHelper.isOnline(context)) {
+                    ?: index.bestMatch("gallery")?.first
+                if (acc != null && Prefs.hasAi(context) && PhoneInfoHelper.isOnline(context)) {
+                    val provider = AiRouter.resolveProviderChain(context, AiTaskType.REASONING).firstOrNull()
+                        ?: Prefs.aiProvider(context)
+                    val key = Prefs.aiKey(context, provider)
+                    val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.REASONING)
+                    val keywords = GeminiClient.generatePhotoSearchKeywords(context, arg, Prefs.userName(context))
+                    val extra = buildString {
+                        append("SMART PHOTOS SEARCH & VERIFY WORKFLOW:\n")
+                        append("1. Open ${galleryApp?.label ?: "Google Photos"}, tap Search, and try these ranked keywords one by one until a matching document/photo appears:\n")
+                        keywords.forEachIndexed { idx, kw -> append("   ${idx + 1}) \"$kw\"\n") }
+                        append("2. Inspect the opened candidate photo with Vision (`ACTION_VISION`) to verify it actually matches '$arg'.\n")
+                        append("3. Confirm with user (`ask_user` confirm) before final Share/Send to the requested contact/app.")
+                    }
                     acc.startAgent(
-                        goal = "$arg. Open Gallery/Google Photos, search or locate the requested photo, select it, and share/send it to the requested app or contact cleanly.",
+                        goal = "$arg. Locate the exact photo/document in Photos/Gallery, visually verify it, confirm before sending, and share it to the requested contact.",
                         key = key,
-                        model = Prefs.activeModel(context),
-                        provider = Prefs.aiProvider(context),
+                        model = model,
+                        provider = provider,
                         customBaseUrl = Prefs.customAiBaseUrl(context),
-                        initialAppHint = galleryApp?.label ?: "Gallery",
-                        initialSpeech = "Gallery mein photo dhundh raha hoon"
+                        initialAppHint = galleryApp?.label ?: "Photos",
+                        extraContext = extra,
+                        subGoals = listOf(
+                            "Open ${galleryApp?.label ?: "Google Photos"} Search",
+                            "Search ranked keywords: ${keywords.take(3).joinToString(", ")}",
+                            "Visually verify matching photo via Vision",
+                            "Confirm and Share to requested contact"
+                        ),
+                        initialSpeech = "Photos mein dhoondh raha hoon"
                     )
-                    "Gallery mein photo dhundh kar share kar raha hoon."
+                    "Photos mein ${keywords.firstOrNull() ?: "photo"} dhoondh kar verify aur share kar raha hoon."
                 } else if (galleryApp != null) {
                     val launch = context.packageManager.getLaunchIntentForPackage(galleryApp.pkg)
                         ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

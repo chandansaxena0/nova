@@ -555,4 +555,149 @@ object FileAssistant {
         } catch (_: Exception) {}
         return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "Document" } ?: "Document"
     }
+
+    /**
+     * Watches Downloads (MediaStore.Downloads + FileObserver on public Downloads folder)
+     * for newly completed .mp4 / .mkv / .mp3 media downloads.
+     */
+    object DownloadCompletionWatcher {
+
+        data class DownloadedMedia(
+            val displayName: String,
+            val mimeType: String,
+            val uri: Uri?,
+            val file: java.io.File?
+        )
+
+        private val supportedExts = setOf(".mp4", ".mkv", ".mp3")
+        private val pendingExts = setOf(".crdownload", ".part", ".tmp", ".download")
+
+        fun isSupportedMediaDownloadName(name: String): Boolean {
+            val low = name.trim().lowercase(Locale.ROOT)
+            if (low.isBlank() || pendingExts.any { low.endsWith(it) }) return false
+            return supportedExts.any { low.endsWith(it) }
+        }
+
+        fun guessMimeType(name: String): String {
+            val low = name.trim().lowercase(Locale.ROOT)
+            return when {
+                low.endsWith(".mp3") -> "audio/mpeg"
+                low.endsWith(".mkv") -> "video/x-matroska"
+                else -> "video/mp4"
+            }
+        }
+
+        fun waitForNewDownload(
+            context: Context,
+            sinceEpochMs: Long,
+            timeoutMs: Long = 90_000L,
+            isCancelled: () -> Boolean = { AiRouter.isCancelled() }
+        ): DownloadedMedia? {
+            val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS
+            )
+            val preExisting = downloadsDir?.listFiles()
+                ?.mapNotNull { it.name }
+                ?.toSet()
+                .orEmpty()
+
+            val observedFileRef = java.util.concurrent.atomic.AtomicReference<java.io.File?>(null)
+            val observer: android.os.FileObserver? = if (downloadsDir != null && downloadsDir.exists() && android.os.Build.VERSION.SDK_INT >= 29) {
+                runCatching {
+                    object : android.os.FileObserver(
+                        downloadsDir,
+                        CLOSE_WRITE or MOVED_TO
+                    ) {
+                        override fun onEvent(event: Int, path: String?) {
+                            if (path.isNullOrBlank()) return
+                            if (isSupportedMediaDownloadName(path)) {
+                                val f = java.io.File(downloadsDir, path)
+                                if (f.exists() && f.length() > 0L) {
+                                    observedFileRef.set(f)
+                                }
+                            }
+                        }
+                    }.apply { startWatching() }
+                }.getOrNull()
+            } else null
+
+            try {
+                val deadline = System.currentTimeMillis() + timeoutMs
+                while (System.currentTimeMillis() < deadline && !isCancelled()) {
+                    observedFileRef.get()?.let { f ->
+                        if (f.exists() && f.length() > 0L && isSupportedMediaDownloadName(f.name)) {
+                            return DownloadedMedia(
+                                displayName = f.name,
+                                mimeType = guessMimeType(f.name),
+                                uri = null,
+                                file = f
+                            )
+                        }
+                    }
+
+                    // Poll public Downloads directory
+                    downloadsDir?.listFiles()?.firstOrNull { f ->
+                        f.isFile && f.length() > 0L &&
+                            isSupportedMediaDownloadName(f.name) &&
+                            (f.lastModified() >= sinceEpochMs - 1500L || f.name !in preExisting)
+                    }?.let { f ->
+                        return DownloadedMedia(
+                            displayName = f.name,
+                            mimeType = guessMimeType(f.name),
+                            uri = null,
+                            file = f
+                        )
+                    }
+
+                    // Poll MediaStore.Downloads (Android 10+)
+                    if (android.os.Build.VERSION.SDK_INT >= 29) {
+                        queryLatestMediaStoreDownload(context, sinceEpochMs)?.let { return it }
+                    }
+                    Thread.sleep(900L)
+                }
+                return null
+            } finally {
+                runCatching { observer?.stopWatching() }
+            }
+        }
+
+        private fun queryLatestMediaStoreDownload(context: Context, sinceEpochMs: Long): DownloadedMedia? {
+            if (android.os.Build.VERSION.SDK_INT < 29) return null
+            return runCatching {
+                val col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val projection = arrayOf(
+                    android.provider.MediaStore.Downloads._ID,
+                    android.provider.MediaStore.Downloads.DISPLAY_NAME,
+                    android.provider.MediaStore.Downloads.MIME_TYPE,
+                    android.provider.MediaStore.Downloads.SIZE,
+                    android.provider.MediaStore.Downloads.DATE_MODIFIED
+                )
+                val sinceSec = (sinceEpochMs / 1000L) - 2L
+                context.contentResolver.query(
+                    col,
+                    projection,
+                    "${android.provider.MediaStore.Downloads.DATE_MODIFIED} >= ?",
+                    arrayOf(sinceSec.toString()),
+                    "${android.provider.MediaStore.Downloads.DATE_MODIFIED} DESC"
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getLong(0)
+                        val name = c.getString(1).orEmpty()
+                        val mime = c.getString(2).orEmpty()
+                        val size = c.getLong(3)
+                        if (size > 0L && isSupportedMediaDownloadName(name)) {
+                            val uri = android.content.ContentUris.withAppendedId(col, id)
+                            return@use DownloadedMedia(
+                                displayName = name,
+                                mimeType = mime.ifBlank { guessMimeType(name) },
+                                uri = uri,
+                                file = null
+                            )
+                        }
+                    }
+                    null
+                }
+            }.getOrNull()
+        }
+    }
 }

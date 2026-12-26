@@ -165,11 +165,24 @@ class FloatingOrbService : Service() {
                 activeInstance?.cursorView?.hide()
             }
         }
+
+        fun showVoiceGrid(context: Context, items: List<Pair<Int, Rect>>) {
+            mainHandler.post {
+                activeInstance?.voiceGridView?.setItems(items)
+            }
+        }
+
+        fun hideVoiceGrid() {
+            mainHandler.post {
+                activeInstance?.voiceGridView?.clearItems()
+            }
+        }
     }
 
     private var wm: WindowManager? = null
     private var glowView: EdgeGlowView? = null
     private var cursorView: VirtualCursorOverlay? = null
+    private var voiceGridView: VoiceGridOverlayView? = null
 
     // Companion Character + 1-Line Kinetic Subtitle Dock
     private var dockRow: LinearLayout? = null
@@ -262,6 +275,11 @@ class FloatingOrbService : Service() {
         runCatching {
             windowManager.addView(cursor, fullScreenParams)
             cursorView = cursor
+        }
+        val grid = VoiceGridOverlayView(this).apply { visibility = View.GONE }
+        runCatching {
+            windowManager.addView(grid, fullScreenParams)
+            voiceGridView = grid
         }
 
         // 2. Tiny Tappable Companion Character + Strictly 1-Line Kinetic Subtitle Pill
@@ -936,14 +954,61 @@ class FloatingOrbService : Service() {
         runCatching { modalContainer?.let { wm?.removeView(it) } }
         runCatching { cursorView?.let { wm?.removeView(it) } }
         runCatching { glowView?.let { wm?.removeView(it) } }
+        runCatching { voiceGridView?.let { wm?.removeView(it) } }
         dockRow = null
         companionView = null
         captionPill = null
         modalContainer = null
         cursorView = null
         glowView = null
+        voiceGridView = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private class VoiceGridOverlayView(context: Context) : View(context) {
+        private var items: List<Pair<Int, Rect>> = emptyList()
+        private val density = context.resources.displayMetrics.density
+        private val badgeBg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6D94E28.toInt()
+            style = android.graphics.Paint.Style.FILL
+        }
+        private val badgeStroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 1.6f * density
+        }
+        private val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 12f * density
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+
+        fun setItems(newItems: List<Pair<Int, Rect>>) {
+            items = newItems.take(20)
+            visibility = if (items.isEmpty()) GONE else VISIBLE
+            invalidate()
+        }
+
+        fun clearItems() {
+            items = emptyList()
+            visibility = GONE
+            invalidate()
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val r = 13f * density
+            for ((num, rect) in items) {
+                val cx = rect.exactCenterX().coerceIn(r + 6f, width - r - 6f)
+                val cy = rect.exactCenterY().coerceIn(r + 6f, height - r - 6f)
+                canvas.drawCircle(cx, cy, r, badgeBg)
+                canvas.drawCircle(cx, cy, r, badgeStroke)
+                val yOff = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+                canvas.drawText(num.toString(), cx, yOff, textPaint)
+            }
+        }
+    }
 }
