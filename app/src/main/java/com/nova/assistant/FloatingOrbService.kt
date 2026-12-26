@@ -797,6 +797,11 @@ class FloatingOrbService : Service() {
             // 3. Strictly 1-Line-at-a-Time Kinetic Subtitle Feed (ZERO debug noise like "Thinking" or "Autopilot Update")
             val subtitlesOn = Prefs.singleLineSubtitlesEnabled(this)
             if (subtitlesOn) {
+                val activeStepLine = if (NovaState.taskRunning || autopilotOn) {
+                    SingleLineSubtitleSplitter.sanitizeSubtitleLine(
+                        NovaState.autopilotActionLabel.ifBlank { NovaState.taskProgressSummary }
+                    ).orEmpty()
+                } else ""
                 val bubbleLine = if (NovaState.onBubbleConfirm == null && System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs) {
                     SingleLineSubtitleSplitter.sanitizeSubtitleLine(NovaState.liveBubbleTitle).orEmpty()
                 } else ""
@@ -804,11 +809,25 @@ class FloatingOrbService : Service() {
                     val rawSummary = NovaState.summaryCardTitle.trim().ifEmpty { NovaState.summaryCardBody.trim() }
                     SingleLineSubtitleSplitter.sanitizeSubtitleLine(rawSummary).orEmpty()
                 } else ""
+                val speakingLine = if (isSpeaking && NovaState.lastReply.isNotBlank()) {
+                    SingleLineSubtitleSplitter.sanitizeSubtitleLine(NovaState.lastReply).orEmpty()
+                } else ""
+                val heardLine = if (isActing && NovaState.lastHeard.isNotBlank()) {
+                    SingleLineSubtitleSplitter.sanitizeSubtitleLine(NovaState.lastHeard).orEmpty()
+                } else ""
+
+                val priorityLine = when {
+                    bubbleLine.isNotEmpty() -> bubbleLine
+                    speakingLine.isNotEmpty() -> speakingLine
+                    activeStepLine.isNotEmpty() -> activeStepLine
+                    heardLine.isNotEmpty() -> heardLine
+                    else -> ""
+                }
 
                 when {
-                    bubbleLine.isNotEmpty() && bubbleLine != lastSubtitleFed -> {
-                        lastSubtitleFed = bubbleLine
-                        captionPill?.showOneLineSequence(bubbleLine)
+                    priorityLine.isNotEmpty() && priorityLine != lastSubtitleFed -> {
+                        lastSubtitleFed = priorityLine
+                        captionPill?.showOneLineSequence(priorityLine)
                     }
                     summaryLine.isNotEmpty() && summaryLine != lastSummaryFed -> {
                         lastSummaryFed = summaryLine
@@ -818,8 +837,9 @@ class FloatingOrbService : Service() {
                     isListening && lastSubtitleFed.isEmpty() && !autopilotOn -> {
                         captionPill?.showImmediateSingleLine("Haan bolo, sun raha hoon...", 2400L)
                     }
-                    !autopilotOn && !isListening && !isSpeaking && bubbleLine.isEmpty() && summaryLine.isEmpty() -> {
+                    !isListening && !isSpeaking && !isActing && bubbleLine.isEmpty() && summaryLine.isEmpty() -> {
                         lastSubtitleFed = ""
+                        captionPill?.hideImmediately()
                     }
                 }
             } else {

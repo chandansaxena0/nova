@@ -6,7 +6,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
@@ -22,7 +25,22 @@ object CallControlHelper {
             val tm = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
             @Suppress("DEPRECATION")
             tm.acceptRingingCall()
-            "Incoming call receive kar liya hai."
+            val appCtx = context.applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({
+                runCatching {
+                    val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    am.mode = AudioManager.MODE_IN_CALL
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        val speaker = am.availableCommunicationDevices.firstOrNull {
+                            it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                        }
+                        if (speaker != null) am.setCommunicationDevice(speaker)
+                    }
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = true
+                }
+            }, 700L)
+            "Incoming call speaker par receive kar liya hai."
         } catch (e: Exception) {
             "Call receive nahi ho paya: ${e.message?.take(60)}"
         }

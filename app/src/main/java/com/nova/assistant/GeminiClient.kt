@@ -1069,13 +1069,14 @@ STRICT RULES:
                 task = AiTaskType.GENERAL_CHAT
             )
         }.getOrDefault("")
+        if (NovaNotificationListener.isBlockedWhatsAppErrorReply(raw, AiRouter.isCancelled())) {
+            return ""
+        }
         val cleaned = cleanHumanWhatsAppReply(raw)
-        if (cleaned.isBlank() ||
-            cleaned.contains("No AI key", ignoreCase = true) ||
-            cleaned.contains("Internet", ignoreCase = true) ||
-            cleaned.contains("error", ignoreCase = true)
+        if (NovaNotificationListener.isBlockedWhatsAppErrorReply(cleaned, AiRouter.isCancelled()) ||
+            cleaned.contains("internet", ignoreCase = true)
         ) {
-            return cleanHumanWhatsAppReply(cleanInstr)
+            return ""
         }
         return cleaned
     }

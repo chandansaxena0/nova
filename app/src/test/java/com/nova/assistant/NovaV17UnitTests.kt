@@ -703,4 +703,47 @@ class NovaV17UnitTests {
         assertTrue(SmartTvController.isValidPairingCode("482910"))
         assertFalse(SmartTvController.isValidPairingCode("12345"))
     }
+
+    @Test
+    fun testBatch1WhatsAppCancelErrorBlockingAndCustomRouting() {
+        val cancelSamples = listOf(
+            "nahi", "no", "nope", "mat", "stop", "band", "ruk", "ruko", "chup",
+            "skip", "cancel", "ignore", "chhodo", "rehne do", "baad mein",
+            "mat bhejo", "mat karo", "nahi bhejna", "nahi karna", "nahi dena",
+            "reply mat", "reply nahi", "band karo", "band ho ja", "stop listening"
+        )
+        for (phrase in cancelSamples) {
+            assertTrue("Expected cancel match for: $phrase", NovaNotificationListener.isWhatsAppCancelCommand(phrase))
+        }
+        assertFalse(NovaNotificationListener.isWhatsAppCancelCommand("nahi ja raha hun college"))
+
+        val blockedErrors = listOf(
+            "",
+            "   ",
+            "Request cancelled",
+            "Gemini error: HTTP 404 not found",
+            "OpenRouter error: stream was reset",
+            "OpenAI error: HTTP 429 rate limit",
+            "Claude error: timeout",
+            "Custom error: connection refused",
+            "No AI key configured",
+            "API key is invalid or expired"
+        )
+        for (err in blockedErrors) {
+            assertTrue("Expected blocked error for: $err", NovaNotificationListener.isBlockedWhatsAppErrorReply(err, isCancelled = false))
+        }
+        assertTrue(NovaNotificationListener.isBlockedWhatsAppErrorReply("Haan aa raha hoon", isCancelled = true))
+        assertFalse(NovaNotificationListener.isBlockedWhatsAppErrorReply("Haan bhai aa raha hoon 5 min mein", isCancelled = false))
+
+        // Keyless Custom endpoint allowed in 3-tier chain
+        val customChain = AiRouter.selectProviders(
+            primary = OpenAiCompat.CUSTOM,
+            secondary = OpenAiCompat.OPENROUTER,
+            tertiary = "none",
+            hasPrimaryKey = true,
+            hasSecondaryKey = true,
+            hasTertiaryKey = false
+        )
+        assertEquals(listOf(OpenAiCompat.CUSTOM, OpenAiCompat.OPENROUTER), customChain)
+    }
 }

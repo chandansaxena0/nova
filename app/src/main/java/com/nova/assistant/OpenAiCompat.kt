@@ -82,11 +82,15 @@ object OpenAiCompat {
         requestMethod = method
         connectTimeout = 10000
         readTimeout = 45000
-        if (provider == CLAUDE) {
-            setRequestProperty("x-api-key", key)
+        if (key.isNotBlank()) {
+            if (provider == CLAUDE) {
+                setRequestProperty("x-api-key", key)
+                setRequestProperty("anthropic-version", "2023-06-01")
+            } else {
+                setRequestProperty("Authorization", "Bearer $key")
+            }
+        } else if (provider == CLAUDE) {
             setRequestProperty("anthropic-version", "2023-06-01")
-        } else {
-            setRequestProperty("Authorization", "Bearer $key")
         }
         setRequestProperty("Accept", accept)
         if (provider == OPENROUTER) setRequestProperty("X-Title", "Nova Assistant")
@@ -98,11 +102,15 @@ object OpenAiCompat {
 
     private fun buildHeaders(provider: String, key: String, accept: String = "application/json"): Map<String, String> {
         val h = LinkedHashMap<String, String>()
-        if (provider == CLAUDE) {
-            h["x-api-key"] = key
+        if (key.isNotBlank()) {
+            if (provider == CLAUDE) {
+                h["x-api-key"] = key
+                h["anthropic-version"] = "2023-06-01"
+            } else {
+                h["Authorization"] = "Bearer $key"
+            }
+        } else if (provider == CLAUDE) {
             h["anthropic-version"] = "2023-06-01"
-        } else {
-            h["Authorization"] = "Bearer $key"
         }
         h["Accept"] = accept
         if (provider == OPENROUTER) h["X-Title"] = "Nova Assistant"
@@ -367,27 +375,52 @@ object OpenAiCompat {
         throw last ?: RuntimeException("Request failed")
     }
 
-    private fun listModels(provider: String, key: String): List<String> {
-        val r = http(provider, key, "GET", "/models", null)
+    fun fetchAvailableModels(
+        provider: String,
+        rawKey: String,
+        customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL
+    ): List<String> {
+        val key = rawKey.trim().replace("\"", "").replace("'", "").replace("\\s+".toRegex(), "")
+        val r = http(provider, key, "GET", "/models", null, customBaseUrl)
         if (r.code !in 200..299) throw RuntimeException("HTTP ${r.code}: ${errorText(r.body).take(200)}")
-        val arr = JSONObject(r.body).optJSONArray("data") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("id") }
-            .filter { it.isNotBlank() }
+        val root = JSONObject(r.body)
+        val out = LinkedHashSet<String>()
+        root.optJSONArray("data")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val id = arr.optJSONObject(i)?.optString("id")?.trim().orEmpty()
+                if (id.isNotBlank()) out.add(id)
+            }
+        }
+        root.optJSONArray("models")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = (obj.optString("id").ifBlank { obj.optString("name") }).trim()
+                if (id.isNotBlank()) out.add(id)
+            }
+        }
+        return out.toList()
     }
+
+    private fun listModels(provider: String, key: String, customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL): List<String> =
+        fetchAvailableModels(provider, key, customBaseUrl)
 
     /** Used by "Save & Test". Picks a working model automatically when the typed one does not exist. */
     fun test(provider: String, rawKey: String, preferred: String, customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL): GeminiClient.TestOutcome {
         val key = rawKey.trim().replace("\"", "").replace("'", "").replace("\\s+".toRegex(), "")
-        if (key.isEmpty()) return GeminiClient.TestOutcome(false, preferred, "API key is empty.")
+        if (key.isEmpty() && provider != CUSTOM) return GeminiClient.TestOutcome(false, preferred, "API key is empty.")
         var model = preferred.trim().ifEmpty { defaultModel(provider) }
         try {
-            if (provider == GROK) {
-                val ids = listModels(provider, key)
+            if (provider == GROK || provider == CUSTOM) {
+                val ids = runCatching { listModels(provider, key, customBaseUrl) }.getOrDefault(emptyList())
                 if (ids.isNotEmpty() && model !in ids) {
                     val bad = listOf("image", "imagine", "vision", "reasoning", "embed")
-                    model = ids.firstOrNull { it.contains("grok") && it.contains("fast") && bad.none { b -> it.contains(b) } }
-                        ?: ids.firstOrNull { it.startsWith("grok") && bad.none { b -> it.contains(b) } }
-                        ?: model
+                    model = if (provider == GROK) {
+                        ids.firstOrNull { it.contains("grok") && it.contains("fast") && bad.none { b -> it.contains(b) } }
+                            ?: ids.firstOrNull { it.startsWith("grok") && bad.none { b -> it.contains(b) } }
+                            ?: model
+                    } else {
+                        ids.firstOrNull { bad.none { b -> it.contains(b, ignoreCase = true) } } ?: ids.first()
+                    }
                 }
             }
             try {

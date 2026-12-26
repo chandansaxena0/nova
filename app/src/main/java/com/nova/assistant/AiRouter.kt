@@ -134,6 +134,12 @@ object AiRouter {
         return list
     }
 
+    private fun hasProviderCredential(context: Context, provider: String): Boolean {
+        if (provider == "none" || provider.isBlank()) return false
+        if (provider == OpenAiCompat.CUSTOM && Prefs.customAiBaseUrl(context).isNotBlank()) return true
+        return Prefs.aiKey(context, provider).isNotEmpty()
+    }
+
     fun resolveProviderChain(context: Context, task: AiTaskType): List<String> {
         if (task == AiTaskType.LOCAL_ONLY) return emptyList()
         val primary = Prefs.aiProvider(context)
@@ -143,9 +149,9 @@ object AiRouter {
             primary = primary,
             secondary = secondary,
             tertiary = tertiary,
-            hasPrimaryKey = Prefs.aiKey(context, primary).isNotEmpty(),
-            hasSecondaryKey = secondary != "none" && Prefs.aiKey(context, secondary).isNotEmpty(),
-            hasTertiaryKey = tertiary != "none" && Prefs.aiKey(context, tertiary).isNotEmpty()
+            hasPrimaryKey = hasProviderCredential(context, primary),
+            hasSecondaryKey = secondary != "none" && hasProviderCredential(context, secondary),
+            hasTertiaryKey = tertiary != "none" && hasProviderCredential(context, tertiary)
         )
         return prioritizeHealthyProviders(base)
     }

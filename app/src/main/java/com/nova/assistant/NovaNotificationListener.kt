@@ -136,11 +136,55 @@ class NovaNotificationListener : NotificationListenerService() {
         }
 
         fun isWhatsAppCancelCommand(spoken: String): Boolean {
-            val low = HinglishConverter.toHinglish(spoken).trim().lowercase(Locale.ROOT)
+            val low = HinglishConverter.toHinglish(spoken)
+                .trim()
+                .lowercase(Locale.ROOT)
+                .replace(Regex("\\s+"), " ")
             if (low.isEmpty()) return true
-            return low in setOf("no", "nahi", "cancel", "skip", "chhodo", "chodo", "mat bhejo", "rehne do", "rhne do", "stop") ||
-                low.contains("mat bhejo") || low.contains("chhodo") || low.contains("cancel") ||
-                low.contains("skip") || low.contains("rehne do") || low.contains("nahi bhejna")
+            if (WakeStopDetector.isStopCommand(low)) return true
+
+            val exactCancelSet = setOf(
+                "nahi", "no", "nope", "mat", "stop", "band", "ruk", "ruko", "chup",
+                "skip", "cancel", "ignore", "chhodo", "chodo", "rehne do", "rhne do",
+                "baad mein", "baad me", "mat bhejo", "mat karo", "nahi bhejna",
+                "nahi karna", "nahi dena", "reply mat", "reply nahi", "band karo",
+                "band ho ja", "no thanks", "nahi yaar", "rehne de"
+            )
+            if (low in exactCancelSet) return true
+
+            val substringRefusals = listOf(
+                "mat bhejo", "mat karo", "nahi bhejna", "nahi karna", "nahi dena",
+                "reply mat", "reply nahi", "band karo", "band ho ja",
+                "rehne do", "rhne do", "baad mein", "baad me",
+                "chhodo", "chodo", "cancel", "skip", "ignore"
+            )
+            if (substringRefusals.any { low.contains(it) }) return true
+
+            val prefixTokens = setOf(
+                "nahi", "no", "nope", "mat", "stop", "band", "ruk", "ruko", "chup",
+                "skip", "cancel", "ignore", "chhodo", "chodo"
+            )
+            val fillerWords = setOf("yaar", "bhai", "ji", "please", "plz", "nova", "abhi", "kar", "karo", "do", "bhejo", "send", "reply")
+            val words = low.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+            if (words.isNotEmpty() && words.first() in prefixTokens) {
+                val tail = words.drop(1)
+                if (tail.isEmpty() || tail.all { it in fillerWords }) return true
+            }
+            return false
+        }
+
+        fun isBlockedWhatsAppErrorReply(humanReply: String, isCancelled: Boolean = false): Boolean {
+            if (isCancelled) return true
+            val low = humanReply.trim().lowercase(Locale.ROOT)
+            if (low.isBlank()) return true
+            val blockedContains = listOf(
+                "request cancelled", "error:", "api key", "invalid or expired", "http 4", "http 5"
+            )
+            if (blockedContains.any { low.contains(it) }) return true
+            val blockedPrefixes = listOf(
+                "openrouter", "gemini error", "openai error", "claude error", "custom error", "no ai key"
+            )
+            return blockedPrefixes.any { low.startsWith(it) }
         }
 
         data class RemoteTriggerDecision(
@@ -336,7 +380,10 @@ class NovaNotificationListener : NotificationListenerService() {
         }
 
         fun sendInlineReply(context: Context, target: ChatMessage, replyText: String): String {
-            val cleanReply = HinglishConverter.toHinglish(replyText)
+            val cleanReply = HinglishConverter.toHinglish(replyText).trim()
+            if (isBlockedWhatsAppErrorReply(cleanReply, AiRouter.isCancelled())) {
+                return "Reply generate nahi ho paya, isliye kuch nahi bheja."
+            }
             return try {
                 val inputs = target.action.remoteInputs ?: return "Is notification me inline reply support nahi hai."
                 val ri = inputs.first { it.allowFreeFormInput }
@@ -567,7 +614,7 @@ class NovaNotificationListener : NotificationListenerService() {
                     val aiReply = if (PhoneInfoHelper.isOnline(appCtx) && Prefs.hasAi(appCtx)) {
                         GeminiClient.askWithAgentPrompt(appCtx, sys, userPrompt, keepContext = false, maxTokens = 80)
                     } else ""
-                    val rawBody = if (aiReply.isBlank() || aiReply.startsWith("Gemini error") || aiReply.startsWith("No AI key")) {
+                    val rawBody = if (isBlockedWhatsAppErrorReply(aiReply, AiRouter.isCancelled())) {
                         customHint.ifBlank { "Abhi thoda busy hoon yaar, thodi der mein text karta hoon." }
                     } else {
                         aiReply.trim()
@@ -590,6 +637,7 @@ class NovaNotificationListener : NotificationListenerService() {
             val prompt = "$cleanSender ne WhatsApp par pucha hai: '$safeSnippet'. Kya reply bhejun?"
             ActionExecutor.pending = ActionExecutor.PendingConfirmation(
                 prompt = prompt,
+                preferChoiceFirst = true,
                 onConfirm = {
                     val history = NovaState.getWhatsAppHistory(cleanSender)
                     val reply = GeminiClient.craftWhatsAppHumanReply(
@@ -599,8 +647,13 @@ class NovaNotificationListener : NotificationListenerService() {
                         incomingMsg = cleanMsg,
                         userInstruction = "Haan, theek hai bol do"
                     )
-                    sendInlineReply(appCtx, chatMsg, reply)
-                    "$cleanSender ko bhej diya: $reply"
+                    if (isBlockedWhatsAppErrorReply(reply, AiRouter.isCancelled())) {
+                        "Reply generate nahi ho paya, isliye kuch nahi bheja."
+                    } else {
+                        val status = sendInlineReply(appCtx, chatMsg, reply)
+                        if (status.startsWith("Reply generate nahi ho paya")) status
+                        else "$cleanSender ko bhej diya: $reply"
+                    }
                 },
                 onChoice = { spoken ->
                     if (isWhatsAppCancelCommand(spoken)) {
@@ -614,9 +667,17 @@ class NovaNotificationListener : NotificationListenerService() {
                             incomingMsg = cleanMsg,
                             userInstruction = spoken
                         )
-                        sendInlineReply(appCtx, chatMsg, reply)
-                        NovaState.recordAgentStep("WhatsAppInteractive", cleanSender, "REPLIED", reply.take(120))
-                        "$cleanSender ko bhej diya: $reply"
+                        if (isBlockedWhatsAppErrorReply(reply, AiRouter.isCancelled())) {
+                            "Reply generate nahi ho paya, isliye kuch nahi bheja."
+                        } else {
+                            val status = sendInlineReply(appCtx, chatMsg, reply)
+                            if (status.startsWith("Reply generate nahi ho paya")) {
+                                status
+                            } else {
+                                NovaState.recordAgentStep("WhatsAppInteractive", cleanSender, "REPLIED", reply.take(120))
+                                "$cleanSender ko bhej diya: $reply"
+                            }
+                        }
                     }
                 },
                 onCancel = { "Theek hai, reply cancel kar diya." }

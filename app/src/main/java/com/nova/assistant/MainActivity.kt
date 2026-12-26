@@ -2057,6 +2057,8 @@ class MainActivity : AppCompatActivity() {
             EditorialMotion.attachSpringPress(row)
             row.setOnClickListener {
                 Prefs.setAiProvider(this, spec.id)
+                modelTestResultText.text = ""
+                modelTestResultText.visibility = View.GONE
                 refreshModelsUi()
                 refreshHomeUi()
                 refreshSettingsUi()
@@ -2102,7 +2104,7 @@ class MainActivity : AppCompatActivity() {
         }
         Prefs.setAiKeyModel(this, provider, key, model)
         modelTestResultText.visibility = View.VISIBLE
-        if (key.isEmpty()) {
+        if (key.isEmpty() && provider != OpenAiCompat.CUSTOM) {
             modelTestResultText.text = "Key cleared/empty. Saved default model ($model)."
             refreshModelsUi()
             return

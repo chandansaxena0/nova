@@ -1,6 +1,7 @@
 package com.nova.assistant
 
 import android.app.NotificationManager
+import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -43,13 +44,21 @@ object ConnectivityControlHelper {
                 )
             }
 
-            "bluetooth" -> toggleViaAccessibilityOrPanel(
-                context = context,
-                aliases = listOf("bluetooth"),
-                label = "Bluetooth",
-                desiredOn = desiredOn
-            ) {
-                openPanelOrSetting(context, Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS, "Bluetooth Settings")
+            "bluetooth" -> {
+                val currentBtOn = runCatching {
+                    (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled
+                }.getOrNull()
+                if (desiredOn != null && currentBtOn != null && currentBtOn == desiredOn) {
+                    return "Bluetooth pehle se ${if (desiredOn) "ON" else "OFF"} hai."
+                }
+                toggleViaAccessibilityOrPanel(
+                    context = context,
+                    aliases = listOf("bluetooth"),
+                    label = "Bluetooth",
+                    desiredOn = desiredOn
+                ) {
+                    openPanelOrSetting(context, Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS, "Bluetooth Settings")
+                }
             }
 
             "mobile_data" -> toggleViaAccessibilityOrPanel(

@@ -406,7 +406,7 @@ class ListenService : Service(), VoskListener {
         if (!foregroundStarted) {
             try {
                 ServiceCompat.startForeground(
-                    this, NOTIF_ID, buildNotification("Nova v25.0 initializing wake engines..."),
+                    this, NOTIF_ID, buildNotification("Nova v${BuildConfig.VERSION_NAME} initializing wake engines..."),
                     if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
                 )
                 foregroundStarted = true
@@ -819,8 +819,10 @@ class ListenService : Service(), VoskListener {
         if (announce) {
             updateOverlayPill(reason)
             speakAndThen(reason) {
-                if (running && Prefs.wake(this) && !Prefs.privacyPaused(this)) enterWakeMode()
-                else shutdownImmediately()
+                main.postDelayed({
+                    if (running && Prefs.wake(this) && !Prefs.privacyPaused(this)) enterWakeMode()
+                    else shutdownImmediately()
+                }, 280L)
             }
         } else {
             if (Prefs.wake(this) && !Prefs.privacyPaused(this)) enterWakeMode()

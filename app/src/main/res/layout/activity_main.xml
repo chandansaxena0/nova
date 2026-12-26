@@ -33,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:fontFamily="@font/inter"
-                android:text="v25.0"
+                android:text="v26.1"
                 android:textColor="@color/nova_on_surface_variant"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -118,7 +118,7 @@
     </LinearLayout>
 
     <!-- ================================================================
-         SCREEN 03: ASSISTANT HOME (Nova v23.1 Approved Craft UI)
+         SCREEN 03: ASSISTANT HOME (Nova v26.1 Craft UI)
          ================================================================ -->
     <LinearLayout
         android:id="@+id/screenHome"
@@ -174,7 +174,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:fontFamily="@font/inter"
-                    android:text="gemini-3.5-flash-lite"
+                    android:text="Multi-Model AI"
                     android:textColor="@color/nova_on_surface_variant"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -284,7 +284,7 @@ Chandan."
                             android:ellipsize="end"
                             android:fontFamily="@font/inter"
                             android:maxLines="1"
-                            android:text="Stealth mode • 1-line speech"
+                            android:text="Voice Ready · Hands-Free Mode"
                             android:textColor="@color/nova_on_surface_variant"
                             android:textSize="12sp" />
 
@@ -1467,7 +1467,7 @@ Chandan."
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:fontFamily="@font/inter"
-                            android:text="Local Encrypted Profile · v25.0 Craft"
+                            android:text="Local Encrypted Profile · v26.1 Craft"
                             android:textColor="@color/nova_on_surface_variant"
                             android:textSize="12.5sp" />
                     </LinearLayout>
@@ -1512,21 +1512,26 @@ Chandan."
                     android:paddingBottom="15dp">
 
                     <TextView
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
                         android:fontFamily="@font/inter"
-                        android:text="AI Model"
+                        android:maxLines="1"
+                        android:text="AI Brain &amp; API Key"
                         android:textColor="@color/nova_on_surface"
                         android:textSize="14.5sp" />
 
                     <TextView
                         android:id="@+id/settingsModelValue"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
                         android:fontFamily="@font/inter"
-                        android:text="Gemini"
+                        android:gravity="end"
+                        android:maxLines="1"
+                        android:paddingStart="12dp"
+                        android:text="Multi-Model AI"
                         android:textColor="@color/nova_on_surface_variant"
                         android:textSize="13sp" />
 

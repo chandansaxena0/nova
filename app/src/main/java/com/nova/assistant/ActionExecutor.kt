@@ -61,7 +61,8 @@ object ActionExecutor {
         val createdAtMs: Long = SystemClock.elapsedRealtime(),
         val onConfirm: () -> String,
         val onChoice: ((String) -> String?)? = null,
-        val onCancel: (() -> String)? = null
+        val onCancel: (() -> String)? = null,
+        val preferChoiceFirst: Boolean = false
     )
 
     @Volatile
@@ -90,6 +91,19 @@ object ActionExecutor {
         thread {
             val answer = WakeStopDetector.parseConfirmation(raw)
             val result: String? = when {
+                p.preferChoiceFirst && p.onChoice != null -> {
+                    val picked = p.onChoice.invoke(raw)
+                    if (picked != null) {
+                        pending = null
+                        picked
+                    } else if (answer == WakeStopDetector.ConfirmAnswer.NO) {
+                        pending = null
+                        p.onCancel?.invoke() ?: "Okay, cancelled."
+                    } else if (answer == WakeStopDetector.ConfirmAnswer.YES) {
+                        pending = null
+                        p.onConfirm()
+                    } else null
+                }
                 answer == WakeStopDetector.ConfirmAnswer.NO -> {
                     pending = null
                     p.onCancel?.invoke() ?: "Okay, cancelled."

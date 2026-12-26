@@ -148,7 +148,7 @@ object NovaDiagnostics {
     fun buildSanitizedExportReport(context: Context): String {
         val report = buildDiagnosticsReport(context)
         return sanitizeDiagnosticText(
-            "=== Nova v25.0 Diagnostic Report ===\n" +
+            "=== Nova v${BuildConfig.VERSION_NAME} Diagnostic Report ===\n" +
                 "Android SDK: ${Build.VERSION.SDK_INT} (${Build.MANUFACTURER} ${Build.MODEL})\n" +
                 "$report\n" +
                 "Note: API keys, GitHub tokens, user memories, and private chat history are automatically excluded."
