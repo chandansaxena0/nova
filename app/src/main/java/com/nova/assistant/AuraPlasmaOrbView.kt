@@ -66,7 +66,7 @@ class AuraPlasmaOrbView @JvmOverloads constructor(
 
     fun setMode(mode: ListenMode) {
         activeMode = mode
-        activeListening = (mode == ListenMode.COMMAND_LISTENING || mode == ListenMode.SPEAKING || mode == ListenMode.THINKING)
+        activeListening = (mode == ListenMode.COMMAND_LISTENING || mode == ListenMode.SPEAKING || mode == ListenMode.PROCESSING)
         postInvalidateOnAnimation()
     }
 
@@ -172,7 +172,7 @@ class AuraPlasmaOrbView @JvmOverloads constructor(
         val coreCenterY = cy - baseRadius * 0.24f + cos(tSec * 1.1f) * baseRadius * 0.12f
         val coreColors = when (activeMode) {
             ListenMode.SPEAKING -> intArrayOf(0xFF22D3EE.toInt(), 0xFF6366F1.toInt(), 0xFF312E81.toInt())
-            ListenMode.THINKING -> intArrayOf(0xFFF43F5E.toInt(), 0xFF6366F1.toInt(), 0xFF1E1B4B.toInt())
+            ListenMode.PROCESSING -> intArrayOf(0xFFF43F5E.toInt(), 0xFF6366F1.toInt(), 0xFF1E1B4B.toInt())
             ListenMode.COMMAND_LISTENING -> intArrayOf(0xFF67E8F9.toInt(), 0xFF4F46E5.toInt(), 0xFF1E1B4B.toInt())
             else -> intArrayOf(0xFF818CF8.toInt(), 0xFF4F46E5.toInt(), 0xFF172554.toInt())
         }
