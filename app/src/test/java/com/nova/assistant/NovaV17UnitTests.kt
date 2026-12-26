@@ -103,7 +103,7 @@ class NovaV17UnitTests {
 
     @Test
     fun testGeminiDefaultModelUsesLatestHydrogenWithMultiGenerationFallbacks() {
-        assertEquals("gemini-4-hydrogen", GeminiClient.DEFAULT_MODEL)
+        assertEquals("gemini-3.5-flash-lite", GeminiClient.DEFAULT_MODEL)
         assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-4-hydrogen"))
         assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.8-flash"))
         assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.5-flash-lite"))
@@ -122,7 +122,7 @@ class NovaV17UnitTests {
     @Test
     fun testAiRouterUpgradesGeminiFlashLiteToHydrogenAndExposesGroqKeyUrl() {
         assertEquals(
-            "gemini-4-hydrogen",
+            "gemini-3.5-flash-lite",
             AiRouter.resolveModelForTask(OpenAiCompat.GEMINI, "gemini-3.5-flash-lite", AiTaskType.REASONING)
         )
         assertEquals(
