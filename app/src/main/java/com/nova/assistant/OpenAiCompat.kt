@@ -70,6 +70,11 @@ object OpenAiCompat {
 
     private data class Resp(val code: Int, val body: String)
 
+    fun isRateLimitError(raw: String?): Boolean {
+        val m = raw.orEmpty().lowercase()
+        return m.contains("http 429") || m.contains("rate limit") || m.contains("too many requests") || m.contains("quota")
+    }
+
     private fun openConn(
         provider: String,
         key: String,
@@ -77,15 +82,16 @@ object OpenAiCompat {
         path: String,
         hasPayload: Boolean,
         customBaseUrl: String,
-        accept: String
+        accept: String,
+        authHeader: String = "Bearer"
     ): HttpURLConnection = (URL(resolveBaseUrl(provider, customBaseUrl) + path).openConnection() as HttpURLConnection).apply {
         requestMethod = method
         connectTimeout = 10000
         readTimeout = 45000
         if (key.isNotBlank()) {
-            if (provider == CLAUDE) {
+            if (provider == CLAUDE || (provider == CUSTOM && authHeader.equals("x-api-key", ignoreCase = true))) {
                 setRequestProperty("x-api-key", key)
-                setRequestProperty("anthropic-version", "2023-06-01")
+                if (provider == CLAUDE) setRequestProperty("anthropic-version", "2023-06-01")
             } else {
                 setRequestProperty("Authorization", "Bearer $key")
             }
@@ -100,12 +106,17 @@ object OpenAiCompat {
         }
     }
 
-    private fun buildHeaders(provider: String, key: String, accept: String = "application/json"): Map<String, String> {
+    private fun buildHeaders(
+        provider: String,
+        key: String,
+        accept: String = "application/json",
+        authHeader: String = "Bearer"
+    ): Map<String, String> {
         val h = LinkedHashMap<String, String>()
         if (key.isNotBlank()) {
-            if (provider == CLAUDE) {
+            if (provider == CLAUDE || (provider == CUSTOM && authHeader.equals("x-api-key", ignoreCase = true))) {
                 h["x-api-key"] = key
-                h["anthropic-version"] = "2023-06-01"
+                if (provider == CLAUDE) h["anthropic-version"] = "2023-06-01"
             } else {
                 h["Authorization"] = "Bearer $key"
             }
@@ -117,9 +128,17 @@ object OpenAiCompat {
         return h
     }
 
-    private fun http(provider: String, key: String, method: String, path: String, payload: ByteArray?, customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL): Resp {
+    private fun http(
+        provider: String,
+        key: String,
+        method: String,
+        path: String,
+        payload: ByteArray?,
+        customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL,
+        authHeader: String = "Bearer"
+    ): Resp {
         val url = resolveBaseUrl(provider, customBaseUrl) + path
-        val headers = buildHeaders(provider, key, "application/json")
+        val headers = buildHeaders(provider, key, "application/json", authHeader)
         val r = if (method.equals("GET", ignoreCase = true) || payload == null) {
             HttpClient.get(url, headers, trackActive = true)
         } else {
@@ -284,12 +303,13 @@ object OpenAiCompat {
         temp: Double,
         maxTokens: Int,
         customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL,
-        onDelta: (String) -> Unit
+        onDelta: (String) -> Unit,
+        authHeader: String = "Bearer"
     ): String {
         val key = rawKey.trim()
         val payload = buildChatBody(provider, model, system, turns, temp, maxTokens, null, stream = true)
         val path = if (provider == CLAUDE) "/messages" else "/chat/completions"
-        val conn = openConn(provider, key, "POST", path, true, customBaseUrl, "text/event-stream")
+        val conn = openConn(provider, key, "POST", path, true, customBaseUrl, "text/event-stream", authHeader)
         AiRouter.registerActiveConnection(conn)
         try {
             conn.outputStream.use { it.write(payload) }
@@ -349,7 +369,8 @@ object OpenAiCompat {
         temp: Double,
         maxTokens: Int,
         imageDataUri: String? = null,
-        customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL
+        customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL,
+        authHeader: String = "Bearer"
     ): String {
         val key = rawKey.trim()
         val payload = buildChatBody(provider, model, system, turns, temp, maxTokens, imageDataUri, stream = false)
@@ -359,7 +380,7 @@ object OpenAiCompat {
         for (attempt in 0..2) {
             if (AiRouter.isCancelled()) throw RuntimeException("Request cancelled")
             try {
-                val r = http(provider, key, "POST", path, payload, customBaseUrl)
+                val r = http(provider, key, "POST", path, payload, customBaseUrl, authHeader)
                 if (r.code in 200..299) return extractContent(provider, r.body)
                 throw RuntimeException("HTTP ${r.code}: ${errorText(r.body).take(200)}")
             } catch (e: Exception) {
@@ -378,10 +399,11 @@ object OpenAiCompat {
     fun fetchAvailableModels(
         provider: String,
         rawKey: String,
-        customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL
+        customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL,
+        authHeader: String = "Bearer"
     ): List<String> {
         val key = rawKey.trim().replace("\"", "").replace("'", "").replace("\\s+".toRegex(), "")
-        val r = http(provider, key, "GET", "/models", null, customBaseUrl)
+        val r = http(provider, key, "GET", "/models", null, customBaseUrl, authHeader)
         if (r.code !in 200..299) throw RuntimeException("HTTP ${r.code}: ${errorText(r.body).take(200)}")
         val root = JSONObject(r.body)
         val out = LinkedHashSet<String>()
@@ -401,17 +423,27 @@ object OpenAiCompat {
         return out.toList()
     }
 
-    private fun listModels(provider: String, key: String, customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL): List<String> =
-        fetchAvailableModels(provider, key, customBaseUrl)
+    private fun listModels(
+        provider: String,
+        key: String,
+        customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL,
+        authHeader: String = "Bearer"
+    ): List<String> = fetchAvailableModels(provider, key, customBaseUrl, authHeader)
 
     /** Used by "Save & Test". Picks a working model automatically when the typed one does not exist. */
-    fun test(provider: String, rawKey: String, preferred: String, customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL): GeminiClient.TestOutcome {
+    fun test(
+        provider: String,
+        rawKey: String,
+        preferred: String,
+        customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL,
+        authHeader: String = "Bearer"
+    ): GeminiClient.TestOutcome {
         val key = rawKey.trim().replace("\"", "").replace("'", "").replace("\\s+".toRegex(), "")
         if (key.isEmpty() && provider != CUSTOM) return GeminiClient.TestOutcome(false, preferred, "API key is empty.")
         var model = preferred.trim().ifEmpty { defaultModel(provider) }
         try {
             if (provider == GROK || provider == CUSTOM) {
-                val ids = runCatching { listModels(provider, key, customBaseUrl) }.getOrDefault(emptyList())
+                val ids = runCatching { listModels(provider, key, customBaseUrl, authHeader) }.getOrDefault(emptyList())
                 if (ids.isNotEmpty() && model !in ids) {
                     val bad = listOf("image", "imagine", "vision", "reasoning", "embed")
                     model = if (provider == GROK) {
@@ -424,11 +456,11 @@ object OpenAiCompat {
                 }
             }
             try {
-                chat(provider, key, model, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl)
+                chat(provider, key, model, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl, authHeader)
             } catch (e: RuntimeException) {
                 if (provider == OPENROUTER && e.message?.contains("HTTP 404") == true && model != OPENROUTER_DEFAULT_MODEL) {
                     model = OPENROUTER_DEFAULT_MODEL
-                    chat(provider, key, model, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl)
+                    chat(provider, key, model, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl, authHeader)
                 } else throw e
             }
             return GeminiClient.TestOutcome(true, model, "Connected! ${label(provider)} ($model) is working.")

@@ -1098,6 +1098,18 @@ object EditorialHubSheets {
                 dlg.dismiss()
                 showLiveControlAndAudioSheet(activity)
             }
+            val earbudsPrivacyOn = Prefs.privateEarbudsMode(activity)
+            addActionRow(
+                activity,
+                box,
+                "Private Earbuds Mode",
+                "Announce WhatsApp & caller alerts ONLY when Bluetooth/wired earbuds are connected",
+                if (earbudsPrivacyOn) "ON" else "OFF"
+            ) {
+                Prefs.setPrivateEarbudsMode(activity, !earbudsPrivacyOn)
+                dlg.dismiss()
+                showLiveControlAndAudioSheet(activity)
+            }
             addActionRow(
                 activity,
                 box,

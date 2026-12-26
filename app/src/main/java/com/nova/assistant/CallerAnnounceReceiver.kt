@@ -136,7 +136,8 @@ class CallerAnnounceReceiver : BroadcastReceiver() {
         if (Prefs.privacyPaused(context)) return
         val mode = Prefs.callerAnnounceMode(context)
         if (mode == "off") return
-        if (mode == "headset" && !HeadsetAutoReceiver.isAudioHeadsetConnected(context)) return
+        val hasHeadset = HeadsetAutoReceiver.isAudioHeadsetConnected(context)
+        if ((Prefs.privateEarbudsMode(context) || mode == "headset") && !hasHeadset) return
 
         val now = System.currentTimeMillis()
         if (now - lastAnnouncedAtMs < 6000L) return

@@ -700,4 +700,33 @@ object FileAssistant {
             }.getOrNull()
         }
     }
+
+    fun isReadableNoticeFileName(name: String): Boolean {
+        val low = name.trim().lowercase(Locale.ROOT)
+        return low.endsWith(".pdf") || low.endsWith(".txt") || low.endsWith(".md") || low.endsWith(".docx")
+    }
+
+    fun readLatestLocalDocumentInDownloads(context: Context, query: String): String {
+        val dir = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS
+        )
+        val qWords = HinglishConverter.toHinglish(query).lowercase(Locale.ROOT)
+            .split(Regex("[^a-z0-9]+"))
+            .filter {
+                it.length >= 3 && it !in setOf(
+                    "pdf", "downloads", "download", "padho", "read", "sunao", "latest", "notice", "file", "mera", "mere"
+                )
+            }
+        val candidates = dir?.listFiles()
+            ?.filter { it.isFile && it.length() > 0L && isReadableNoticeFileName(it.name) }
+            ?.sortedWith(compareByDescending<java.io.File> { f ->
+                qWords.count { w -> f.name.lowercase(Locale.ROOT).contains(w) }
+            }.thenByDescending { it.lastModified() })
+            .orEmpty()
+
+        val chosen = candidates.firstOrNull()
+            ?: return "Downloads folder mein koi PDF ya document file nahi mili. Notice file Downloads mein save karke dubara bolo."
+        val uri = android.net.Uri.fromFile(chosen)
+        return loadAndSummarize(context, uri)
+    }
 }

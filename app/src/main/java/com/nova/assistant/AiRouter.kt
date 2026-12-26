@@ -180,6 +180,33 @@ object AiRouter {
         }
     }
 
+    /** Per-task Custom API profile routing (Fast Text vs Vision). */
+    fun resolveCustomProfileForTask(context: Context, task: AiTaskType): Prefs.CustomApiProfile? {
+        val profiles = Prefs.customApiProfiles(context)
+        if (profiles.isEmpty()) return null
+        val targetId = when (task) {
+            AiTaskType.VISION -> Prefs.visionProfileId(context)
+            else -> Prefs.fastTextProfileId(context)
+        }
+        if (targetId.isNotBlank()) {
+            profiles.firstOrNull { it.id == targetId }?.let { return it }
+        }
+        val activeId = Prefs.activeCustomProfileId(context)
+        return profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+    }
+
+    /** Pure-JVM 429 rate-limit failover across saved Custom API profiles. */
+    fun nextProfileOnRateLimit(
+        profiles: List<Prefs.CustomApiProfile>,
+        failedProfileId: String
+    ): Prefs.CustomApiProfile? {
+        if (profiles.size <= 1) return null
+        val idx = profiles.indexOfFirst { it.id == failedProfileId }
+        val nextIdx = if (idx < 0) 0 else (idx + 1) % profiles.size
+        val cand = profiles[nextIdx]
+        return if (cand.id == failedProfileId) null else cand
+    }
+
     fun canMakeRequest(context: Context): Pair<Boolean, String> {
         val limit = Prefs.dailyAiLimit(context)
         if (limit <= 0) return true to ""

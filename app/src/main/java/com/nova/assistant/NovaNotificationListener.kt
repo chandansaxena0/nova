@@ -628,6 +628,9 @@ class NovaNotificationListener : NotificationListenerService() {
         }
 
         // 3) Interactive Ask-User-First 1:1 WhatsApp Assistant
+        if (Prefs.privateEarbudsMode(appCtx) && !HeadsetAutoReceiver.isAudioHeadsetConnected(appCtx)) {
+            return
+        }
         if (!ActionExecutor.hasActivePending() &&
             !NovaAccessibility.agentRunning &&
             !NovaState.autopilotActive &&

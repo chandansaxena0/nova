@@ -812,4 +812,41 @@ class NovaV17UnitTests {
         assertTrue(keywords.any { it.contains("fee", ignoreCase = true) })
         assertTrue(keywords.contains("Chandan"))
     }
+
+    @Test
+    fun testBatch3MultiProfileApiMacrosEarbudsPdfAndVoiceSos() {
+        // 1. Custom API Profiles JSON round-trip & authHeader normalization
+        val profiles = listOf(
+            Prefs.CustomApiProfile("p1", "Apinex Free", "https://apinex.example/v1/", "key1", "qwen:free", "Bearer"),
+            Prefs.CustomApiProfile("p2", "Ollama Local", "http://127.0.0.1:11434/v1", "", "llama3.2", "x-api-key")
+        )
+        val encoded = Prefs.encodeCustomProfilesJson(profiles)
+        val decoded = Prefs.parseCustomProfilesJson(encoded)
+        assertEquals(2, decoded.size)
+        assertEquals("https://apinex.example/v1", decoded[0].baseUrl)
+        assertEquals("x-api-key", decoded[1].authHeader)
+
+        // 2. 429 Rate-Limit Failover & detection
+        assertTrue(OpenAiCompat.isRateLimitError("HTTP 429: Rate limit exceeded"))
+        val next = AiRouter.nextProfileOnRateLimit(decoded, "p1")
+        assertNotNull(next)
+        assertEquals("p2", next!!.id)
+        assertEquals("p1", AiRouter.nextProfileOnRateLimit(decoded, "p2")!!.id)
+
+        // 3. Teach-by-Voice & PDF Notice filters & Voice SOS/Earbuds commands
+        assertTrue(MacroStore.isTeachCommand("Naya command sikho"))
+        assertTrue(MacroStore.isTeachCommand("Teach new command"))
+        assertTrue(FileAssistant.isReadableNoticeFileName("college_notice_2026.pdf"))
+        assertFalse(FileAssistant.isReadableNoticeFileName("photo.jpg"))
+
+        val index = AppIndex(null).apply { setAppsForTest(emptyList()) }
+        val parser = CommandParser(index)
+        assertEquals("private_earbuds_on", parser.parse("Private earbuds mode on karo").query)
+        assertEquals("private_earbuds_off", parser.parse("Private earbuds mode off karo").query)
+        assertEquals("read_local_pdf", parser.parse("Downloads se college notice pdf padho").query)
+        assertEquals("teach_macro_start", parser.parse("Naya command sikho").query)
+        val sos = parser.parse("Nova emergency SOS")
+        assertEquals(Kind.EMERGENCY, sos.kind)
+        assertEquals("voice_sos", sos.query)
+    }
 }

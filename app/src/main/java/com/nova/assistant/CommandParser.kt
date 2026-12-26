@@ -515,6 +515,7 @@ class CommandParser(private val index: AppIndex) {
             lower.contains("police call") || lower.contains("ambulance") || lower.contains("112")
         ) {
             val mode = when {
+                lower.contains("voice sos") || lower.contains("nova emergency sos") || lower.contains("secret sos") -> "voice_sos"
                 lower.contains("location") || lower.contains("share") -> "location"
                 lower.contains("contact") || lower.contains("call") -> "call"
                 else -> "sos"
@@ -864,6 +865,22 @@ class CommandParser(private val index: AppIndex) {
                 lower.contains("kam") || lower.contains("low") || lower.contains("down") -> Command(Kind.DEVICE_ACTION, query = "brightness_down", heard = raw)
                 else -> Command(Kind.DEVICE_ACTION, query = "brightness_up", heard = raw)
             }
+        }
+        if (lower.contains("private earbuds") || lower.contains("earbuds only mode") || lower.contains("earbud privacy")) {
+            val turnOff = lower.contains("off") || lower.contains("band") || lower.contains("disable")
+            return Command(Kind.DEVICE_ACTION, query = if (turnOff) "private_earbuds_off" else "private_earbuds_on", heard = raw)
+        }
+        if ((lower.contains("downloads") || lower.contains("notice") ||
+                (lower.contains("pdf") && (lower.contains("padho") || lower.contains("read") || lower.contains("sunao")))) &&
+            !lower.contains("summarize")
+        ) {
+            return Command(Kind.DEVICE_ACTION, query = "read_local_pdf", body = raw, heard = raw)
+        }
+        if (MacroStore.isTeachCommand(raw)) {
+            return Command(Kind.DEVICE_ACTION, query = "teach_macro_start", heard = raw)
+        }
+        if (lower.contains("voice sos") || lower.contains("nova emergency sos") || lower.contains("secret sos")) {
+            return Command(Kind.EMERGENCY, query = "voice_sos", heard = raw)
         }
         if (lower.contains("screenshot")) return Command(Kind.DEVICE_ACTION, query = "screenshot", heard = raw)
         if (lower.contains("screen lock") || lower.contains("phone lock") || lower == "lock screen") {

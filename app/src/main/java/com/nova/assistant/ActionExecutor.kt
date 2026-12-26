@@ -759,6 +759,35 @@ object ActionExecutor {
             return prompt
         }
 
+        if (mode == "voice_sos") {
+            val dialNum = savedNum.ifEmpty { "112" }
+            val label = if (savedNum.isNotEmpty()) savedName.ifEmpty { savedNum } else "Emergency Helpline 112"
+            val canDirectCall = ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+            val callIntent = Intent(
+                if (canDirectCall) Intent.ACTION_CALL else Intent.ACTION_DIAL,
+                Uri.parse("tel:$dialNum")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            start(context, callIntent)
+            val appCtx = context.applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({
+                runCatching {
+                    val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    am.mode = AudioManager.MODE_IN_CALL
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = true
+                }
+            }, 700L)
+            val link = NearbyPlacesHelper.getLocationShareLink(context)
+            val smsStatus = if (savedNum.isNotEmpty() && !link.isNullOrBlank()) {
+                sendSms(context, ContactHit(label, savedNum, 1.0), "VOICE SOS: Mujhe turant madad chahiye! Live location: $link")
+            } else if (!link.isNullOrBlank()) {
+                "Location ready: $link"
+            } else {
+                "GPS link unavailable."
+            }
+            return "Voice SOS active! $label ko speakerphone par call aur location bhej raha hoon. $smsStatus"
+        }
+
         val dialNum = if (mode == "call" && savedNum.isNotEmpty()) savedNum else "112"
         val label = if (dialNum == "112") "Emergency Helpline 112" else savedName
         val i = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialNum")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

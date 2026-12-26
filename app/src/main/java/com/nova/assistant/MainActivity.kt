@@ -942,6 +942,16 @@ class MainActivity : AppCompatActivity() {
         // --- AI Model Selection Screen (08) ---
         findViewById<View>(R.id.btnModelsBack).setOnClickListener { navigateTo(Screen.SETTINGS, forward = false) }
         findViewById<View>(R.id.btnSaveTestModel).setOnClickListener { saveAndTestActiveModel() }
+        findViewById<View>(R.id.btnFetchModels).setOnClickListener { fetchAndPickProviderModels() }
+        findViewById<View>(R.id.btnCustomAuthHeaderToggle).setOnClickListener {
+            val next = if (Prefs.customAuthHeader(this) == "Bearer") "x-api-key" else "Bearer"
+            Prefs.setCustomAuthHeader(this, next)
+            refreshModelsUi()
+        }
+        findViewById<View>(R.id.btnSaveCustomProfile).setOnClickListener { promptSaveCustomProfile() }
+        findViewById<View>(R.id.btnManageCustomProfiles).setOnClickListener { showManageCustomProfilesDialog() }
+        findViewById<View>(R.id.btnPickFastProfile).setOnClickListener { showPickTaskProfileDialog(isVision = false) }
+        findViewById<View>(R.id.btnPickVisionProfile).setOnClickListener { showPickTaskProfileDialog(isVision = true) }
         findViewById<View>(R.id.btnClearModelKey).setOnClickListener {
             val p = Prefs.aiProvider(this)
             Prefs.clearAiKey(this, p)
@@ -2088,6 +2098,16 @@ class MainActivity : AppCompatActivity() {
         modelBaseUrlWrap.visibility = if (selected == OpenAiCompat.CUSTOM) View.VISIBLE else View.GONE
         modelBaseUrlInput.setText(Prefs.customAiBaseUrl(this))
 
+        val savedProfiles = Prefs.customApiProfiles(this)
+        val fastName = savedProfiles.firstOrNull { it.id == Prefs.fastTextProfileId(this) }?.name
+        val visName = savedProfiles.firstOrNull { it.id == Prefs.visionProfileId(this) }?.name
+        findViewById<TextView>(R.id.customProfileSummaryText)?.text = buildString {
+            append("${savedProfiles.size} saved profiles")
+            if (fastName != null) append(" · Fast: $fastName")
+            if (visName != null) append(" · Vision: $visName")
+        }
+        findViewById<TextView>(R.id.btnCustomAuthHeaderToggle)?.text = "Auth: ${Prefs.customAuthHeader(this)}"
+
         val sec = Prefs.secondaryAiProvider(this)
         val ter = Prefs.tertiaryAiProvider(this)
         secondaryProviderText.text = if (sec == "none") "None" else OpenAiCompat.label(sec)
@@ -2111,11 +2131,12 @@ class MainActivity : AppCompatActivity() {
         }
         modelTestResultText.text = "Testing ${OpenAiCompat.label(provider)} connection..."
         val customBase = Prefs.customAiBaseUrl(this)
+        val authHeader = Prefs.customAuthHeader(this)
         thread {
             val outcome = if (provider == OpenAiCompat.GEMINI) {
                 GeminiClient.testAndResolveModel(key, model)
             } else {
-                OpenAiCompat.test(provider, key, model, customBase)
+                OpenAiCompat.test(provider, key, model, customBase, authHeader)
             }
             runOnUiThread {
                 if (outcome.ok && outcome.workingModel != model) {
@@ -2127,6 +2148,167 @@ class MainActivity : AppCompatActivity() {
                 refreshSettingsUi()
             }
         }
+    }
+
+    private fun fetchAndPickProviderModels() {
+        val provider = Prefs.aiProvider(this)
+        val key = modelApiKeyInput.text?.toString()?.trim()?.replace("\\s+".toRegex(), "").orEmpty()
+        val customBase = modelBaseUrlInput.text?.toString()?.trim().orEmpty().ifEmpty { Prefs.customAiBaseUrl(this) }
+        val authHeader = Prefs.customAuthHeader(this)
+        if (provider != OpenAiCompat.CUSTOM && key.isEmpty()) {
+            modelTestResultText.visibility = View.VISIBLE
+            modelTestResultText.text = "Enter an API key first to fetch available models."
+            return
+        }
+        modelTestResultText.visibility = View.VISIBLE
+        modelTestResultText.text = "Fetching models from ${OpenAiCompat.label(provider)}..."
+        thread {
+            val result = runCatching {
+                if (provider == OpenAiCompat.GEMINI) {
+                    GeminiClient.fetchAvailableModels(key)
+                } else {
+                    OpenAiCompat.fetchAvailableModels(provider, key, customBase, authHeader)
+                }
+            }
+            runOnUiThread {
+                result.onSuccess { ids ->
+                    if (ids.isEmpty()) {
+                        modelTestResultText.text = "No models returned by ${OpenAiCompat.label(provider)}."
+                    } else {
+                        modelTestResultText.text = "Fetched ${ids.size} models. Pick one below."
+                        showSearchableModelPickerDialog(ids)
+                    }
+                }.onFailure { err ->
+                    modelTestResultText.text = "Fetch failed: ${err.message?.take(120)}"
+                }
+            }
+        }
+    }
+
+    private fun showSearchableModelPickerDialog(modelIds: List<String>) {
+        val sorted = modelIds.sortedWith(
+            compareByDescending<String> { it.contains(":free", ignoreCase = true) || it.contains("free", ignoreCase = true) }
+                .thenBy { it.lowercase(Locale.ROOT) }
+        )
+        val density = resources.displayMetrics.density
+        val pad = (14 * density).toInt()
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val searchEt = EditText(this).apply {
+            hint = "Filter models (e.g. :free, flash, llama)..."
+            maxLines = 1
+        }
+        val lv = android.widget.ListView(this)
+        fun displayLabels(items: List<String>): List<String> = items.map { id ->
+            if (id.contains(":free", ignoreCase = true) || id.contains("free", ignoreCase = true)) "★ FREE · $id" else id
+        }
+        var currentFiltered = sorted
+        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, displayLabels(currentFiltered).toMutableList())
+        lv.adapter = adapter
+        searchEt.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                currentFiltered = if (q.isEmpty()) sorted else sorted.filter { it.lowercase(Locale.ROOT).contains(q) }
+                adapter.clear()
+                adapter.addAll(displayLabels(currentFiltered))
+                adapter.notifyDataSetChanged()
+            }
+        })
+        wrap.addView(searchEt)
+        wrap.addView(lv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (320 * density).toInt()))
+
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Select Model (${sorted.size})")
+            .setView(wrap)
+            .setNegativeButton("Close", null)
+            .create()
+        lv.setOnItemClickListener { _, _, pos, _ ->
+            val picked = currentFiltered.getOrNull(pos) ?: return@setOnItemClickListener
+            modelIdInput.setText(picked)
+            dlg.dismiss()
+        }
+        dlg.show()
+    }
+
+    private fun promptSaveCustomProfile() {
+        val baseUrl = modelBaseUrlInput.text?.toString()?.trim().orEmpty().ifEmpty { Prefs.customAiBaseUrl(this) }
+        val apiKey = modelApiKeyInput.text?.toString()?.trim()?.replace("\\s+".toRegex(), "").orEmpty()
+        val modelId = modelIdInput.text?.toString()?.trim().orEmpty().ifEmpty { OpenAiCompat.CUSTOM_DEFAULT_MODEL }
+        val authHeader = Prefs.customAuthHeader(this)
+
+        val nameEt = EditText(this).apply {
+            hint = "Profile Name (e.g. Apinex, Ollama Local, OpenRouter Free)"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Save Custom API Profile")
+            .setMessage("Base URL: $baseUrl\nModel: $modelId\nAuth: $authHeader")
+            .setView(nameEt)
+            .setPositiveButton("Save") { _, _ ->
+                val name = nameEt.text?.toString()?.trim().orEmpty().ifEmpty { "Custom ${System.currentTimeMillis() % 1000}" }
+                val id = "prof-${System.currentTimeMillis()}"
+                val prof = Prefs.CustomApiProfile(id, name, baseUrl, apiKey, modelId, authHeader)
+                Prefs.saveCustomApiProfile(this, prof)
+                Prefs.setActiveCustomProfile(this, prof)
+                modelTestResultText.visibility = View.VISIBLE
+                modelTestResultText.text = "Saved profile '$name'."
+                refreshModelsUi()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showManageCustomProfilesDialog() {
+        val list = Prefs.customApiProfiles(this)
+        if (list.isEmpty()) {
+            Toast.makeText(this, "No saved Custom API profiles yet. Tap Save Profile first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = list.map { p -> "${p.name} · ${p.modelId.ifBlank { "default" }} (${p.authHeader})" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Saved Custom API Profiles")
+            .setItems(labels) { _, idx ->
+                val prof = list[idx]
+                Prefs.setAiProvider(this, OpenAiCompat.CUSTOM)
+                Prefs.setActiveCustomProfile(this, prof)
+                modelTestResultText.visibility = View.VISIBLE
+                modelTestResultText.text = "Activated '${prof.name}'."
+                refreshModelsUi()
+                refreshHomeUi()
+                refreshSettingsUi()
+            }
+            .setNeutralButton("Delete One") { _, _ ->
+                AlertDialog.Builder(this)
+                    .setTitle("Delete Profile")
+                    .setItems(labels) { _, idx ->
+                        Prefs.deleteCustomApiProfile(this, list[idx].id)
+                        refreshModelsUi()
+                    }
+                    .show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showPickTaskProfileDialog(isVision: Boolean) {
+        val list = Prefs.customApiProfiles(this)
+        if (list.isEmpty()) {
+            Toast.makeText(this, "Save at least one Custom API profile first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = (listOf("Default Active Profile") + list.map { "${it.name} (${it.modelId})" }).toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(if (isVision) "Select Vision Profile" else "Select Fast Text Profile")
+            .setItems(labels) { _, idx ->
+                val id = if (idx == 0) "" else list[idx - 1].id
+                if (isVision) Prefs.setVisionProfileId(this, id) else Prefs.setFastTextProfileId(this, id)
+                refreshModelsUi()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun cycleFallbackProvider(isSecondary: Boolean) {

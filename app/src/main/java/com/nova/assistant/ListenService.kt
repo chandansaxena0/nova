@@ -195,10 +195,26 @@ class ListenService : Service(), VoskListener {
         }
     }
 
-    // Background Wake Health Watchdog: guarantees wake mic auto-recovers if OS silently stalls or pauses it
+    @Volatile private var accessibilitySeenActive = false
+    @Volatile private var lastWatchdogAlertMs = 0L
+
+    // Background Wake + Accessibility Service Watchdog: auto-recovers or alerts if OriginOS kills services
     private val wakeWatchdogRunnable = object : Runnable {
         override fun run() {
             if (!running || !Prefs.wake(this@ListenService) || Prefs.privacyPaused(this@ListenService)) return
+            val accAlive = NovaAccessibility.instance != null
+            if (accAlive) accessibilitySeenActive = true
+
+            val now = System.currentTimeMillis()
+            if (accessibilitySeenActive && !accAlive && now - lastWatchdogAlertMs > 10 * 60_000L) {
+                lastWatchdogAlertMs = now
+                val alert = "Alert: OriginOS ne Nova Accessibility band kar di hai. Settings mein re-enable karein."
+                showResultNotification("Service Watchdog", alert, null)
+                if (!inCommandSession && !isSpeakingReply && !isProcessingCommand) {
+                    speakAndThen(alert) { if (running) enterWakeMode() }
+                }
+            }
+
             if (!inCommandSession && !isProcessingCommand && !isMicSuppressedByAutopilotOrSpeech()) {
                 acquireWakeLock()
                 val eng = wakeEngine
@@ -207,9 +223,13 @@ class ListenService : Service(), VoskListener {
                         micConflictPaused = false
                         enterWakeMode()
                     }
+                } else if (eng == null && now - lastWatchdogAlertMs > 10 * 60_000L) {
+                    lastWatchdogAlertMs = now
+                    showResultNotification("Wake Watchdog", "Wake-word engine restarted automatically.", null)
+                    loadEnginesAndStart()
                 }
             }
-            main.postDelayed(this, 15_000L)
+            main.postDelayed(this, 20_000L)
         }
     }
 
@@ -1040,6 +1060,17 @@ class ListenService : Service(), VoskListener {
 
         if (WakeStopDetector.isStopCommand(hinglish)) {
             handlePriorityStop()
+            return
+        }
+
+        val sosPhrase = Prefs.voiceSosPhrase(this).lowercase(Locale.ROOT)
+        if (sosPhrase.isNotBlank() && hinglish.lowercase(Locale.ROOT).contains(sosPhrase)) {
+            stopAllRecognizers()
+            isProcessingCommand = true
+            val sosCmd = Command(Kind.EMERGENCY, query = "voice_sos", heard = hinglish)
+            ActionExecutor.runAsync(this, index, sosCmd) { reply ->
+                finishCommandReply(hinglish, reply, appPkg = null)
+            }
             return
         }
 

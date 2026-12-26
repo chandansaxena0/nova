@@ -180,6 +180,50 @@ object UltimatePowerHelper {
                     ?: return "Reel like karne ke liye Settings me Nova Accessibility enable karo."
                 acc.likeCurrentReel()
             }
+            "private_earbuds_on" -> {
+                Prefs.setPrivateEarbudsMode(context, true)
+                "Private Earbuds Mode ON kar diya. Callers aur WhatsApp alerts ab sirf Bluetooth earbuds par sunai denge."
+            }
+            "private_earbuds_off" -> {
+                Prefs.setPrivateEarbudsMode(context, false)
+                "Private Earbuds Mode OFF kar diya."
+            }
+            "read_local_pdf" -> {
+                FileAssistant.readLatestLocalDocumentInDownloads(context, arg)
+            }
+            "teach_macro_start" -> {
+                val step1Prompt = "Zaroor! Naya command kya naam se save karna hai? Trigger phrase bolo."
+                ActionExecutor.pending = ActionExecutor.PendingConfirmation(
+                    prompt = step1Prompt,
+                    preferChoiceFirst = true,
+                    onConfirm = { "Trigger clear nahi hua. Bolo 'naya command sikho'." },
+                    onChoice = { triggerSpoken ->
+                        val trig = triggerSpoken.trim()
+                        if (trig.length < 2) {
+                            "Trigger bahut chhota hai. Dubara try karo."
+                        } else {
+                            val step2Prompt = "Samajh gaya: '$trig'. Ab bolo jab aap '$trig' bologe to kya steps chalane hain?"
+                            ActionExecutor.pending = ActionExecutor.PendingConfirmation(
+                                prompt = step2Prompt,
+                                preferChoiceFirst = true,
+                                onConfirm = { "Steps empty the. Command save nahi hua." },
+                                onChoice = { stepsSpoken ->
+                                    if (MacroStore.save(context, trig, stepsSpoken)) {
+                                        "Naya command '$trig' seekh liya! Ab jab bhi bologe, main '$stepsSpoken' chala dunga."
+                                    } else {
+                                        "Command save nahi ho paya, steps thode clear bolo."
+                                    }
+                                },
+                                onCancel = { "Theek hai, naya command cancel kar diya." }
+                            )
+                            step2Prompt
+                        }
+                    },
+                    onCancel = { "Theek hai, command sikhna cancel kar diya." }
+                )
+                step1Prompt
+            }
+
             "reel_comment" -> {
                 val acc = NovaAccessibility.instance
                     ?: return "Reel par comment karne ke liye Settings me Nova Accessibility enable karo."

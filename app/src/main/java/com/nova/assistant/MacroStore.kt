@@ -49,6 +49,21 @@ object MacroStore {
         persist(context, list)
     }
 
+    private val builtInRoutines = listOf(
+        VoiceMacro("good night nova", "dnd on karo; brightness 15 percent; alarm 7 am"),
+        VoiceMacro("good night", "dnd on karo; brightness 15 percent"),
+        VoiceMacro("study mode", "dnd on karo; focus mode 25 min on karo")
+    )
+
+    fun isTeachCommand(spoken: String): Boolean {
+        val low = HinglishConverter.toHinglish(spoken).lowercase(Locale.ROOT).trim()
+        return low.contains("naya command sikho") ||
+            low.contains("naya shortcut sikho") ||
+            low.contains("teach new command") ||
+            low.contains("teach a command") ||
+            low.contains("command sikhao")
+    }
+
     fun findMatch(context: Context, spoken: String): VoiceMacro? {
         val clean = HinglishConverter.toHinglish(spoken)
             .lowercase(Locale.ROOT)
@@ -57,7 +72,8 @@ object MacroStore {
             .replace(Regex("\\s+"), " ")
             .trim()
         if (clean.isEmpty()) return null
-        return all(context).firstOrNull { m ->
+        val combined = all(context) + builtInRoutines
+        return combined.firstOrNull { m ->
             val t = m.trigger.lowercase(Locale.ROOT).trim()
             clean == t || clean == "$t chalu karo" || clean == "$t on karo" || clean == "run $t"
         }

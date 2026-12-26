@@ -224,6 +224,8 @@ object GeminiClient {
         return candidates.sortedByDescending { it.score }.map { it.id }
     }
 
+    fun fetchAvailableModels(rawKey: String): List<String> = discoverLiveModels(rawKey, forceRefresh = true)
+
     private fun discoverLiveModels(rawKey: String, forceRefresh: Boolean = false): List<String> {
         val key = rawKey.trim()
         if (key.isEmpty()) return emptyList()
@@ -690,6 +692,22 @@ $mem
                 }
             }
             turns.add("user" to userMessage)
+            if (provider == OpenAiCompat.CUSTOM) {
+                val prof = AiRouter.resolveCustomProfileForTask(context, AiTaskType.GENERAL_CHAT)
+                val useKey = prof?.apiKey ?: key
+                val useModel = prof?.modelId?.ifBlank { model } ?: model
+                val useUrl = prof?.baseUrl?.ifBlank { Prefs.customAiBaseUrl(context) } ?: Prefs.customAiBaseUrl(context)
+                val useHeader = prof?.authHeader ?: Prefs.customAuthHeader(context)
+                return try {
+                    cleanForVoice(OpenAiCompat.chatStream(provider, useKey, useModel, systemPrompt, turns, 0.55, maxTokens, useUrl, onDelta, useHeader))
+                } catch (e: Exception) {
+                    if (OpenAiCompat.isRateLimitError(e.message) && prof != null) {
+                        val nextProf = AiRouter.nextProfileOnRateLimit(Prefs.customApiProfiles(context), prof.id)
+                            ?: throw e
+                        cleanForVoice(OpenAiCompat.chatStream(provider, nextProf.apiKey, nextProf.modelId.ifBlank { model }, systemPrompt, turns, 0.55, maxTokens, nextProf.baseUrl, onDelta, nextProf.authHeader))
+                    } else throw e
+                }
+            }
             return cleanForVoice(
                 OpenAiCompat.chatStream(provider, key, model, systemPrompt, turns, 0.55, maxTokens, Prefs.customAiBaseUrl(context), onDelta)
             )
@@ -750,6 +768,22 @@ $mem
                 }
             }
             turns.add("user" to userMessage)
+            if (provider == OpenAiCompat.CUSTOM) {
+                val prof = AiRouter.resolveCustomProfileForTask(context, AiTaskType.GENERAL_CHAT)
+                val useKey = prof?.apiKey ?: key
+                val useModel = prof?.modelId?.ifBlank { model } ?: model
+                val useUrl = prof?.baseUrl?.ifBlank { Prefs.customAiBaseUrl(context) } ?: Prefs.customAiBaseUrl(context)
+                val useHeader = prof?.authHeader ?: Prefs.customAuthHeader(context)
+                return try {
+                    cleanForVoice(OpenAiCompat.chat(provider, useKey, useModel, systemPrompt, turns, 0.55, maxTokens, null, useUrl, useHeader))
+                } catch (e: Exception) {
+                    if (OpenAiCompat.isRateLimitError(e.message) && prof != null) {
+                        val nextProf = AiRouter.nextProfileOnRateLimit(Prefs.customApiProfiles(context), prof.id)
+                            ?: throw e
+                        cleanForVoice(OpenAiCompat.chat(provider, nextProf.apiKey, nextProf.modelId.ifBlank { model }, systemPrompt, turns, 0.55, maxTokens, null, nextProf.baseUrl, nextProf.authHeader))
+                    } else throw e
+                }
+            }
             return cleanForVoice(OpenAiCompat.chat(provider, key, model, systemPrompt, turns, 0.55, maxTokens, null, Prefs.customAiBaseUrl(context)))
         }
 
@@ -795,12 +829,39 @@ $mem
             val t0 = System.currentTimeMillis()
             try {
                 val reply = if (provider != OpenAiCompat.GEMINI) {
-                    cleanForVoice(
-                        OpenAiCompat.chat(
-                            provider, key, model, defaultChatSystemPrompt(context),
-                            listOf("user" to prompt), 0.35, 700, "data:$mimeType;base64,$base64Data", Prefs.customAiBaseUrl(context)
+                    if (provider == OpenAiCompat.CUSTOM) {
+                        val prof = AiRouter.resolveCustomProfileForTask(context, AiTaskType.VISION)
+                        val useKey = prof?.apiKey ?: key
+                        val useModel = prof?.modelId?.ifBlank { model } ?: model
+                        val useUrl = prof?.baseUrl?.ifBlank { Prefs.customAiBaseUrl(context) } ?: Prefs.customAiBaseUrl(context)
+                        val useHeader = prof?.authHeader ?: Prefs.customAuthHeader(context)
+                        try {
+                            cleanForVoice(
+                                OpenAiCompat.chat(
+                                    provider, useKey, useModel, defaultChatSystemPrompt(context),
+                                    listOf("user" to prompt), 0.35, 700, "data:$mimeType;base64,$base64Data", useUrl, useHeader
+                                )
+                            )
+                        } catch (e: Exception) {
+                            if (OpenAiCompat.isRateLimitError(e.message) && prof != null) {
+                                val nextProf = AiRouter.nextProfileOnRateLimit(Prefs.customApiProfiles(context), prof.id)
+                                    ?: throw e
+                                cleanForVoice(
+                                    OpenAiCompat.chat(
+                                        provider, nextProf.apiKey, nextProf.modelId.ifBlank { model }, defaultChatSystemPrompt(context),
+                                        listOf("user" to prompt), 0.35, 700, "data:$mimeType;base64,$base64Data", nextProf.baseUrl, nextProf.authHeader
+                                    )
+                                )
+                            } else throw e
+                        }
+                    } else {
+                        cleanForVoice(
+                            OpenAiCompat.chat(
+                                provider, key, model, defaultChatSystemPrompt(context),
+                                listOf("user" to prompt), 0.35, 700, "data:$mimeType;base64,$base64Data", Prefs.customAiBaseUrl(context)
+                            )
                         )
-                    )
+                    }
                 } else {
                     val parts = JSONArray()
                         .put(JSONObject().put("text", prompt))

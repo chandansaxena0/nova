@@ -664,6 +664,112 @@ object Prefs {
         p(c).edit().putBoolean("yt_auto_skip_ad", enabled).apply()
     }
 
+    /** v26.1: Private Earbuds Mode — announce callers/WhatsApp only on connected Bluetooth/wired headset. */
+    fun privateEarbudsMode(c: Context): Boolean = p(c).getBoolean("private_earbuds_mode", false)
+    fun setPrivateEarbudsMode(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("private_earbuds_mode", enabled).apply()
+    }
+
+    /** v26.1: Secret Voice SOS trigger phrase (case-insensitive substring match). */
+    fun voiceSosPhrase(c: Context): String =
+        p(c).getString("voice_sos_phrase", "nova emergency sos")?.trim().orEmpty().ifEmpty { "nova emergency sos" }
+    fun setVoiceSosPhrase(c: Context, phrase: String) {
+        p(c).edit().putString("voice_sos_phrase", phrase.trim().take(60)).apply()
+    }
+
+    // ---- v26.1 Multi-Profile Custom / Apinex / Ollama API Manager (Keystore-encrypted) ----
+    data class CustomApiProfile(
+        val id: String,
+        val name: String,
+        val baseUrl: String,
+        val apiKey: String,
+        val modelId: String,
+        val authHeader: String = "Bearer" // "Bearer" or "x-api-key"
+    )
+
+    fun parseCustomProfilesJson(rawJson: String): List<CustomApiProfile> {
+        if (rawJson.isBlank()) return emptyList()
+        val out = ArrayList<CustomApiProfile>()
+        runCatching {
+            val arr = org.json.JSONArray(rawJson)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id").trim()
+                val name = o.optString("name").trim()
+                val baseUrl = o.optString("baseUrl").trim().trimEnd('/')
+                val modelId = o.optString("modelId").trim()
+                val apiKey = o.optString("apiKey").trim()
+                val authHeader = o.optString("authHeader", "Bearer").let {
+                    if (it.equals("x-api-key", ignoreCase = true)) "x-api-key" else "Bearer"
+                }
+                if (id.isNotBlank() && name.isNotBlank() && baseUrl.isNotBlank()) {
+                    out.add(CustomApiProfile(id, name, baseUrl, apiKey, modelId, authHeader))
+                }
+            }
+        }
+        return out
+    }
+
+    fun encodeCustomProfilesJson(list: List<CustomApiProfile>): String {
+        val arr = org.json.JSONArray()
+        list.forEach { prof ->
+            arr.put(
+                org.json.JSONObject()
+                    .put("id", prof.id)
+                    .put("name", prof.name)
+                    .put("baseUrl", prof.baseUrl.trim().trimEnd('/'))
+                    .put("apiKey", prof.apiKey)
+                    .put("modelId", prof.modelId)
+                    .put("authHeader", prof.authHeader)
+            )
+        }
+        return arr.toString()
+    }
+
+    fun customApiProfiles(c: Context): List<CustomApiProfile> {
+        val dec = SecureVault.decrypt(p(c).getString("custom_profiles_enc", ""))
+        return parseCustomProfilesJson(dec)
+    }
+
+    fun saveCustomApiProfile(c: Context, profile: CustomApiProfile) {
+        val list = customApiProfiles(c).filterNot { it.id == profile.id }.toMutableList()
+        list.add(profile)
+        p(c).edit().putString("custom_profiles_enc", SecureVault.encrypt(encodeCustomProfilesJson(list))).apply()
+    }
+
+    fun deleteCustomApiProfile(c: Context, id: String) {
+        val list = customApiProfiles(c).filterNot { it.id == id }
+        p(c).edit().putString("custom_profiles_enc", SecureVault.encrypt(encodeCustomProfilesJson(list))).apply()
+    }
+
+    fun activeCustomProfileId(c: Context): String = p(c).getString("active_custom_profile_id", "").orEmpty()
+    fun setActiveCustomProfile(c: Context, profile: CustomApiProfile) {
+        p(c).edit().putString("active_custom_profile_id", profile.id).apply()
+        setCustomAiBaseUrl(c, profile.baseUrl)
+        setAiKeyModel(c, OpenAiCompat.CUSTOM, profile.apiKey, profile.modelId)
+        setCustomAuthHeader(c, profile.authHeader)
+    }
+
+    fun customAuthHeader(c: Context): String =
+        p(c).getString("custom_auth_header", "Bearer").let {
+            if (it.equals("x-api-key", ignoreCase = true)) "x-api-key" else "Bearer"
+        }
+
+    fun setCustomAuthHeader(c: Context, authHeader: String) {
+        val clean = if (authHeader.equals("x-api-key", ignoreCase = true)) "x-api-key" else "Bearer"
+        p(c).edit().putString("custom_auth_header", clean).apply()
+    }
+
+    fun fastTextProfileId(c: Context): String = p(c).getString("fast_text_profile_id", "").orEmpty()
+    fun setFastTextProfileId(c: Context, id: String) {
+        p(c).edit().putString("fast_text_profile_id", id.trim()).apply()
+    }
+
+    fun visionProfileId(c: Context): String = p(c).getString("vision_profile_id", "").orEmpty()
+    fun setVisionProfileId(c: Context, id: String) {
+        p(c).edit().putString("vision_profile_id", id.trim()).apply()
+    }
+
     /** Clears all locally stored keys, memories, history, expenses, vault docs, and user profile. */
     fun clearAllLocalData(c: Context) {
         runCatching { GeminiClient.clearChatHistory() }
@@ -682,6 +788,7 @@ object Prefs {
             .remove("groq_key")
             .remove("claude_key")
             .remove("custom_ai_key")
+            .remove("custom_profiles_enc")
             .remove("railradar_key")
             .remove("hf_image_key")
             .remove("video_api_key")
