@@ -597,10 +597,45 @@ class MainActivity : AppCompatActivity() {
         // --- Home Screen (03) ---
         findViewById<View>(R.id.btnHomeHistory).setOnClickListener { navigateTo(Screen.HISTORY, forward = true) }
         findViewById<View>(R.id.btnHomeSettings).setOnClickListener { navigateTo(Screen.SETTINGS, forward = true) }
+        findViewById<View>(R.id.btnHomeVoiceGrid)?.setOnClickListener {
+            val acc = NovaAccessibility.instance
+            if (acc == null) {
+                Toast.makeText(this, "Enable Nova Accessibility in Control -> Permissions first.", Toast.LENGTH_LONG).show()
+                navigateTo(Screen.PERMISSIONS, forward = true)
+            } else {
+                val count = acc.showVoiceGrid()
+                Toast.makeText(this, if (count > 0) "Voice Grid ON ($count targets)" else "No clickable targets visible", Toast.LENGTH_SHORT).show()
+            }
+        }
         homeActiveModelPill.setOnClickListener { navigateTo(Screen.MODELS, forward = true) }
         homeVoiceStatusLabel.setOnClickListener { navigateTo(Screen.VOICE_WAKE, forward = true) }
         homeWaveform.setOnClickListener { openVoiceListening(Screen.HOME) }
+        findViewById<View>(R.id.homeAcousticDial)?.setOnClickListener { openVoiceListening(Screen.HOME) }
         findViewById<View>(R.id.btnHomeMic).setOnClickListener { openVoiceListening(Screen.HOME) }
+
+        // --- Nova v27.0 Bento Quick Macro Cards & Banking Guard Strip ---
+        findViewById<View>(R.id.cardMacroYtShare)?.setOnClickListener {
+            homeCommandInput.setText("Is YouTube video ka link copy karo, y2mate.com par paste karke download karo aur Rahul ko WhatsApp par bhejo")
+            homeCommandInput.requestFocus()
+            homeCommandInput.setSelection(homeCommandInput.text?.length ?: 0)
+        }
+        findViewById<View>(R.id.cardMacroPhotosReceipt)?.setOnClickListener {
+            homeCommandInput.setText("Photos me meri college fees jama karwane wali raseed dhundh kar Rahul ko bhejo")
+            homeCommandInput.requestFocus()
+            homeCommandInput.setSelection(homeCommandInput.text?.length ?: 0)
+        }
+        findViewById<View>(R.id.cardMacroReelsComment)?.setOnClickListener {
+            executeCommand("Reel kholo", isVoice = false)
+        }
+        findViewById<View>(R.id.cardMacroSmartTv)?.setOnClickListener {
+            EditorialHubSheets.showEcosystemSheet(this) { cmd -> executeCommand(cmd, isVoice = false) }
+        }
+        findViewById<View>(R.id.rowHomeBankingGuard)?.setOnClickListener {
+            Toast.makeText(this, "SensitiveActionGuard locked: Banking, UPI PINs, OTPs & payments are always blocked.", Toast.LENGTH_LONG).show()
+        }
+        findViewById<View>(R.id.waGuardCard)?.setOnClickListener {
+            EditorialHubSheets.showWhatsAppAutomationSheet(this)
+        }
 
         // --- Nova v23.1 Approved Craft Home UI Wiring ---
         findViewById<View>(R.id.homeCompanionCard)?.setOnClickListener {
@@ -644,7 +679,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.navDockHome)?.setOnClickListener { navigateTo(Screen.HOME, forward = false) }
         findViewById<View>(R.id.navDockChat)?.setOnClickListener { navigateTo(Screen.CONVERSATION, forward = true) }
-        findViewById<View>(R.id.navDockHubs)?.setOnClickListener { openHubDirectorySheet() }
+        findViewById<View>(R.id.navDockHubs)?.setOnClickListener { navigateTo(Screen.MODELS, forward = true) }
         findViewById<View>(R.id.navDockSettings)?.setOnClickListener { navigateTo(Screen.SETTINGS, forward = true) }
 
         findViewById<View>(R.id.rowPrompt1).setOnClickListener {
@@ -855,6 +890,58 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.rowWaAutomationConfig).setOnClickListener {
             EditorialHubSheets.showWhatsAppAutomationSheet(this)
         }
+        findViewById<View>(R.id.btnCtrlCharKibo)?.setOnClickListener { selectHomeCompanionCharacter("kibo") }
+        findViewById<View>(R.id.btnCtrlCharMochi)?.setOnClickListener { selectHomeCompanionCharacter("mochi") }
+        findViewById<View>(R.id.btnCtrlCharSora)?.setOnClickListener { selectHomeCompanionCharacter("sora") }
+        findViewById<View>(R.id.rowBankingGuardLocked)?.setOnClickListener {
+            Toast.makeText(this, "Banking, UPI PIN, OTP & password hard-block is permanently locked ON.", Toast.LENGTH_LONG).show()
+        }
+        bindToggleRow(R.id.rowToggleAmbientDial, { Prefs.ambientDialMotion(this) }) { v ->
+            Prefs.setAmbientDialMotion(this, v)
+            findViewById<View>(R.id.trackAmbientDial)?.let { tr ->
+                findViewById<View>(R.id.thumbAmbientDial)?.let { th ->
+                    EditorialMotion.renderToggleVisual(this, tr, th, v, true)
+                }
+            }
+            refreshLiveState()
+        }
+        bindToggleRow(R.id.rowToggleWaAskReply, { !Prefs.privacyPaused(this) }) { v ->
+            if (!v) ActionExecutor.pauseEverything(this) else ActionExecutor.resumeFromPrivacyPause(this)
+            refreshSettingsUi()
+            refreshLiveState()
+        }
+        bindToggleRow(R.id.rowToggleAutoSpeakerphone, { Prefs.autoSpeakerphoneCalls(this) }) { v ->
+            Prefs.setAutoSpeakerphoneCalls(this, v)
+            findViewById<View>(R.id.trackAutoSpeakerphone)?.let { tr ->
+                findViewById<View>(R.id.thumbAutoSpeakerphone)?.let { th ->
+                    EditorialMotion.renderToggleVisual(this, tr, th, v, true)
+                }
+            }
+        }
+        bindToggleRow(R.id.rowToggleYtSkipAd, { Prefs.youtubeAutoSkipAd(this) }) { v ->
+            Prefs.setYoutubeAutoSkipAd(this, v)
+            findViewById<View>(R.id.trackYtSkipAd)?.let { tr ->
+                findViewById<View>(R.id.thumbYtSkipAd)?.let { th ->
+                    EditorialMotion.renderToggleVisual(this, tr, th, v, true)
+                }
+            }
+        }
+        bindToggleRow(R.id.rowToggleEarbudsPrivacy, { Prefs.privateEarbudsMode(this) }) { v ->
+            Prefs.setPrivateEarbudsMode(this, v)
+            findViewById<View>(R.id.trackEarbudsPrivacy)?.let { tr ->
+                findViewById<View>(R.id.thumbEarbudsPrivacy)?.let { th ->
+                    EditorialMotion.renderToggleVisual(this, tr, th, v, true)
+                }
+            }
+        }
+        bindToggleRow(R.id.rowToggleWatchdog, { Prefs.serviceWatchdogEnabled(this) }) { v ->
+            Prefs.setServiceWatchdogEnabled(this, v)
+            findViewById<View>(R.id.trackWatchdog)?.let { tr ->
+                findViewById<View>(R.id.thumbWatchdog)?.let { th ->
+                    EditorialMotion.renderToggleVisual(this, tr, th, v, true)
+                }
+            }
+        }
         bindToggleRow(R.id.rowTogglePrivacyMode, { Prefs.privacyPaused(this) }) { v ->
             if (v) ActionExecutor.pauseEverything(this) else ActionExecutor.resumeFromPrivacyPause(this)
             FloatingOrbService.syncState(this)
@@ -941,6 +1028,16 @@ class MainActivity : AppCompatActivity() {
 
         // --- AI Model Selection Screen (08) ---
         findViewById<View>(R.id.btnModelsBack).setOnClickListener { navigateTo(Screen.SETTINGS, forward = false) }
+        findViewById<View>(R.id.btnToggleApiKeyVis)?.setOnClickListener {
+            val isMasked = (modelApiKeyInput.inputType and android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD) !=
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            modelApiKeyInput.inputType = if (isMasked) {
+                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            } else {
+                android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            modelApiKeyInput.setSelection(modelApiKeyInput.text?.length ?: 0)
+        }
         findViewById<View>(R.id.btnSaveTestModel).setOnClickListener { saveAndTestActiveModel() }
         findViewById<View>(R.id.btnFetchModels).setOnClickListener { fetchAndPickProviderModels() }
         findViewById<View>(R.id.btnCustomAuthHeaderToggle).setOnClickListener {
@@ -1598,13 +1695,14 @@ class MainActivity : AppCompatActivity() {
 
         val hr = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val tod = when (hr) {
-            in 4..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            else -> "Good evening"
+            in 4..11 -> "Hey"
+            in 12..16 -> "Hey"
+            else -> "Hey"
         }
         val name = Prefs.userName(this)
         homeGreetingText.text = if (name.isNotEmpty()) "$tod,\n$name." else "$tod,\nChandan."
 
+        findViewById<TextView>(R.id.homeVersionMonoPill)?.text = "v${BuildConfig.VERSION_NAME}"
         val p = Prefs.aiProvider(this)
         homeActiveModelPill.text = if (!PhoneInfoHelper.isOnline(this)) "Offline Engine" else Prefs.aiModel(this, p).ifEmpty { OpenAiCompat.label(p) }
         refreshCraftHomeTiles(animate = false)
@@ -1628,7 +1726,10 @@ class MainActivity : AppCompatActivity() {
         val charButtons = listOf(
             "kibo" to findViewById<TextView>(R.id.btnCharKibo),
             "mochi" to findViewById<TextView>(R.id.btnCharMochi),
-            "sora" to findViewById<TextView>(R.id.btnCharSora)
+            "sora" to findViewById<TextView>(R.id.btnCharSora),
+            "kibo" to findViewById<TextView>(R.id.btnCtrlCharKibo),
+            "mochi" to findViewById<TextView>(R.id.btnCtrlCharMochi),
+            "sora" to findViewById<TextView>(R.id.btnCtrlCharSora)
         )
         for ((key, tv) in charButtons) {
             if (tv == null) continue
@@ -1681,10 +1782,17 @@ class MainActivity : AppCompatActivity() {
         homeVoiceStatusLabel.text = when {
             paused -> "Privacy paused"
             trulyRunning && NovaState.mode == ListenMode.COMMAND_LISTENING -> "Listening..."
+            NovaState.taskRunning || NovaAccessibility.agentRunning -> "Executing steps..."
+            NovaState.mode == ListenMode.SPEAKING -> "Speaking reply..."
             trulyRunning -> "Wake ready"
             else -> "Voice ready"
         }
-        homeWaveform.updateFromState(if (trulyRunning) NovaState.mode else ListenMode.WAKE_LISTENING)
+        val activeMode = if (trulyRunning) NovaState.mode else ListenMode.WAKE_LISTENING
+        homeWaveform.updateFromState(activeMode)
+        findViewById<AcousticDialView>(R.id.homeAcousticDial)?.updateFromNovaState(
+            mode = activeMode,
+            acting = NovaState.taskRunning || NovaState.autopilotActive || NovaAccessibility.agentRunning
+        )
         findViewById<NovaCompanionView>(R.id.homeCompanionSprite)?.setCompanionMode(
             when {
                 NovaState.mode == ListenMode.COMMAND_LISTENING -> NovaCompanionView.CompanionMode.LISTENING
@@ -1697,10 +1805,55 @@ class MainActivity : AppCompatActivity() {
         if (trulyRunning && NovaState.lastHeard.isNotBlank() && currentScreen == Screen.VOICE) {
             listeningTranscriptQuote.text = "“${NovaState.lastHeard}”"
         }
+
+        // Update Trace WhatsApp Ask-Before-Reply Guard Card
+        val badge = findViewById<TextView>(R.id.waGuardStatusBadge)
+        val senderTv = findViewById<TextView>(R.id.waGuardSenderText)
+        val bodyTv = findViewById<TextView>(R.id.waGuardBodyText)
+        if (badge != null && senderTv != null && bodyTv != null) {
+            val st = NovaState.waGuardStatus
+            badge.text = st
+            val badgeColor = when (st) {
+                "WAITING" -> R.color.signal_amber
+                "REPLIED" -> R.color.signal_blue
+                "SAFE REFUSAL" -> R.color.accent_vermilion
+                else -> R.color.signal_green
+            }
+            badge.setTextColor(ContextCompat.getColor(this, badgeColor))
+            senderTv.text = if (NovaState.waGuardSender.isNotBlank()) {
+                "${NovaState.waGuardSender} · 1:1 Guard"
+            } else {
+                "1:1 chats protected · Group auto-reply locked OFF"
+            }
+            bodyTv.text = NovaState.waGuardSummary
+        }
+
         val showTraceBar = NovaState.taskRunning || NovaState.agentTrace.isNotEmpty()
         chatAgentStatusBar.visibility = if (showTraceBar) View.VISIBLE else View.GONE
         if (showTraceBar) {
             chatAgentStatusText.text = NovaState.taskProgressSummary.ifBlank { NovaState.activeAgent }
+            val stepHost = findViewById<LinearLayout>(R.id.traceStepRowsContainer)
+            if (stepHost != null) {
+                val recentSteps = NovaState.agentTrace.take(3).reversed()
+                if (recentSteps.isEmpty()) {
+                    stepHost.visibility = View.GONE
+                } else {
+                    stepHost.visibility = View.VISIBLE
+                    stepHost.removeAllViews()
+                    val mono = runCatching { ResourcesCompat.getFont(this, R.font.jetbrains_mono) }.getOrNull()
+                    recentSteps.forEachIndexed { idx, entry ->
+                        val num = String.format(Locale.US, "%02d", idx + 1)
+                        stepHost.addView(TextView(this).apply {
+                            text = "$num · ${entry.agent} -> ${entry.step} [${entry.status}]"
+                            textSize = 10.5f
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            typeface = mono ?: Typeface.MONOSPACE
+                            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                        })
+                    }
+                }
+            }
         }
         settingsAgentStatusValue.text = if (NovaState.taskRunning) "Running" else NovaState.taskProgressSummary.take(24)
     }
@@ -1836,9 +1989,9 @@ class MainActivity : AppCompatActivity() {
             else -> "Balanced"
         }
         settingsThemeValue.text = when (Prefs.themeMode(this)) {
-            Prefs.THEME_DARK -> "Dark"
+            Prefs.THEME_DARK -> "Obsidian Dark"
             Prefs.THEME_AUTO -> "System"
-            else -> "Light"
+            else -> "Warm Paper Light"
         }
         settingsAgentStatusValue.text = if (NovaState.taskRunning) "Running" else NovaState.taskProgressSummary.take(24)
 
@@ -1887,6 +2040,19 @@ class MainActivity : AppCompatActivity() {
         EditorialMotion.renderToggleVisual(this, trackHeadsetNotifs, thumbHeadsetNotifs, Prefs.headsetReadNotifs(this), false)
         EditorialMotion.renderToggleVisual(this, trackBargeIn, thumbBargeIn, Prefs.bargeInEnabled(this), false)
         EditorialMotion.renderToggleVisual(this, trackVolTrigger, thumbVolTrigger, Prefs.volumeTriggerEnabled(this), false)
+
+        // v27.0 Control Hub toggles (Ambient Dial Motion & Zero-Touch Guardrails)
+        fun syncTogglePair(trackId: Int, thumbId: Int, enabled: Boolean) {
+            val tr = findViewById<View>(trackId) ?: return
+            val th = findViewById<View>(thumbId) ?: return
+            EditorialMotion.renderToggleVisual(this, tr, th, enabled, false)
+        }
+        syncTogglePair(R.id.trackAmbientDial, R.id.thumbAmbientDial, Prefs.ambientDialMotion(this))
+        syncTogglePair(R.id.trackWaAskReply, R.id.thumbWaAskReply, !Prefs.privacyPaused(this))
+        syncTogglePair(R.id.trackAutoSpeakerphone, R.id.thumbAutoSpeakerphone, Prefs.autoSpeakerphoneCalls(this))
+        syncTogglePair(R.id.trackYtSkipAd, R.id.thumbYtSkipAd, Prefs.youtubeAutoSkipAd(this))
+        syncTogglePair(R.id.trackEarbudsPrivacy, R.id.thumbEarbudsPrivacy, Prefs.privateEarbudsMode(this))
+        syncTogglePair(R.id.trackWatchdog, R.id.thumbWatchdog, Prefs.serviceWatchdogEnabled(this))
     }
 
     private fun showEditProfileDialog() {
@@ -1967,120 +2133,128 @@ class MainActivity : AppCompatActivity() {
         modelsRadioList.removeAllViews()
         val selected = Prefs.aiProvider(this)
         val density = resources.displayMetrics.density
-        val newsreader = runCatching { ResourcesCompat.getFont(this, R.font.newsreader) }.getOrNull()
+        val spaceGrotesk = runCatching { ResourcesCompat.getFont(this, R.font.space_grotesk) }.getOrNull()
         val inter = runCatching { ResourcesCompat.getFont(this, R.font.inter) }.getOrNull()
+        val mono = runCatching { ResourcesCompat.getFont(this, R.font.jetbrains_mono) }.getOrNull()
 
-        engineSpecs.forEach { spec ->
-            val isSel = spec.id == selected
-            val hasKey = Prefs.aiKey(this, spec.id).isNotEmpty()
-            val health = AiRouter.providerHealthFor(spec.id)
-            val latencyStr = if (health != null && health.lastLatencyMs > 0L) " · ${health.lastLatencyMs}ms" else ""
-
-            val row = LinearLayout(this).apply {
+        val pairs = engineSpecs.chunked(2)
+        pairs.forEachIndexed { rowIdx, pair ->
+            val gridRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                isClickable = true
-                isFocusable = true
-                setPadding(0, (15 * density).toInt(), 0, (15 * density).toInt())
-            }
-            val col = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val titleLine = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            titleLine.addView(TextView(this).apply {
-                text = spec.title
-                textSize = 18f
-                typeface = newsreader ?: Typeface.SERIF
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface))
-            })
-            if (isSel) {
-                titleLine.addView(TextView(this).apply {
-                    text = "Active"
-                    textSize = 11.5f
-                    setTypeface(inter ?: Typeface.SANS_SERIF, Typeface.BOLD)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
-                    setPadding((8 * density).toInt(), 0, 0, 0)
-                })
-            } else if (hasKey) {
-                titleLine.addView(TextView(this).apply {
-                    text = "Key Ready"
-                    textSize = 11f
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
-                    setPadding((8 * density).toInt(), 0, 0, 0)
-                })
-            }
-            col.addView(titleLine)
-            col.addView(TextView(this).apply {
-                text = spec.desc
-                textSize = 12.5f
-                typeface = inter ?: Typeface.SANS_SERIF
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
-                setPadding(0, (2 * density).toInt(), 0, 0)
-            })
-            col.addView(TextView(this).apply {
-                text = "${spec.meta}$latencyStr"
-                textSize = 11.5f
-                typeface = inter ?: Typeface.SANS_SERIF
-                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
-                setPadding(0, (2 * density).toInt(), 0, 0)
-            })
-            val shortcut = apiKeyShortcutFor(spec.id)
-            if (shortcut != null) {
-                col.addView(TextView(this).apply {
-                    text = shortcut.label
-                    textSize = 11f
-                    setTypeface(inter ?: Typeface.SANS_SERIF, Typeface.BOLD)
-                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_primary_container))
-                    setBackgroundResource(R.drawable.bg_online_pill)
-                    contentDescription = shortcut.a11yHint
-                    tooltipText = shortcut.tooltip
-                    isClickable = true
-                    isFocusable = true
-                    setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = (6 * density).toInt() }
-                    setOnClickListener { openExternalApiKeyPage(shortcut.url) }
-                })
-            }
-            row.addView(col)
-
-            // Editorial Radio Circle
-            val outerRing = FrameLayout(this).apply {
-                val sz = (20 * density).toInt()
-                layoutParams = LinearLayout.LayoutParams(sz, sz).apply { marginStart = (12 * density).toInt() }
-                setBackgroundResource(if (isSel) R.drawable.bg_circle_outline else R.drawable.bg_circle_outline)
-                if (isSel) {
-                    addView(View(this@MainActivity).apply {
-                        val dotSz = (10 * density).toInt()
-                        layoutParams = FrameLayout.LayoutParams(dotSz, dotSz, Gravity.CENTER)
-                        setBackgroundResource(R.drawable.bg_circle_primary)
-                    })
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (rowIdx > 0) topMargin = (8 * density).toInt()
                 }
             }
-            row.addView(outerRing)
-            EditorialMotion.attachSpringPress(row)
-            row.setOnClickListener {
-                Prefs.setAiProvider(this, spec.id)
-                modelTestResultText.text = ""
-                modelTestResultText.visibility = View.GONE
-                refreshModelsUi()
-                refreshHomeUi()
-                refreshSettingsUi()
+            pair.forEachIndexed { colIdx, spec ->
+                val isSel = spec.id == selected
+                val hasKey = Prefs.aiKey(this, spec.id).isNotEmpty() ||
+                    (spec.id == OpenAiCompat.CUSTOM && Prefs.customAiBaseUrl(this).isNotBlank())
+                val health = AiRouter.providerHealthFor(spec.id)
+                val latencyStr = if (health != null && health.lastLatencyMs > 0L) " · ${health.lastLatencyMs}ms" else ""
+
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundResource(if (isSel) R.drawable.bg_craft_hero_card else R.drawable.bg_craft_tile)
+                    isClickable = true
+                    isFocusable = true
+                    minimumHeight = (88 * density).toInt()
+                    val p = (12 * density).toInt()
+                    setPadding(p, p, p, p)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                        if (colIdx == 0) marginEnd = (8 * density).toInt()
+                    }
+                }
+                val topLine = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                topLine.addView(TextView(this).apply {
+                    text = when {
+                        isSel -> "ACTIVE"
+                        hasKey -> "READY"
+                        spec.id == OpenAiCompat.CUSTOM -> "OPTIONAL"
+                        else -> "CLOUD"
+                    }
+                    textSize = 9.5f
+                    setTypeface(mono ?: Typeface.MONOSPACE, Typeface.BOLD)
+                    setTextColor(
+                        ContextCompat.getColor(
+                            this@MainActivity,
+                            when {
+                                isSel -> R.color.accent_vermilion
+                                hasKey -> R.color.signal_green
+                                else -> R.color.text_muted
+                            }
+                        )
+                    )
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                topLine.addView(View(this).apply {
+                    val dotSz = (7 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(dotSz, dotSz)
+                    setBackgroundResource(if (isSel) R.drawable.bg_segmented_active else R.drawable.bg_circle_outline)
+                })
+                card.addView(topLine)
+
+                card.addView(TextView(this).apply {
+                    text = spec.title
+                    textSize = 14.5f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTypeface(spaceGrotesk ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface))
+                    setPadding(0, (8 * density).toInt(), 0, (2 * density).toInt())
+                })
+                card.addView(TextView(this).apply {
+                    text = "${spec.meta}$latencyStr"
+                    textSize = 10.5f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    typeface = mono ?: Typeface.MONOSPACE
+                    setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_on_surface_variant))
+                })
+
+                val shortcut = apiKeyShortcutFor(spec.id)
+                if (shortcut != null) {
+                    card.addView(TextView(this).apply {
+                        text = shortcut.label
+                        textSize = 10.5f
+                        setTypeface(inter ?: Typeface.SANS_SERIF, Typeface.BOLD)
+                        setTextColor(ContextCompat.getColor(this@MainActivity, R.color.nova_primary))
+                        contentDescription = shortcut.a11yHint
+                        tooltipText = shortcut.tooltip
+                        isClickable = true
+                        isFocusable = true
+                        setPadding(0, (6 * density).toInt(), 0, 0)
+                        setOnClickListener { openExternalApiKeyPage(shortcut.url) }
+                    })
+                }
+
+                EditorialMotion.attachSpringPress(card)
+                card.setOnClickListener {
+                    Prefs.setAiProvider(this, spec.id)
+                    modelTestResultText.text = ""
+                    modelTestResultText.visibility = View.GONE
+                    refreshModelsUi()
+                    refreshHomeUi()
+                    refreshSettingsUi()
+                }
+                gridRow.addView(card)
             }
-            modelsRadioList.addView(row)
-            modelsRadioList.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1))
-                setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.nova_outline_variant))
-            })
+            if (pair.size == 1) {
+                gridRow.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                })
+            }
+            modelsRadioList.addView(gridRow)
         }
 
         modelConfigHeaderLabel.text = "Configure ${OpenAiCompat.label(selected)}"
+        findViewById<View>(R.id.customKeyOptionalBadge)?.visibility =
+            if (selected == OpenAiCompat.CUSTOM) View.VISIBLE else View.GONE
         modelApiKeyInput.setText(Prefs.aiKey(this, selected))
         val selectedShortcut = apiKeyShortcutFor(selected)
         if (selectedShortcut != null) {
@@ -2202,7 +2376,7 @@ class MainActivity : AppCompatActivity() {
         }
         val lv = android.widget.ListView(this)
         fun displayLabels(items: List<String>): List<String> = items.map { id ->
-            if (id.contains(":free", ignoreCase = true) || id.contains("free", ignoreCase = true)) "★ FREE · $id" else id
+            if (id.contains(":free", ignoreCase = true) || id.contains("free", ignoreCase = true)) "FREE · $id" else id
         }
         var currentFiltered = sorted
         val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, displayLabels(currentFiltered).toMutableList())

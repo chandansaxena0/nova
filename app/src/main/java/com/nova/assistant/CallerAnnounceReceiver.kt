@@ -27,6 +27,7 @@ object CallControlHelper {
             tm.acceptRingingCall()
             val appCtx = context.applicationContext
             Handler(Looper.getMainLooper()).postDelayed({
+                if (!Prefs.autoSpeakerphoneCalls(appCtx)) return@postDelayed
                 runCatching {
                     val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                     am.mode = AudioManager.MODE_IN_CALL
@@ -40,7 +41,8 @@ object CallControlHelper {
                     am.isSpeakerphoneOn = true
                 }
             }, 700L)
-            "Incoming call speaker par receive kar liya hai."
+            if (Prefs.autoSpeakerphoneCalls(context)) "Incoming call speaker par receive kar liya hai."
+            else "Incoming call receive kar liya hai."
         } catch (e: Exception) {
             "Call receive nahi ho paya: ${e.message?.take(60)}"
         }

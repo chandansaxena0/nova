@@ -204,6 +204,13 @@ object Resolver {
         val fgPkg = runCatching { NovaAccessibility.instance?.currentForegroundPackage().orEmpty() }.getOrDefault("")
         val local = parser.parse(cleanText)
 
+        if (local.kind == Kind.DEVICE_ACTION && local.query == "photo_find_share" &&
+            !SensitiveActionGuard.isHardBlockedGoal(cleanText)
+        ) {
+            done(local)
+            return
+        }
+
         if (!isComplexOrAutopilotIntent(cleanText, local, index.apps) && !repair.isDeictic) {
             done(local)
             return

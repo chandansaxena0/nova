@@ -307,6 +307,7 @@ class FloatingOrbService : Service() {
         }
 
         val caption = SingleLineCaptionPillView(this).apply {
+            onStopClick = { stopAllAutopilotImmediately(true) }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -613,7 +614,7 @@ class FloatingOrbService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val inMic = TextView(this).apply {
-            text = "🎤 Bolen"
+            text = "Voice"
             background = secondaryBtnBg
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -734,10 +735,10 @@ class FloatingOrbService : Service() {
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() { inputMicBtn?.text = "🎤 Bolen" }
-            override fun onError(error: Int) { inputMicBtn?.text = "🎤 Bolen" }
+            override fun onEndOfSpeech() { inputMicBtn?.text = "Voice" }
+            override fun onError(error: Int) { inputMicBtn?.text = "Voice" }
             override fun onResults(results: Bundle?) {
-                inputMicBtn?.text = "🎤 Bolen"
+                inputMicBtn?.text = "Voice"
                 val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
                 if (spoken.isNotBlank()) {
                     val clean = if (NovaState.autopilotWaitingInputType == "otp") {
@@ -814,6 +815,14 @@ class FloatingOrbService : Service() {
 
             // 3. Strictly 1-Line-at-a-Time Kinetic Subtitle Feed (ZERO debug noise like "Thinking" or "Autopilot Update")
             val subtitlesOn = Prefs.singleLineSubtitlesEnabled(this)
+            captionPill?.setPillState(
+                when {
+                    isListening -> SingleLineCaptionPillView.PillState.LISTENING
+                    isActing -> SingleLineCaptionPillView.PillState.ACTING
+                    isSpeaking -> SingleLineCaptionPillView.PillState.SPEAKING
+                    else -> SingleLineCaptionPillView.PillState.IDLE
+                }
+            )
             if (subtitlesOn) {
                 val activeStepLine = if (NovaState.taskRunning || autopilotOn) {
                     SingleLineSubtitleSplitter.sanitizeSubtitleLine(
@@ -970,21 +979,30 @@ class FloatingOrbService : Service() {
     private class VoiceGridOverlayView(context: Context) : View(context) {
         private var items: List<Pair<Int, Rect>> = emptyList()
         private val density = context.resources.displayMetrics.density
-        private val badgeBg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xE6D94E28.toInt()
+        private val monoFont = runCatching {
+            androidx.core.content.res.ResourcesCompat.getFont(context, R.font.jetbrains_mono)
+        }.getOrNull() ?: Typeface.MONOSPACE
+
+        private val cellBg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE812141A.toInt()
             style = android.graphics.Paint.Style.FILL
         }
-        private val badgeStroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+        private val cellStroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF32384A.toInt()
             style = android.graphics.Paint.Style.STROKE
-            strokeWidth = 1.6f * density
+            strokeWidth = 1f * density
+        }
+        private val accentDot = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF0442E.toInt()
+            style = android.graphics.Paint.Style.FILL
         }
         private val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 12f * density
-            typeface = Typeface.DEFAULT_BOLD
+            color = 0xFFF4F5F7.toInt()
+            textSize = 11.5f * density
+            typeface = Typeface.create(monoFont, Typeface.BOLD)
             textAlign = android.graphics.Paint.Align.CENTER
         }
+        private val cellRect = android.graphics.RectF()
 
         fun setItems(newItems: List<Pair<Int, Rect>>) {
             items = newItems.take(20)
@@ -1000,14 +1018,18 @@ class FloatingOrbService : Service() {
 
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
-            val r = 13f * density
+            val halfW = 15f * density
+            val halfH = 12.5f * density
+            val radius = 7f * density
             for ((num, rect) in items) {
-                val cx = rect.exactCenterX().coerceIn(r + 6f, width - r - 6f)
-                val cy = rect.exactCenterY().coerceIn(r + 6f, height - r - 6f)
-                canvas.drawCircle(cx, cy, r, badgeBg)
-                canvas.drawCircle(cx, cy, r, badgeStroke)
+                val cx = rect.exactCenterX().coerceIn(halfW + 6f, width - halfW - 6f)
+                val cy = rect.exactCenterY().coerceIn(halfH + 6f, height - halfH - 6f)
+                cellRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+                canvas.drawRoundRect(cellRect, radius, radius, cellBg)
+                canvas.drawRoundRect(cellRect, radius, radius, cellStroke)
+                canvas.drawCircle(cellRect.left + 4.5f * density, cellRect.top + 4.5f * density, 2f * density, accentDot)
                 val yOff = cy - (textPaint.descent() + textPaint.ascent()) / 2f
-                canvas.drawText(num.toString(), cx, yOff, textPaint)
+                canvas.drawText(num.toString(), cx + 1.5f * density, yOff, textPaint)
             }
         }
     }

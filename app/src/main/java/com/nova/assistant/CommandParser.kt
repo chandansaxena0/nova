@@ -901,19 +901,27 @@ class CommandParser(private val index: AppIndex) {
         if (lower.contains("quick settings")) {
             return Command(Kind.DEVICE_ACTION, query = "nav_quick_settings", heard = raw)
         }
-        if (lower.contains("number grid dikhao") || lower.contains("show number grid") || lower.contains("grid dikhao")) {
+        if (lower.contains("number grid dikhao") || lower.contains("show number grid") ||
+            lower.contains("grid dikhao") || lower.contains("voice grid on") ||
+            lower.contains("voice grid dikhao") || lower.contains("show voice grid") ||
+            lower.contains("number grid on")
+        ) {
             return Command(Kind.DEVICE_ACTION, query = "voice_grid_show", heard = raw)
         }
-        if (lower.contains("number grid hatao") || lower.contains("grid band karo") || lower.contains("hide number grid") || lower.contains("grid hatao")) {
+        if (lower.contains("number grid hatao") || lower.contains("grid band karo") ||
+            lower.contains("hide number grid") || lower.contains("grid hatao") ||
+            lower.contains("voice grid off") || lower.contains("voice grid band") ||
+            lower.contains("hide voice grid") || lower.contains("number grid off")
+        ) {
             return Command(Kind.DEVICE_ACTION, query = "voice_grid_hide", heard = raw)
         }
-        Regex("\\b(?:number|no\\.?)\\s*(\\d{1,2})\\s*(?:dabao|tap|click|kholo)?\\b").find(lower)?.let {
+        Regex("\\b(?:number|no\\.?)\\s*(\\d{1,2})\\s*(?:dabao|tap|click|press|kholo)?\\b").find(lower)?.let {
             val n = it.groupValues[1].toIntOrNull()
-            if (n != null && n in 1..20 && (lower.contains("dabao") || lower.contains("tap") || lower.contains("click") || lower.startsWith("number "))) {
+            if (n != null && n in 1..20 && (lower.contains("dabao") || lower.contains("tap") || lower.contains("click") || lower.contains("press") || lower.startsWith("number "))) {
                 return Command(Kind.DEVICE_ACTION, query = "voice_grid_tap", body = n.toString(), heard = raw)
             }
         }
-        Regex("(?:tap|click)\\s+number\\s*(\\d{1,2})\\b").find(lower)?.let {
+        Regex("(?:tap|click|press)\\s+number\\s*(\\d{1,2})\\b").find(lower)?.let {
             val n = it.groupValues[1].toIntOrNull()
             if (n != null && n in 1..20) {
                 return Command(Kind.DEVICE_ACTION, query = "voice_grid_tap", body = n.toString(), heard = raw)
@@ -985,10 +993,12 @@ class CommandParser(private val index: AppIndex) {
         Regex("^(?:nova\\s+)?(?:type|likh do)\\s+(.+)$").find(lower)?.let {
             return Command(Kind.DEVICE_ACTION, query = "type_text", body = it.groupValues[1].trim(), heard = raw)
         }
+        val hasFindVerb = lower.contains("dhundh") || lower.contains("dhundo") || lower.contains("dhoondh") ||
+            lower.contains("dhoondho") || lower.contains("find") || lower.contains("search")
         val isGalleryOrPhotoShare = (lower.contains("gallery") || lower.contains("google photos")) &&
-            (lower.contains("dhundo") || lower.contains("find") || lower.contains("select") || lower.contains("bhejo") || lower.contains("share") || lower.contains("kholo") || lower.contains("open")) ||
+            (hasFindVerb || lower.contains("select") || lower.contains("bhejo") || lower.contains("share") || lower.contains("kholo") || lower.contains("open")) ||
             ((lower.contains("photo") || lower.contains("photos") || lower.contains("pic") || lower.contains("image")) &&
-                (lower.contains("select") || lower.contains("dhundo") || lower.contains("find") || (lower.contains("bhejo") || lower.contains("share"))) &&
+                (lower.contains("select") || hasFindVerb || lower.contains("bhejo") || lower.contains("share")) &&
                 !lower.contains("khicho") && !lower.contains("khincho") && !lower.contains("selfie"))
         if (isGalleryOrPhotoShare) {
             return Command(Kind.DEVICE_ACTION, query = "photo_find_share", body = raw, heard = raw)

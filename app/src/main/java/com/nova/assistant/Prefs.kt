@@ -22,14 +22,14 @@ object Prefs {
         p(c).edit().putBoolean("privacy_paused", paused).commit()
     }
 
-    /** Editorial Theme Mode: light | dark | auto (System). */
+    /** Editorial Theme Mode: dark (Obsidian Default) | light (Warm Paper) | auto (System). */
     fun themeMode(c: Context): String {
-        val v = p(c).getString("theme_mode", THEME_LIGHT) ?: THEME_LIGHT
-        return if (v in setOf(THEME_LIGHT, THEME_DARK, THEME_AUTO)) v else THEME_LIGHT
+        val v = p(c).getString("theme_mode", THEME_DARK) ?: THEME_DARK
+        return if (v in setOf(THEME_LIGHT, THEME_DARK, THEME_AUTO)) v else THEME_DARK
     }
 
     fun setThemeMode(c: Context, mode: String) {
-        val clean = if (mode in setOf(THEME_LIGHT, THEME_DARK, THEME_AUTO)) mode else THEME_LIGHT
+        val clean = if (mode in setOf(THEME_LIGHT, THEME_DARK, THEME_AUTO)) mode else THEME_DARK
         p(c).edit().putString("theme_mode", clean).apply()
         applyThemeMode(clean)
     }
@@ -675,6 +675,24 @@ object Prefs {
         p(c).getString("voice_sos_phrase", "nova emergency sos")?.trim().orEmpty().ifEmpty { "nova emergency sos" }
     fun setVoiceSosPhrase(c: Context, phrase: String) {
         p(c).edit().putString("voice_sos_phrase", phrase.trim().take(60)).apply()
+    }
+
+    /** v27.0: Ambient Dial Motion on Home acoustic dial (default ON, respects OS reduced motion). */
+    fun ambientDialMotion(c: Context): Boolean = p(c).getBoolean("ambient_dial_motion", true)
+    fun setAmbientDialMotion(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("ambient_dial_motion", enabled).apply()
+    }
+
+    /** v27.0: Hands-free auto-speakerphone when answering calls by voice (default ON). */
+    fun autoSpeakerphoneCalls(c: Context): Boolean = p(c).getBoolean("auto_speakerphone_calls", true)
+    fun setAutoSpeakerphoneCalls(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("auto_speakerphone_calls", enabled).apply()
+    }
+
+    /** v27.0: 24/7 Background Service Watchdog alerts (default ON). */
+    fun serviceWatchdogEnabled(c: Context): Boolean = p(c).getBoolean("service_watchdog_enabled", true)
+    fun setServiceWatchdogEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("service_watchdog_enabled", enabled).apply()
     }
 
     // ---- v26.1 Multi-Profile Custom / Apinex / Ollama API Manager (Keystore-encrypted) ----

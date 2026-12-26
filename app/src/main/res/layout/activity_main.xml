@@ -132,7 +132,7 @@
         android:paddingBottom="12dp"
         android:visibility="gone">
 
-        <!-- Minimal Editorial Top Bar -->
+        <!-- Minimal Swiss Hardware Top Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -142,73 +142,101 @@
             android:paddingBottom="10dp">
 
             <TextView
-                android:id="@+id/homeDateLabel"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:fontFamily="@font/inter"
-                android:letterSpacing="0.06"
-                android:text="FRI · DEC 25"
-                android:textAllCaps="true"
-                android:textColor="@color/nova_on_surface_variant"
-                android:textSize="11sp"
+                android:fontFamily="@font/space_grotesk"
+                android:text="Nova"
+                android:textColor="@color/nova_on_surface"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/homeVersionMonoPill"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_inset_card"
+                android:fontFamily="@font/jetbrains_mono"
+                android:paddingStart="6dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="2dp"
+                android:text="v27.0"
+                android:textColor="@color/accent_vermilion"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
                 android:layout_marginEnd="8dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_craft_tile"
                 android:gravity="center_vertical"
                 android:minHeight="36dp"
                 android:orientation="horizontal"
-                android:paddingStart="10dp"
+                android:paddingStart="9dp"
                 android:paddingTop="6dp"
-                android:paddingEnd="10dp"
+                android:paddingEnd="9dp"
                 android:paddingBottom="6dp">
 
                 <View
-                    android:layout_width="7dp"
-                    android:layout_height="7dp"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_segmented_active" />
 
                 <TextView
                     android:id="@+id/homeActiveModelPill"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:clickable="true"
+                    android:ellipsize="end"
                     android:focusable="true"
-                    android:fontFamily="@font/inter"
-                    android:text="Multi-Model AI"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:maxLines="1"
+                    android:text="gemini-3.5-flash-lite"
                     android:textColor="@color/nova_on_surface"
-                    android:textSize="11sp"
+                    android:textSize="10.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/btnHomeVoiceGrid"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_circle_outline"
+                android:contentDescription="Show voice number grid"
+                android:padding="12dp"
+                android:src="@drawable/ic_grid_24"
+                app:tint="@color/nova_on_surface" />
+
+            <ImageButton
                 android:id="@+id/btnHomeHistory"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_circle_outline"
                 android:contentDescription="Chat history"
-                android:padding="10dp"
+                android:padding="12dp"
                 android:src="@drawable/ic_history"
                 app:tint="@color/nova_on_surface" />
 
             <ImageButton
                 android:id="@+id/btnHomeSettings"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_circle_outline"
-                android:contentDescription="App settings"
-                android:padding="10dp"
+                android:contentDescription="Control Hub"
+                android:padding="12dp"
                 android:src="@drawable/ic_tune"
                 app:tint="@color/nova_on_surface" />
         </LinearLayout>
 
-        <!-- Scrollable Craft Home Canvas -->
+        <!-- Scrollable Swiss Tactile Home Canvas -->
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -221,86 +249,112 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingTop="10dp"
+                android:paddingTop="6dp"
                 android:paddingBottom="12dp">
 
-                <!-- Large Editorial Newsreader Greeting -->
+                <TextView
+                    android:id="@+id/homeDateLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:letterSpacing="0.06"
+                    android:text="SAT · DEC 26"
+                    android:textAllCaps="true"
+                    android:textColor="@color/nova_on_surface_variant"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+
+                <!-- Space Grotesk Greeting -->
                 <TextView
                     android:id="@+id/homeGreetingText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/newsreader"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="@font/space_grotesk"
                     android:letterSpacing="-0.02"
                     android:lineSpacingExtra="2dp"
-                    android:text="Good morning,
-Chandan."
+                    android:text="Hey,\nChandan."
                     android:textColor="@color/nova_on_surface"
-                    android:textSize="32sp" />
+                    android:textSize="28sp"
+                    android:textStyle="bold" />
 
-                <!-- CENTERPIECE: Interactive Companion Character Card -->
+                <!-- CENTERPIECE: AcousticDialView + Tactile Companion Strip -->
                 <LinearLayout
                     android:id="@+id/homeCompanionCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
+                    android:layout_marginTop="12dp"
                     android:background="@drawable/bg_craft_hero_card"
                     android:clickable="true"
                     android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
                     android:padding="16dp">
 
-                    <FrameLayout
-                        android:id="@+id/homeCharAvatarBox"
-                        android:layout_width="64dp"
-                        android:layout_height="64dp"
-                        android:background="@drawable/bg_craft_char_box"
-                        android:padding="4dp">
-
-                        <com.nova.assistant.NovaCompanionView
-                            android:id="@+id/homeCompanionSprite"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent" />
-                    </FrameLayout>
+                    <com.nova.assistant.AcousticDialView
+                        android:id="@+id/homeAcousticDial"
+                        android:layout_width="196dp"
+                        android:layout_height="196dp" />
 
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="14dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                        <TextView
-                            android:id="@+id/homeVoiceStatusLabel"
-                            android:layout_width="wrap_content"
+                        <FrameLayout
+                            android:id="@+id/homeCharAvatarBox"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="@drawable/bg_craft_char_box"
+                            android:padding="3dp">
+
+                            <com.nova.assistant.NovaCompanionView
+                                android:id="@+id/homeCompanionSprite"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent" />
+                        </FrameLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:fontFamily="@font/inter"
-                            android:text="Tap character to talk"
-                            android:textColor="@color/nova_on_surface"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:layout_marginStart="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
 
-                        <TextView
-                            android:id="@+id/homeSingleLineSub"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:ellipsize="end"
-                            android:fontFamily="@font/inter"
-                            android:maxLines="1"
-                            android:text="Voice Ready · Hands-Free Mode"
-                            android:textColor="@color/nova_on_surface_variant"
-                            android:textSize="12sp" />
+                            <TextView
+                                android:id="@+id/homeVoiceStatusLabel"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:fontFamily="@font/space_grotesk"
+                                android:text="Voice ready"
+                                android:textColor="@color/nova_on_surface"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
 
-                        <com.nova.assistant.VoiceWaveformView
-                            android:id="@+id/homeWaveform"
-                            android:layout_width="match_parent"
-                            android:layout_height="20dp"
-                            android:layout_marginTop="6dp"
-                            android:clickable="true"
-                            android:focusable="true" />
+                            <TextView
+                                android:id="@+id/homeSingleLineSub"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:ellipsize="end"
+                                android:fontFamily="@font/inter"
+                                android:maxLines="1"
+                                android:text="Zero-Touch Hands-Free · Tap dial to speak"
+                                android:textColor="@color/nova_on_surface_variant"
+                                android:textSize="11.5sp" />
+
+                            <com.nova.assistant.VoiceWaveformView
+                                android:id="@+id/homeWaveform"
+                                android:layout_width="match_parent"
+                                android:layout_height="16dp"
+                                android:layout_marginTop="4dp"
+                                android:clickable="true"
+                                android:focusable="true" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
 
@@ -315,7 +369,7 @@ Chandan."
                     <TextView
                         android:id="@+id/btnCharKibo"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="48dp"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_dock_pill"
@@ -323,9 +377,6 @@ Chandan."
                         android:focusable="true"
                         android:fontFamily="@font/inter"
                         android:gravity="center"
-                        android:minHeight="44dp"
-                        android:paddingTop="10dp"
-                        android:paddingBottom="10dp"
                         android:text="Kibo"
                         android:textColor="@color/nova_surface"
                         android:textSize="12sp"
@@ -334,7 +385,7 @@ Chandan."
                     <TextView
                         android:id="@+id/btnCharMochi"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="48dp"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_tile"
@@ -342,9 +393,6 @@ Chandan."
                         android:focusable="true"
                         android:fontFamily="@font/inter"
                         android:gravity="center"
-                        android:minHeight="44dp"
-                        android:paddingTop="10dp"
-                        android:paddingBottom="10dp"
                         android:text="Mochi"
                         android:textColor="@color/nova_on_surface"
                         android:textSize="12sp"
@@ -353,34 +401,279 @@ Chandan."
                     <TextView
                         android:id="@+id/btnCharSora"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
                         android:focusable="true"
                         android:fontFamily="@font/inter"
                         android:gravity="center"
-                        android:minHeight="44dp"
-                        android:paddingTop="10dp"
-                        android:paddingBottom="10dp"
                         android:text="Sora"
                         android:textColor="@color/nova_on_surface"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- 2x2 TACTILE HARDWARE GRID (Row 1: Hey Nova + Character) -->
+                <!-- 2x2 BENTO QUICK MACRO CARDS (v27.0) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/cardMacroYtShare"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_craft_tile"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:minHeight="88dp"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="@font/jetbrains_mono"
+                                android:text="01"
+                                android:textColor="@color/accent_vermilion"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:contentDescription="YouTube to Share"
+                                android:src="@drawable/ic_video_24"
+                                app:tint="@color/nova_on_surface" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:fontFamily="@font/space_grotesk"
+                            android:text="YouTube → Share"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/cardMacroPhotosReceipt"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_craft_tile"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:minHeight="88dp"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="@font/jetbrains_mono"
+                                android:text="02"
+                                android:textColor="@color/signal_blue"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:contentDescription="Photos Receipt"
+                                android:src="@drawable/ic_receipt_24"
+                                app:tint="@color/nova_on_surface" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:fontFamily="@font/space_grotesk"
+                            android:text="Photos Receipt"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/cardMacroReelsComment"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_craft_tile"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:minHeight="88dp"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="@font/jetbrains_mono"
+                                android:text="03"
+                                android:textColor="@color/signal_green"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:contentDescription="Reels Comment"
+                                android:src="@drawable/ic_reel_24"
+                                app:tint="@color/nova_on_surface" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:fontFamily="@font/space_grotesk"
+                            android:text="Reels Comment"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/cardMacroSmartTv"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_craft_tile"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:minHeight="88dp"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:fontFamily="@font/jetbrains_mono"
+                                android:text="04"
+                                android:textColor="@color/signal_amber"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:contentDescription="Smart TV Control"
+                                android:src="@drawable/ic_tv_outline"
+                                app:tint="@color/nova_on_surface" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:fontFamily="@font/space_grotesk"
+                            android:text="Smart TV Control"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Compact Banking / UPI Guard Locked Strip -->
+                <LinearLayout
+                    android:id="@+id/rowHomeBankingGuard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_inset_card"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="10dp"
+                        android:contentDescription="Banking Guard Locked"
+                        android:src="@drawable/ic_lock_24"
+                        app:tint="@color/signal_green" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/inter"
+                        android:text="Banking / UPI Guard Locked"
+                        android:textColor="@color/nova_on_surface"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/jetbrains_mono"
+                        android:text="HARD-BLOCK ON"
+                        android:textColor="@color/signal_green"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- 2x2 TACTILE HARDWARE SWITCH GRID (Row 1: Hey Nova + Character) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
                         android:id="@+id/tileHomeWake"
                         android:layout_width="0dp"
-                        android:layout_height="96dp"
-                        android:layout_marginEnd="5dp"
+                        android:layout_height="92dp"
+                        android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
@@ -439,8 +732,7 @@ Chandan."
                     <LinearLayout
                         android:id="@+id/tileHomeChar"
                         android:layout_width="0dp"
-                        android:layout_height="96dp"
-                        android:layout_marginStart="5dp"
+                        android:layout_height="92dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
@@ -459,7 +751,7 @@ Chandan."
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:fontFamily="@font/inter"
-                                android:text="Character"
+                                android:text="Overlay"
                                 android:textColor="@color/nova_on_surface_variant"
                                 android:textSize="11.5sp"
                                 android:textStyle="bold" />
@@ -497,18 +789,18 @@ Chandan."
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- 2x2 TACTILE HARDWARE GRID (Row 2: WhatsApp 1:1 + Noise Filter) -->
+                <!-- 2x2 TACTILE HARDWARE SWITCH GRID (Row 2: WhatsApp 1:1 + Noise Filter) -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="8dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
                         android:id="@+id/tileHomeWa"
                         android:layout_width="0dp"
-                        android:layout_height="96dp"
-                        android:layout_marginEnd="5dp"
+                        android:layout_height="92dp"
+                        android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
@@ -567,8 +859,7 @@ Chandan."
                     <LinearLayout
                         android:id="@+id/tileHomeNc"
                         android:layout_width="0dp"
-                        android:layout_height="96dp"
-                        android:layout_marginStart="5dp"
+                        android:layout_height="92dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
@@ -629,14 +920,14 @@ Chandan."
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
                         android:id="@+id/rowPromptHubs"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="5dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="8dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
@@ -644,9 +935,7 @@ Chandan."
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:paddingStart="13dp"
-                        android:paddingTop="11dp"
-                        android:paddingEnd="11dp"
-                        android:paddingBottom="11dp">
+                        android:paddingEnd="11dp">
 
                         <TextView
                             android:id="@+id/homePromptHubsText"
@@ -670,8 +959,7 @@ Chandan."
                     <LinearLayout
                         android:id="@+id/rowPromptStudios"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="5dp"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
@@ -679,9 +967,7 @@ Chandan."
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
                         android:paddingStart="13dp"
-                        android:paddingTop="11dp"
-                        android:paddingEnd="11dp"
-                        android:paddingBottom="11dp">
+                        android:paddingEnd="11dp">
 
                         <TextView
                             android:layout_width="0dp"
@@ -748,11 +1034,11 @@ Chandan."
 
                 <ImageButton
                     android:id="@+id/btnHomeMic"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="@android:color/transparent"
                     android:contentDescription="Start voice input"
-                    android:padding="11dp"
+                    android:padding="12dp"
                     android:src="@drawable/ic_mic"
                     app:tint="@color/nova_on_surface_variant" />
 
@@ -765,28 +1051,28 @@ Chandan."
                     android:layout_weight="1"
                     android:background="@android:color/transparent"
                     android:fontFamily="@font/inter"
-                    android:hint="Ask or command Nova..."
+                    android:hint="Speak or type a command..."
                     android:imeOptions="actionSend"
                     android:inputType="textCapSentences"
                     android:maxLines="3"
-                    android:minHeight="44dp"
+                    android:minHeight="48dp"
                     android:textColor="@color/nova_on_surface"
                     android:textColorHint="@color/nova_on_surface_variant"
                     android:textSize="13.5sp" />
 
                 <ImageButton
                     android:id="@+id/btnHomeSend"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/bg_segmented_active"
                     android:contentDescription="Send message"
-                    android:padding="12dp"
+                    android:padding="13dp"
                     android:src="@drawable/ic_arrow_upward"
                     app:tint="@color/nova_on_primary" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Floating Capsule Bottom Navigation Dock (Home | Chat | Hubs | Settings) -->
+        <!-- 4-Tab Swiss Navigation Dock (Nova | Trace | Engine | Control) -->
         <LinearLayout
             android:id="@+id/homeNavDock"
             android:layout_width="match_parent"
@@ -799,73 +1085,61 @@ Chandan."
             <TextView
                 android:id="@+id/navDockHome"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_craft_dock_pill"
                 android:clickable="true"
                 android:focusable="true"
-                android:fontFamily="@font/inter"
+                android:fontFamily="@font/space_grotesk"
                 android:gravity="center"
-                android:minHeight="44dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:text="Home"
+                android:text="Nova"
                 android:textColor="@color/nova_surface"
-                android:textSize="11.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/navDockChat"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:clickable="true"
                 android:focusable="true"
-                android:fontFamily="@font/inter"
+                android:fontFamily="@font/space_grotesk"
                 android:gravity="center"
-                android:minHeight="44dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:text="Chat"
+                android:text="Trace"
                 android:textColor="@color/nova_on_surface_variant"
-                android:textSize="11.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/navDockHubs"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:clickable="true"
                 android:focusable="true"
-                android:fontFamily="@font/inter"
+                android:fontFamily="@font/space_grotesk"
                 android:gravity="center"
-                android:minHeight="44dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:text="Hubs"
+                android:text="Engine"
                 android:textColor="@color/nova_on_surface_variant"
-                android:textSize="11.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/navDockSettings"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_weight="1"
                 android:clickable="true"
                 android:focusable="true"
-                android:fontFamily="@font/inter"
+                android:fontFamily="@font/space_grotesk"
                 android:gravity="center"
-                android:minHeight="44dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:text="Settings"
+                android:text="Control"
                 android:textColor="@color/nova_on_surface_variant"
-                android:textSize="11.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
@@ -1068,11 +1342,11 @@ Chandan."
 
             <ImageButton
                 android:id="@+id/btnChatBackHistory"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_circle_outline"
-                android:contentDescription="Chat history"
-                android:padding="9dp"
+                android:contentDescription="Back to Nova"
+                android:padding="12dp"
                 android:src="@drawable/ic_back"
                 app:tint="@color/nova_on_surface" />
 
@@ -1084,20 +1358,21 @@ Chandan."
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
-                android:fontFamily="@font/newsreader"
+                android:fontFamily="@font/space_grotesk"
                 android:gravity="center"
                 android:maxLines="1"
-                android:text="Conversation"
+                android:text="Trace"
                 android:textColor="@color/nova_on_surface"
-                android:textSize="19sp" />
+                android:textSize="19sp"
+                android:textStyle="bold" />
 
             <ImageButton
                 android:id="@+id/btnChatSettings"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_circle_outline"
-                android:contentDescription="App settings"
-                android:padding="9dp"
+                android:contentDescription="Control Hub"
+                android:padding="12dp"
                 android:src="@drawable/ic_tune"
                 app:tint="@color/nova_on_surface" />
         </LinearLayout>
@@ -1107,42 +1382,133 @@ Chandan."
             android:layout_height="1dp"
             android:background="@color/nova_outline_variant" />
 
+        <!-- Interactive WhatsApp Ask-Before-Reply Guard Card (v27.0) -->
+        <LinearLayout
+            android:id="@+id/waGuardCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_craft_card"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="8dp"
+                    android:contentDescription="WhatsApp Guard"
+                    android:src="@drawable/ic_shield_outline"
+                    app:tint="@color/signal_green" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="@font/space_grotesk"
+                    android:text="WhatsApp Ask-Before-Reply Guard"
+                    android:textColor="@color/nova_on_surface"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/waGuardStatusBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_inset_card"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:paddingStart="8dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="3dp"
+                    android:text="IDLE"
+                    android:textColor="@color/signal_green"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/waGuardSenderText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="@font/inter"
+                android:text="1:1 chats protected · Group auto-reply locked OFF"
+                android:textColor="@color/nova_on_surface"
+                android:textSize="12.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/waGuardBodyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:fontFamily="@font/jetbrains_mono"
+                android:maxLines="2"
+                android:text="1:1 chats only · Safe Refusal armed"
+                android:textColor="@color/nova_on_surface_variant"
+                android:textSize="11sp" />
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/chatAgentStatusBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:background="@drawable/bg_bubble_nova"
+            android:background="@drawable/bg_inset_card"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
+            android:minHeight="48dp"
+            android:orientation="vertical"
             android:paddingStart="12dp"
-            android:paddingTop="8dp"
+            android:paddingTop="10dp"
             android:paddingEnd="12dp"
-            android:paddingBottom="8dp"
+            android:paddingBottom="10dp"
             android:visibility="gone">
 
-            <TextView
-                android:id="@+id/chatAgentStatusText"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:fontFamily="@font/inter"
-                android:maxLines="1"
-                android:text="Agent Activity: Idle"
-                android:textColor="@color/nova_primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <TextView
-                android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/chatAgentStatusText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:maxLines="1"
+                    android:text="01 · AGENT READY"
+                    android:textColor="@color/nova_primary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:text="TRACE ›"
+                    android:textColor="@color/nova_on_surface_variant"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/traceStepRowsContainer"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/inter"
-                android:text="Trace ›"
-                android:textColor="@color/nova_on_surface_variant"
-                android:textSize="11.5sp" />
+                android:layout_marginTop="6dp"
+                android:orientation="vertical"
+                android:visibility="gone" />
         </LinearLayout>
 
         <androidx.recyclerview.widget.RecyclerView
@@ -1151,10 +1517,10 @@ Chandan."
             android:layout_height="0dp"
             android:layout_weight="1"
             android:clipToPadding="false"
-            android:paddingTop="16dp"
-            android:paddingBottom="16dp"
-            android:scrollbars="none"
-            android:overScrollMode="never" />
+            android:overScrollMode="never"
+            android:paddingTop="14dp"
+            android:paddingBottom="14dp"
+            android:scrollbars="none" />
 
         <View
             android:layout_width="match_parent"
@@ -1164,7 +1530,7 @@ Chandan."
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingTop="12dp"
+            android:paddingTop="10dp"
             android:paddingBottom="4dp">
 
             <LinearLayout
@@ -1173,18 +1539,18 @@ Chandan."
                 android:background="@drawable/bg_pill_input_composer"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="12dp"
-                android:paddingTop="5dp"
-                android:paddingEnd="5dp"
-                android:paddingBottom="5dp">
+                android:paddingStart="6dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp">
 
                 <ImageButton
                     android:id="@+id/btnChatMic"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="@android:color/transparent"
                     android:contentDescription="Start voice input"
-                    android:padding="7dp"
+                    android:padding="12dp"
                     android:src="@drawable/ic_mic"
                     app:tint="@color/nova_on_surface_variant" />
 
@@ -1193,26 +1559,26 @@ Chandan."
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_marginEnd="8dp"
                     android:layout_weight="1"
                     android:background="@android:color/transparent"
                     android:fontFamily="@font/inter"
-                    android:hint="Reply to Nova..."
+                    android:hint="Reply or run workflow..."
                     android:imeOptions="actionSend"
                     android:inputType="textCapSentences"
                     android:maxLines="3"
-                    android:minHeight="36dp"
+                    android:minHeight="48dp"
                     android:textColor="@color/nova_on_surface"
                     android:textColorHint="@color/nova_on_surface_variant"
                     android:textSize="14sp" />
 
                 <ImageButton
                     android:id="@+id/btnChatSend"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/bg_segmented_active"
                     android:contentDescription="Send reply"
-                    android:padding="9dp"
+                    android:padding="13dp"
                     android:src="@drawable/ic_arrow_upward"
                     app:tint="@color/nova_on_primary" />
             </LinearLayout>
@@ -1401,11 +1767,11 @@ Chandan."
 
             <ImageButton
                 android:id="@+id/btnSettingsBack"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_circle_outline"
-                android:contentDescription="Back to Assistant"
-                android:padding="9dp"
+                android:contentDescription="Back to Nova"
+                android:padding="12dp"
                 android:src="@drawable/ic_back"
                 app:tint="@color/nova_on_surface" />
 
@@ -1413,15 +1779,16 @@ Chandan."
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:fontFamily="@font/newsreader"
+                android:fontFamily="@font/space_grotesk"
                 android:gravity="center"
-                android:text="Settings"
+                android:text="Control"
                 android:textColor="@color/nova_on_surface"
-                android:textSize="20sp" />
+                android:textSize="20sp"
+                android:textStyle="bold" />
 
             <View
-                android:layout_width="36dp"
-                android:layout_height="36dp" />
+                android:layout_width="48dp"
+                android:layout_height="48dp" />
         </LinearLayout>
 
         <View
@@ -1450,20 +1817,22 @@ Chandan."
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="64dp"
                     android:orientation="horizontal"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="16dp">
+                    android:paddingTop="10dp"
+                    android:paddingBottom="12dp">
 
                     <TextView
                         android:id="@+id/settingsAvatarInitials"
                         android:layout_width="48dp"
                         android:layout_height="48dp"
                         android:background="@drawable/bg_circle_primary"
-                        android:fontFamily="@font/newsreader"
+                        android:fontFamily="@font/space_grotesk"
                         android:gravity="center"
                         android:text="NV"
                         android:textColor="@color/nova_on_primary"
-                        android:textSize="18sp" />
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -1476,20 +1845,21 @@ Chandan."
                             android:id="@+id/settingsProfileName"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/newsreader"
+                            android:fontFamily="@font/space_grotesk"
                             android:text="Nova Workspace"
                             android:textColor="@color/nova_on_surface"
-                            android:textSize="19sp" />
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/settingsProfileSubtitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:fontFamily="@font/inter"
-                            android:text="Local Encrypted Profile · v26.1 Craft"
+                            android:fontFamily="@font/jetbrains_mono"
+                            android:text="Local Encrypted Profile · v27.0"
                             android:textColor="@color/nova_on_surface_variant"
-                            android:textSize="12.5sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
                     <ImageView
@@ -1498,6 +1868,62 @@ Chandan."
                         android:contentDescription="Edit profile"
                         android:src="@drawable/ic_chevron_right"
                         app:tint="@color/nova_on_surface_variant" />
+                </LinearLayout>
+
+                <!-- Control Hub Companion Selector -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnCtrlCharKibo"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_craft_dock_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="@font/inter"
+                        android:gravity="center"
+                        android:text="Kibo"
+                        android:textColor="@color/nova_surface"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnCtrlCharMochi"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_craft_tile"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="@font/inter"
+                        android:gravity="center"
+                        android:text="Mochi"
+                        android:textColor="@color/nova_on_surface"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnCtrlCharSora"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_craft_tile"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="@font/inter"
+                        android:gravity="center"
+                        android:text="Sora"
+                        android:textColor="@color/nova_on_surface"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <!-- Intelligence Section -->
@@ -1741,9 +2167,10 @@ Chandan."
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="52dp"
                     android:orientation="horizontal"
-                    android:paddingTop="15dp"
-                    android:paddingBottom="15dp">
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
 
                     <TextView
                         android:layout_width="0dp"
@@ -1759,10 +2186,10 @@ Chandan."
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="6dp"
-                        android:fontFamily="@font/inter"
-                        android:text="Light"
+                        android:fontFamily="@font/jetbrains_mono"
+                        android:text="Obsidian Dark"
                         android:textColor="@color/nova_primary"
-                        android:textSize="13sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <ImageView
@@ -1770,6 +2197,47 @@ Chandan."
                         android:layout_height="18dp"
                         android:src="@drawable/ic_chevron_right"
                         app:tint="@color/nova_on_surface_variant" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/nova_outline_variant" />
+
+                <LinearLayout
+                    android:id="@+id/rowToggleAmbientDial"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="52dp"
+                    android:orientation="horizontal"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/inter"
+                        android:text="Ambient Dial Motion"
+                        android:textColor="@color/nova_on_surface"
+                        android:textSize="14.5sp" />
+
+                    <FrameLayout
+                        android:id="@+id/trackAmbientDial"
+                        android:layout_width="48dp"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_segmented_active"
+                        android:padding="4dp">
+
+                        <View
+                            android:id="@+id/thumbAmbientDial"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:background="@drawable/bg_pill_input_composer" />
+                    </FrameLayout>
                 </LinearLayout>
 
                 </LinearLayout>
@@ -2519,10 +2987,314 @@ Chandan."
                         android:textSize="13sp" />
                 </LinearLayout>
 
-                <View
+                </LinearLayout>
+
+                <!-- Zero-Touch Guardrails (v27.0) -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:layout_marginBottom="8dp"
+                    android:fontFamily="@font/space_grotesk"
+                    android:text="Zero-Touch Guardrails"
+                    android:textColor="@color/nova_on_surface_variant"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_craft_card"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
+
+                    <LinearLayout
+                        android:id="@+id/rowBankingGuardLocked"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_marginEnd="12dp"
+                            android:contentDescription="Locked safety"
+                            android:src="@drawable/ic_lock_24"
+                            app:tint="@color/signal_green" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="@font/inter"
+                                android:text="Banking &amp; UPI Hard-Block"
+                                android:textColor="@color/nova_on_surface"
+                                android:textSize="14.5sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="UPI PINs, payments, OTPs &amp; bank apps always locked"
+                                android:textColor="@color/nova_on_surface_variant"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_inset_card"
+                            android:fontFamily="@font/jetbrains_mono"
+                            android:paddingStart="8dp"
+                            android:paddingTop="4dp"
+                            android:paddingEnd="8dp"
+                            android:paddingBottom="4dp"
+                            android:text="LOCKED"
+                            android:textColor="@color/signal_green"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <LinearLayout
+                        android:id="@+id/rowToggleWaAskReply"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="@font/inter"
+                                android:text="WhatsApp Ask-Before-Reply"
+                                android:textColor="@color/nova_on_surface"
+                                android:textSize="14.5sp" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="1:1 hands-free confirm &amp; safe voice refusal"
+                                android:textColor="@color/nova_on_surface_variant"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <FrameLayout
+                            android:id="@+id/trackWaAskReply"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_active"
+                            android:padding="4dp">
+
+                            <View
+                                android:id="@+id/thumbWaAskReply"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <LinearLayout
+                        android:id="@+id/rowToggleAutoSpeakerphone"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="Auto-Speakerphone Calls"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <FrameLayout
+                            android:id="@+id/trackAutoSpeakerphone"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_active"
+                            android:padding="4dp">
+
+                            <View
+                                android:id="@+id/thumbAutoSpeakerphone"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <LinearLayout
+                        android:id="@+id/rowToggleYtSkipAd"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="YouTube Auto Skip-Ad"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <FrameLayout
+                            android:id="@+id/trackYtSkipAd"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_active"
+                            android:padding="4dp">
+
+                            <View
+                                android:id="@+id/thumbYtSkipAd"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <LinearLayout
+                        android:id="@+id/rowToggleEarbudsPrivacy"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="Private Earbuds Mode"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <FrameLayout
+                            android:id="@+id/trackEarbudsPrivacy"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_track"
+                            android:padding="4dp">
+
+                            <View
+                                android:id="@+id/thumbEarbudsPrivacy"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <LinearLayout
+                        android:id="@+id/rowToggleWatchdog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="24/7 Service Watchdog"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <FrameLayout
+                            android:id="@+id/trackWatchdog"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_active"
+                            android:padding="4dp">
+
+                            <View
+                                android:id="@+id/thumbWatchdog"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_craft_card"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
 
                 <!-- 5. Privacy Mode -->
                 <LinearLayout
@@ -3016,11 +3788,11 @@ Chandan."
 
             <ImageButton
                 android:id="@+id/btnModelsBack"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_circle_outline"
-                android:contentDescription="Back to Settings"
-                android:padding="9dp"
+                android:contentDescription="Back to Control"
+                android:padding="12dp"
                 android:src="@drawable/ic_back"
                 app:tint="@color/nova_on_surface" />
 
@@ -3028,15 +3800,16 @@ Chandan."
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:fontFamily="@font/newsreader"
+                android:fontFamily="@font/space_grotesk"
                 android:gravity="center"
-                android:text="AI Model"
+                android:text="Engine"
                 android:textColor="@color/nova_on_surface"
-                android:textSize="20sp" />
+                android:textSize="20sp"
+                android:textStyle="bold" />
 
             <View
-                android:layout_width="36dp"
-                android:layout_height="36dp" />
+                android:layout_width="48dp"
+                android:layout_height="48dp" />
         </LinearLayout>
 
         <View
@@ -3054,33 +3827,29 @@ Chandan."
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingTop="20dp"
+                android:paddingTop="18dp"
                 android:paddingBottom="28dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/newsreader"
+                    android:fontFamily="@font/space_grotesk"
                     android:text="Select reasoning engine"
                     android:textColor="@color/nova_on_surface"
-                    android:textSize="24sp" />
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:layout_marginBottom="20dp"
+                    android:layout_marginBottom="16dp"
                     android:fontFamily="@font/inter"
-                    android:text="Switch models anytime without interrupting your active conversation thread."
+                    android:text="Switch cloud, Apinex, or local Ollama providers without interrupting your active thread."
                     android:textColor="@color/nova_on_surface_variant"
                     android:textSize="13sp" />
 
-                <!-- 7 Engine Radio Rows Container populated dynamically in Stitch 1px hairline style -->
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
-
+                <!-- 2-Column Swiss Engine Grid populated dynamically -->
                 <LinearLayout
                     android:id="@+id/modelsRadioList"
                     android:layout_width="match_parent"
@@ -3088,24 +3857,48 @@ Chandan."
                     android:orientation="vertical" />
 
                 <!-- Key, Model & Custom Endpoint Configurator -->
-                <TextView
-                    android:id="@+id/modelConfigHeaderLabel"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="24dp"
+                    android:layout_marginTop="22dp"
                     android:layout_marginBottom="8dp"
-                    android:fontFamily="@font/inter"
-                    android:text="Configure Selected Engine"
-                    android:textColor="@color/nova_on_surface_variant"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/modelConfigHeaderLabel"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:fontFamily="@font/space_grotesk"
+                        android:text="Configure Selected Engine"
+                        android:textColor="@color/nova_on_surface_variant"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/customKeyOptionalBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_inset_card"
+                        android:fontFamily="@font/jetbrains_mono"
+                        android:paddingStart="8dp"
+                        android:paddingTop="3dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="3dp"
+                        android:text="KEY OPTIONAL"
+                        android:textColor="@color/signal_green"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_bubble_nova"
+                    android:background="@drawable/bg_craft_card"
                     android:orientation="vertical"
-                    android:padding="14dp">
+                    android:padding="16dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -3116,22 +3909,33 @@ Chandan."
                         <EditText
                             android:id="@+id/modelApiKeyInput"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:background="@android:color/transparent"
-                            android:fontFamily="@font/inter"
+                            android:fontFamily="@font/jetbrains_mono"
                             android:hint="Paste API key (encrypted via Keystore)"
                             android:inputType="textPassword"
                             android:maxLines="1"
                             android:textColor="@color/nova_on_surface"
                             android:textColorHint="@color/nova_outline"
-                            android:textSize="14sp" />
+                            android:textSize="13sp" />
+
+                        <ImageButton
+                            android:id="@+id/btnToggleApiKeyVis"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:layout_marginStart="4dp"
+                            android:background="@android:color/transparent"
+                            android:contentDescription="Toggle API key visibility"
+                            android:padding="12dp"
+                            android:src="@drawable/ic_eye_24"
+                            app:tint="@color/nova_on_surface_variant" />
 
                         <TextView
                             android:id="@+id/btnGetProviderApiKey"
                             android:layout_width="wrap_content"
-                            android:layout_height="34dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_height="40dp"
+                            android:layout_marginStart="6dp"
                             android:background="@drawable/bg_online_pill"
                             android:clickable="true"
                             android:contentDescription="Generate API key in browser"
@@ -3155,15 +3959,15 @@ Chandan."
                     <EditText
                         android:id="@+id/modelIdInput"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
+                        android:layout_height="48dp"
                         android:background="@android:color/transparent"
-                        android:fontFamily="@font/inter"
+                        android:fontFamily="@font/jetbrains_mono"
                         android:hint="Model ID (blank = recommended default)"
                         android:inputType="text"
                         android:maxLines="1"
                         android:textColor="@color/nova_on_surface"
                         android:textColorHint="@color/nova_outline"
-                        android:textSize="14sp" />
+                        android:textSize="13sp" />
 
                     <LinearLayout
                         android:id="@+id/modelBaseUrlWrap"
@@ -3180,21 +3984,21 @@ Chandan."
                         <EditText
                             android:id="@+id/modelBaseUrlInput"
                             android:layout_width="match_parent"
-                            android:layout_height="44dp"
+                            android:layout_height="48dp"
                             android:background="@android:color/transparent"
-                            android:fontFamily="@font/inter"
+                            android:fontFamily="@font/jetbrains_mono"
                             android:hint="Base URL (e.g. http://127.0.0.1:11434/v1)"
                             android:inputType="textUri"
                             android:maxLines="1"
                             android:textColor="@color/nova_on_surface"
                             android:textColorHint="@color/nova_outline"
-                            android:textSize="13.5sp" />
+                            android:textSize="13sp" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:layout_marginBottom="4dp"
+                            android:layout_marginTop="6dp"
+                            android:layout_marginBottom="6dp"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
@@ -3204,24 +4008,24 @@ Chandan."
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:ellipsize="end"
-                                android:fontFamily="@font/inter"
+                                android:fontFamily="@font/jetbrains_mono"
                                 android:maxLines="1"
                                 android:text="0 saved profiles (Apinex / Ollama / OpenRouter)"
                                 android:textColor="@color/nova_on_surface_variant"
-                                android:textSize="11.5sp" />
+                                android:textSize="11sp" />
 
                             <TextView
                                 android:id="@+id/btnCustomAuthHeaderToggle"
                                 android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="@drawable/bg_craft_tile"
+                                android:layout_height="48dp"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_inset_card"
                                 android:clickable="true"
                                 android:focusable="true"
-                                android:fontFamily="@font/inter"
-                                android:paddingStart="10dp"
-                                android:paddingTop="5dp"
-                                android:paddingEnd="10dp"
-                                android:paddingBottom="5dp"
+                                android:fontFamily="@font/jetbrains_mono"
+                                android:gravity="center"
+                                android:paddingStart="12dp"
+                                android:paddingEnd="12dp"
                                 android:text="Auth: Bearer"
                                 android:textColor="@color/nova_on_surface"
                                 android:textSize="11sp"
@@ -3231,22 +4035,22 @@ Chandan."
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:layout_marginBottom="4dp"
+                            android:layout_marginTop="6dp"
+                            android:layout_marginBottom="6dp"
                             android:orientation="horizontal">
 
                             <TextView
                                 android:id="@+id/btnSaveCustomProfile"
                                 android:layout_width="0dp"
-                                android:layout_height="34dp"
-                                android:layout_marginEnd="4dp"
+                                android:layout_height="48dp"
+                                android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
-                                android:background="@drawable/bg_craft_tile"
+                                android:background="@drawable/bg_inset_card"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:fontFamily="@font/inter"
                                 android:gravity="center"
-                                android:text="Save Profile"
+                                android:text="Save"
                                 android:textColor="@color/nova_on_surface"
                                 android:textSize="11.5sp"
                                 android:textStyle="bold" />
@@ -3254,15 +4058,15 @@ Chandan."
                             <TextView
                                 android:id="@+id/btnManageCustomProfiles"
                                 android:layout_width="0dp"
-                                android:layout_height="34dp"
-                                android:layout_marginEnd="4dp"
+                                android:layout_height="48dp"
+                                android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
-                                android:background="@drawable/bg_craft_tile"
+                                android:background="@drawable/bg_inset_card"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:fontFamily="@font/inter"
                                 android:gravity="center"
-                                android:text="Switch Profile"
+                                android:text="Profiles"
                                 android:textColor="@color/nova_on_surface"
                                 android:textSize="11.5sp"
                                 android:textStyle="bold" />
@@ -3270,15 +4074,15 @@ Chandan."
                             <TextView
                                 android:id="@+id/btnPickFastProfile"
                                 android:layout_width="0dp"
-                                android:layout_height="34dp"
-                                android:layout_marginEnd="4dp"
+                                android:layout_height="48dp"
+                                android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
-                                android:background="@drawable/bg_craft_tile"
+                                android:background="@drawable/bg_inset_card"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:fontFamily="@font/inter"
                                 android:gravity="center"
-                                android:text="Fast Route"
+                                android:text="Fast"
                                 android:textColor="@color/nova_on_surface"
                                 android:textSize="11.5sp"
                                 android:textStyle="bold" />
@@ -3286,14 +4090,14 @@ Chandan."
                             <TextView
                                 android:id="@+id/btnPickVisionProfile"
                                 android:layout_width="0dp"
-                                android:layout_height="34dp"
+                                android:layout_height="48dp"
                                 android:layout_weight="1"
-                                android:background="@drawable/bg_craft_tile"
+                                android:background="@drawable/bg_inset_card"
                                 android:clickable="true"
                                 android:focusable="true"
                                 android:fontFamily="@font/inter"
                                 android:gravity="center"
-                                android:text="Vision Route"
+                                android:text="Vision"
                                 android:textColor="@color/nova_on_surface"
                                 android:textSize="11.5sp"
                                 android:textStyle="bold" />
@@ -3303,20 +4107,20 @@ Chandan."
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="12dp"
                         android:orientation="horizontal">
 
                         <TextView
                             android:id="@+id/btnSaveTestModel"
                             android:layout_width="0dp"
-                            android:layout_height="44dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:background="@drawable/bg_primary_btn"
                             android:clickable="true"
                             android:focusable="true"
                             android:fontFamily="@font/inter"
                             android:gravity="center"
-                            android:text="Save &amp; Test Connection"
+                            android:text="Test Ping"
                             android:textColor="@color/nova_on_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -3324,32 +4128,34 @@ Chandan."
                         <TextView
                             android:id="@+id/btnFetchModels"
                             android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_craft_tile"
+                            android:layout_height="48dp"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/bg_inset_card"
                             android:clickable="true"
                             android:focusable="true"
-                            android:fontFamily="@font/inter"
+                            android:fontFamily="@font/jetbrains_mono"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
-                            android:text="Fetch Models"
+                            android:minWidth="76dp"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
+                            android:text="Fetch"
                             android:textColor="@color/nova_on_surface"
-                            android:textSize="12.5sp"
+                            android:textSize="12sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/btnClearModelKey"
                             android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:layout_marginStart="6dp"
+                            android:layout_height="48dp"
+                            android:layout_marginStart="8dp"
                             android:background="@drawable/bg_warning_banner"
                             android:clickable="true"
                             android:focusable="true"
                             android:fontFamily="@font/inter"
                             android:gravity="center"
-                            android:paddingStart="12dp"
-                            android:paddingEnd="12dp"
+                            android:minWidth="68dp"
+                            android:paddingStart="14dp"
+                            android:paddingEnd="14dp"
                             android:text="Clear"
                             android:textColor="@color/nova_on_warning_container"
                             android:textSize="12.5sp"
@@ -3360,10 +4166,10 @@ Chandan."
                         android:id="@+id/modelTestResultText"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:fontFamily="@font/inter"
+                        android:layout_marginTop="10dp"
+                        android:fontFamily="@font/jetbrains_mono"
                         android:textColor="@color/nova_primary"
-                        android:textSize="12.5sp"
+                        android:textSize="11.5sp"
                         android:visibility="gone" />
                 </LinearLayout>
 

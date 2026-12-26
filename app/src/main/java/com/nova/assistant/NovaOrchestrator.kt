@@ -627,10 +627,15 @@ object NovaOrchestrator {
             l.contains("telegram") -> "Telegram"
             else -> ""
         }
-        val contact = Regex("\\b([A-Za-z]{2,18}(?:\\s+[A-Za-z]{2,18})?)\\s+ko\\s+(?:whatsapp|instagram|insta|telegram)\\b", RegexOption.IGNORE_CASE)
+        val contact = (Regex("\\b([A-Za-z]{2,18}(?:\\s+[A-Za-z]{2,18})?)\\s+ko\\s+(?:whatsapp|instagram|insta|telegram)\\b", RegexOption.IGNORE_CASE)
             .findAll(clean)
             .lastOrNull()
-            ?.groupValues?.get(1)?.trim()
+            ?.groupValues?.get(1)
+            ?: Regex("\\b(?:whatsapp|instagram|insta|telegram)\\s+(?:par|pe|mein|me|on)\\s+([A-Za-z]{2,18}(?:\\s+[A-Za-z]{2,18})?)\\s+ko\\b", RegexOption.IGNORE_CASE)
+                .findAll(clean)
+                .lastOrNull()
+                ?.groupValues?.get(1))
+            ?.trim()
             ?.replace(Regex("^(?:karke|aur|and|to|video|audio|mp3|mp4|file|se)\\s+", RegexOption.IGNORE_CASE), "")
             ?.trim()
             .orEmpty()
@@ -825,7 +830,9 @@ object NovaOrchestrator {
                                     NovaState.recordAgentStep(step.agent.displayName, step.action, "PENDING", msg)
                                 } else {
                                     val mediaUri = downloaded.uri ?: downloaded.file?.let { f ->
-                                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                                        runCatching {
+                                            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                                        }.getOrNull()
                                     }
                                     val destApp = spec.destApp.ifBlank { "WhatsApp" }
                                     val destPkg = when {

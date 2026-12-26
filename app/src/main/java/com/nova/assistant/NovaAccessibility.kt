@@ -802,6 +802,16 @@ class NovaAccessibility : AccessibilityService() {
                         break@loop
                     }
 
+                    if (goal.contains("CAPTCHA", ignoreCase = true) && isCaptchaText(graph.promptText)) {
+                        succeeded = false
+                        outcome = "Screen par CAPTCHA verification aa gaya hai. Please screen par verify karo."
+                        summaryTitle = "CAPTCHA Alert"
+                        summaryBody = outcome
+                        NovaState.recordAgentStep("Autopilot", "step $step: captcha_pause", "paused", outcome)
+                        speakProgressNonBlocking(appCtx, outcome, force = true)
+                        break@loop
+                    }
+
                     // Drain any live mid-task voice corrections spoken by the user
                     while (true) {
                         val corr = liveCorrectionQueue.poll() ?: break

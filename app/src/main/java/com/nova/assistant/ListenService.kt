@@ -206,7 +206,9 @@ class ListenService : Service(), VoskListener {
             if (accAlive) accessibilitySeenActive = true
 
             val now = System.currentTimeMillis()
-            if (accessibilitySeenActive && !accAlive && now - lastWatchdogAlertMs > 10 * 60_000L) {
+            if (Prefs.serviceWatchdogEnabled(this@ListenService) &&
+                accessibilitySeenActive && !accAlive && now - lastWatchdogAlertMs > 10 * 60_000L
+            ) {
                 lastWatchdogAlertMs = now
                 val alert = "Alert: OriginOS ne Nova Accessibility band kar di hai. Settings mein re-enable karein."
                 showResultNotification("Service Watchdog", alert, null)

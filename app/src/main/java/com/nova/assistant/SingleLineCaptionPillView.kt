@@ -35,14 +35,24 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
+    enum class PillState { IDLE, LISTENING, ACTING, SPEAKING }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val springEase = PathInterpolator(0.22f, 1f, 0.36f, 1f)
     private val density = resources.displayMetrics.density
 
+    private val monoFont: Typeface =
+        runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.jetbrains_mono) }.getOrNull()
+            ?: Typeface.MONOSPACE
+
+    private val stateDotView: View
     private val voiceBarsView: MiniVoiceBarsView
     private val captionTextView: TextView
+    private val stopButton: TextView
     private val progressBar: View
     private val contentRow: LinearLayout
+
+    var onStopClick: (() -> Unit)? = null
 
     private val queue = ArrayDeque<SingleLineSubtitleSplitter.SubtitleChunk>()
     private var lastEnqueuedRaw: String = ""
@@ -50,12 +60,15 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
     private var isPlaying: Boolean = false
     private var activeRunnable: Runnable? = null
 
+    private val colorVermilion = androidx.core.content.ContextCompat.getColor(context, R.color.accent_vermilion)
+    private val colorBlue = androidx.core.content.ContextCompat.getColor(context, R.color.signal_blue)
+    private val colorGreen = androidx.core.content.ContextCompat.getColor(context, R.color.signal_green)
+
     init {
-        val dark = isDarkTheme()
-        val bgColor = if (dark) 0xF2F2EFE9.toInt() else 0xF00F0E0D.toInt()
-        val inkColor = if (dark) 0xFF121210.toInt() else 0xFFF7F4EE.toInt()
-        val strokeColor = if (dark) 0x33121210 else 0x3DFFFFFF
-        val accentColor = if (dark) 0xFFE85D35.toInt() else 0xFFD94E28.toInt()
+        val bgColor = androidx.core.content.ContextCompat.getColor(context, R.color.bg_card)
+        val inkColor = androidx.core.content.ContextCompat.getColor(context, R.color.text_primary)
+        val strokeColor = androidx.core.content.ContextCompat.getColor(context, R.color.border_hairline)
+        val insetBg = androidx.core.content.ContextCompat.getColor(context, R.color.bg_inset)
 
         background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -63,12 +76,25 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
             setColor(bgColor)
             setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
         }
-        elevation = 10f * density
+        elevation = 8f * density
         clipToOutline = true
         visibility = View.GONE
         alpha = 0f
 
-        voiceBarsView = MiniVoiceBarsView(context, accentColor).apply {
+        stateDotView = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(colorVermilion)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                (7 * density).toInt(),
+                (7 * density).toInt()
+            ).apply {
+                marginEnd = (7 * density).toInt()
+            }
+        }
+
+        voiceBarsView = MiniVoiceBarsView(context, colorVermilion).apply {
             layoutParams = LinearLayout.LayoutParams(
                 (14 * density).toInt(),
                 (12 * density).toInt()
@@ -84,24 +110,52 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
             maxLines = 1
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = (224 * density).toInt()
+            maxWidth = (188 * density).toInt()
+        }
+
+        stopButton = TextView(context).apply {
+            text = "STOP"
+            setTextColor(colorVermilion)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTypeface(monoFont, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minWidth = (44 * density).toInt()
+            minHeight = (26 * density).toInt()
+            setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f * density
+                setColor(insetBg)
+                setStroke((1f * density).toInt().coerceAtLeast(1), colorVermilion)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = (8 * density).toInt()
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onStopClick?.invoke() }
         }
 
         contentRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(
-                (13 * density).toInt(),
+                (12 * density).toInt(),
                 (7 * density).toInt(),
-                (13 * density).toInt(),
+                (8 * density).toInt(),
                 (8 * density).toInt()
             )
+            addView(stateDotView)
             addView(voiceBarsView)
             addView(captionTextView)
+            addView(stopButton)
         }
 
         progressBar = View(context).apply {
-            setBackgroundColor(accentColor)
+            setBackgroundColor(colorVermilion)
             layoutParams = LayoutParams(
                 LayoutParams.MATCH_PARENT,
                 (1.8f * density).toInt().coerceAtLeast(2),
@@ -117,6 +171,18 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
 
         addView(contentRow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(progressBar)
+    }
+
+    fun setPillState(state: PillState) {
+        val c = when (state) {
+            PillState.IDLE -> colorVermilion
+            PillState.LISTENING -> colorVermilion
+            PillState.ACTING -> colorBlue
+            PillState.SPEAKING -> colorGreen
+        }
+        (stateDotView.background as? GradientDrawable)?.setColor(c)
+        voiceBarsView.setAccentColor(c)
+        progressBar.setBackgroundColor(c)
     }
 
     private fun isDarkTheme(): Boolean {
@@ -244,6 +310,11 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
             style = Paint.Style.FILL
         }
         private val barRect = RectF()
+
+        fun setAccentColor(colorInt: Int) {
+            paint.color = colorInt
+            invalidate()
+        }
 
         fun setAnimating(enable: Boolean) {
             if (running != enable) {

@@ -2,38 +2,51 @@
 <resources>
     <color name="ic_launcher_background">#171614</color>
 
-    <!-- Nova v23.0 Approved Craft Paper Light (Warm Editorial Paper + Vermilion) -->
-    <color name="nova_primary">#D94E28</color>
+    <!-- Nova OS v27.0 Warm Architectural Paper (Light Mode) -->
+    <color name="bg_app">#F5F2EB</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="bg_inset">#ECE8DF</color>
+    <color name="border_hairline">#D8D2C5</color>
+    <color name="border_strong">#BDB5A6</color>
+    <color name="text_primary">#141413</color>
+    <color name="text_secondary">#57534E</color>
+    <color name="text_muted">#78716C</color>
+    <color name="accent_vermilion">#DC3522</color>
+    <color name="signal_blue">#2563EB</color>
+    <color name="signal_green">#059669</color>
+    <color name="signal_amber">#D97706</color>
+
+    <!-- Semantic Nova aliases -->
+    <color name="nova_primary">@color/accent_vermilion</color>
     <color name="nova_on_primary">#FFFFFF</color>
-    <color name="nova_primary_container">#FCE7E1</color>
-    <color name="nova_on_primary_container">#7C2410</color>
+    <color name="nova_primary_container">#FCE7E3</color>
+    <color name="nova_on_primary_container">#7A1C11</color>
 
-    <color name="nova_surface">#F5F2EB</color>
-    <color name="nova_on_surface">#161513</color>
-    <color name="nova_surface_low">#ECE8DF</color>
-    <color name="nova_surface_container">#E6E1D6</color>
-    <color name="nova_surface_high">#FFFFFF</color>
-    <color name="nova_on_surface_variant">#5D5952</color>
+    <color name="nova_surface">@color/bg_app</color>
+    <color name="nova_on_surface">@color/text_primary</color>
+    <color name="nova_surface_low">@color/bg_inset</color>
+    <color name="nova_surface_container">#E5E0D5</color>
+    <color name="nova_surface_high">@color/bg_card</color>
+    <color name="nova_on_surface_variant">@color/text_secondary</color>
 
-    <color name="nova_outline">#8A847B</color>
-    <color name="nova_outline_variant">#DDD6CA</color>
+    <color name="nova_outline">@color/border_strong</color>
+    <color name="nova_outline_variant">@color/border_hairline</color>
 
-    <color name="nova_warning">#C93B2B</color>
+    <color name="nova_warning">@color/accent_vermilion</color>
     <color name="nova_on_warning">#FFFFFF</color>
-    <color name="nova_warning_container">#FCE4E1</color>
-    <color name="nova_on_warning_container">#7A1E14</color>
+    <color name="nova_warning_container">#FCE5E2</color>
+    <color name="nova_on_warning_container">#7A1C11</color>
 
-    <color name="nova_charcoal">#161513</color>
+    <color name="nova_charcoal">#141413</color>
     <color name="nova_on_charcoal">#F5F2EB</color>
 
-    <!-- Semantic aliases -->
-    <color name="nova_bg">@color/nova_surface</color>
-    <color name="nova_surface_elevated">@color/nova_surface_high</color>
-    <color name="nova_stroke">@color/nova_outline_variant</color>
-    <color name="nova_primary_dark">#B53C1B</color>
-    <color name="nova_accent">@color/nova_primary</color>
-    <color name="nova_text_primary">@color/nova_on_surface</color>
-    <color name="nova_text_secondary">@color/nova_on_surface_variant</color>
-    <color name="nova_success">#1E563B</color>
-    <color name="nova_danger">@color/nova_warning</color>
+    <color name="nova_bg">@color/bg_app</color>
+    <color name="nova_surface_elevated">@color/bg_card</color>
+    <color name="nova_stroke">@color/border_hairline</color>
+    <color name="nova_primary_dark">#B32717</color>
+    <color name="nova_accent">@color/accent_vermilion</color>
+    <color name="nova_text_primary">@color/text_primary</color>
+    <color name="nova_text_secondary">@color/text_secondary</color>
+    <color name="nova_success">@color/signal_green</color>
+    <color name="nova_danger">@color/accent_vermilion</color>
 </resources>

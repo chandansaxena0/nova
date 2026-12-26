@@ -7,4 +7,6 @@
     <files-path name="nova_videos" path="nova_videos/" />
     <files-path name="nova_downloads" path="nova_downloads/" />
     <files-path name="nova_files_all" path="." />
+    <external-path name="external_downloads" path="Download/" />
+    <external-path name="external_all" path="." />
 </paths>

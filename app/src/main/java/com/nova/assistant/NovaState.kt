@@ -76,6 +76,18 @@ object NovaState {
     @Volatile var liveControlActive: Boolean = false
     @Volatile var liveControlPaused: Boolean = false
 
+    // v27.0 WhatsApp Ask-Before-Reply Guard telemetry ("IDLE" | "WAITING" | "REPLIED" | "SAFE REFUSAL")
+    @Volatile var waGuardStatus: String = "IDLE"
+    @Volatile var waGuardSender: String = ""
+    @Volatile var waGuardSummary: String = "1:1 chats only · Safe Refusal armed"
+
+    fun updateWaGuard(status: String, sender: String, summary: String) {
+        waGuardStatus = status
+        waGuardSender = sender.take(36)
+        waGuardSummary = summary.take(140)
+        notifyListeners()
+    }
+
     data class AgentStepEntry(
         val agent: String,
         val step: String,

@@ -763,7 +763,9 @@ class NovaV17UnitTests {
 
         // Voice Grid & Auto-Scroll & Reels commands
         assertEquals("voice_grid_show", parser.parse("Number grid dikhao").query)
+        assertEquals("voice_grid_show", parser.parse("Voice grid on").query)
         assertEquals("voice_grid_hide", parser.parse("Number grid hatao").query)
+        assertEquals("voice_grid_hide", parser.parse("Voice grid off").query)
         val tapNum = parser.parse("Number 7 dabao")
         assertEquals("voice_grid_tap", tapNum.query)
         assertEquals("7", tapNum.body)
@@ -785,6 +787,11 @@ class NovaV17UnitTests {
         assertEquals("https://y2mate.com", spec!!.website)
         assertEquals("WhatsApp", spec.destApp)
         assertEquals("Rahul", spec.destContact)
+        val altChainSpec = NovaOrchestrator.extractDownloadChainSpec(
+            "Is YouTube video ka link copy karo, y2mate.com par paste karke download karo aur WhatsApp par Priya ko bhejo"
+        )
+        assertEquals("WhatsApp", altChainSpec?.destApp)
+        assertEquals("Priya", altChainSpec?.destContact)
         val plan = NovaOrchestrator.detectMultiStepPlan(chainPrompt, index.apps)
         assertEquals(1, plan.size)
         assertEquals("youtube_web_download_share", plan[0].action)
@@ -802,7 +809,10 @@ class NovaV17UnitTests {
         assertTrue(NovaAccessibility.isCaptchaText("Please verify you are human - Cloudflare"))
         assertFalse(NovaAccessibility.isCaptchaText("Download MP4 720p ready"))
 
-        // Smart Photos ranked keyword generator fallback
+        // Smart Photos prompt trigger & ranked keyword generator fallback
+        val receiptCmd = parser.parse("Photos me meri college fees jama karwane wali raseed dhundh kar Rahul ko bhejo")
+        assertEquals(Kind.DEVICE_ACTION, receiptCmd.kind)
+        assertEquals("photo_find_share", receiptCmd.query)
         val keywords = GeminiClient.parsePhotoSearchKeywords(
             rawAi = "",
             userRequest = "Mere college ki fees jama karwane wali raseed Photos mein dhoondh kar Rahul ko bhejo",

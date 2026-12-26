@@ -638,6 +638,7 @@ class NovaNotificationListener : NotificationListenerService() {
         ) {
             val safeSnippet = maskOtp(cleanMsg).take(120)
             val prompt = "$cleanSender ne WhatsApp par pucha hai: '$safeSnippet'. Kya reply bhejun?"
+            NovaState.updateWaGuard("WAITING", cleanSender, safeSnippet)
             ActionExecutor.pending = ActionExecutor.PendingConfirmation(
                 prompt = prompt,
                 preferChoiceFirst = true,
@@ -651,15 +652,22 @@ class NovaNotificationListener : NotificationListenerService() {
                         userInstruction = "Haan, theek hai bol do"
                     )
                     if (isBlockedWhatsAppErrorReply(reply, AiRouter.isCancelled())) {
+                        NovaState.updateWaGuard("SAFE REFUSAL", cleanSender, "Blocked invalid/error reply")
                         "Reply generate nahi ho paya, isliye kuch nahi bheja."
                     } else {
                         val status = sendInlineReply(appCtx, chatMsg, reply)
-                        if (status.startsWith("Reply generate nahi ho paya")) status
-                        else "$cleanSender ko bhej diya: $reply"
+                        if (status.startsWith("Reply generate nahi ho paya")) {
+                            NovaState.updateWaGuard("SAFE REFUSAL", cleanSender, "Blocked unsafe reply")
+                            status
+                        } else {
+                            NovaState.updateWaGuard("REPLIED", cleanSender, reply)
+                            "$cleanSender ko bhej diya: $reply"
+                        }
                     }
                 },
                 onChoice = { spoken ->
                     if (isWhatsAppCancelCommand(spoken)) {
+                        NovaState.updateWaGuard("SAFE REFUSAL", cleanSender, "Cancelled by voice: \"$spoken\"")
                         "Theek hai, reply cancel kar diya."
                     } else {
                         val history = NovaState.getWhatsAppHistory(cleanSender)
@@ -671,19 +679,25 @@ class NovaNotificationListener : NotificationListenerService() {
                             userInstruction = spoken
                         )
                         if (isBlockedWhatsAppErrorReply(reply, AiRouter.isCancelled())) {
+                            NovaState.updateWaGuard("SAFE REFUSAL", cleanSender, "Blocked invalid/error reply")
                             "Reply generate nahi ho paya, isliye kuch nahi bheja."
                         } else {
                             val status = sendInlineReply(appCtx, chatMsg, reply)
                             if (status.startsWith("Reply generate nahi ho paya")) {
+                                NovaState.updateWaGuard("SAFE REFUSAL", cleanSender, "Blocked unsafe reply")
                                 status
                             } else {
+                                NovaState.updateWaGuard("REPLIED", cleanSender, reply)
                                 NovaState.recordAgentStep("WhatsAppInteractive", cleanSender, "REPLIED", reply.take(120))
                                 "$cleanSender ko bhej diya: $reply"
                             }
                         }
                     }
                 },
-                onCancel = { "Theek hai, reply cancel kar diya." }
+                onCancel = {
+                    NovaState.updateWaGuard("SAFE REFUSAL", cleanSender, "Cancelled before send")
+                    "Theek hai, reply cancel kar diya."
+                }
             )
             runCatching {
                 androidx.core.content.ContextCompat.startForegroundService(
