@@ -27,8 +27,19 @@ object EditorialMotion {
     private val bounceEase = OvershootInterpolator(1.25f)
     private const val TAG_SPRING_ATTACHED = 0x4E4F5641
 
+    private fun isReducedMotion(context: Context?): Boolean {
+        if (context == null) return false
+        return runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) == 0f
+        }.getOrDefault(false)
+    }
+
     private fun motionScale(context: Context?): Float {
-        if (context == null) return 1f
+        if (context == null || isReducedMotion(context)) return 0.15f
         return if (Prefs.motionFeel(context) == "silky") 1.35f else 1.0f
     }
 

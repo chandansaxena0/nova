@@ -3,20 +3,20 @@
     <color name="ic_launcher_background">#171614</color>
 
     <!-- Nova v23.0 Approved Craft Obsidian Dark (True AMOLED Black + Warm Vermilion) -->
-    <color name="nova_primary">#E85D35</color>
+    <color name="nova_primary">#EA6138</color>
     <color name="nova_on_primary">#FFFFFF</color>
-    <color name="nova_primary_container">#361B13</color>
-    <color name="nova_on_primary_container">#FFD3C5</color>
+    <color name="nova_primary_container">#381B12</color>
+    <color name="nova_on_primary_container">#FFD7CB</color>
 
-    <color name="nova_surface">#0B0B0A</color>
-    <color name="nova_on_surface">#F2EFE9</color>
+    <color name="nova_surface">#0A0A09</color>
+    <color name="nova_on_surface">#F3F0EA</color>
     <color name="nova_surface_low">#121210</color>
-    <color name="nova_surface_container">#1D1D1A</color>
+    <color name="nova_surface_container">#1C1B18</color>
     <color name="nova_surface_high">#151513</color>
-    <color name="nova_on_surface_variant">#9C9890</color>
+    <color name="nova_on_surface_variant">#A8A39A</color>
 
-    <color name="nova_outline">#66635C</color>
-    <color name="nova_outline_variant">#262522</color>
+    <color name="nova_outline">#6E6A62</color>
+    <color name="nova_outline_variant">#2C2A26</color>
 
     <color name="nova_warning">#F06A5A</color>
     <color name="nova_on_warning">#3B0D08</color>
@@ -24,7 +24,7 @@
     <color name="nova_on_warning_container">#FFD7D2</color>
 
     <color name="nova_charcoal">#151513</color>
-    <color name="nova_on_charcoal">#F2EFE9</color>
+    <color name="nova_on_charcoal">#F3F0EA</color>
 
     <!-- Semantic aliases -->
     <color name="nova_bg">@color/nova_surface</color>
