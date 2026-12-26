@@ -25,13 +25,12 @@ data class AutopilotPlan(
  */
 object Resolver {
 
-    // Crisp offline hardware/system shortcuts & direct screen/TV tools stay fast & local.
+    // Strictly unmistakable offline hardware/system shortcuts only — everything else goes to Gemini 4 Hydrogen AI Brain!
     private val ONE_STEP_SAFE_KINDS = setOf(
         Kind.FLASHLIGHT, Kind.CONNECTIVITY, Kind.TIMER, Kind.ALARM, Kind.REMINDER,
         Kind.DATE_TIME, Kind.PHONE_INFO, Kind.MUSIC_CONTROL,
         Kind.PRIVACY_PAUSE, Kind.EMERGENCY, Kind.OPEN_SETTINGS,
-        Kind.CLIPBOARD, Kind.CALL_CONTROL, Kind.MISSED_CALL, Kind.FOCUS_MODE,
-        Kind.SCREEN_ANALYZE, Kind.SCREEN_TRANSLATE, Kind.SCREEN_REPLY, Kind.SMART_TV
+        Kind.CLIPBOARD, Kind.CALL_CONTROL, Kind.MISSED_CALL, Kind.FOCUS_MODE
     )
 
     /**
@@ -53,16 +52,10 @@ object Resolver {
             return needsAi(local)
         }
 
-        if (local.kind == Kind.DEVICE_ACTION && local.query == "photo_find_share") {
-            return true
-        }
-        if (local.kind in ONE_STEP_SAFE_KINDS) return false
-        if (VoiceIntentRepair.repair(rawText, installedApps).isDeictic) return true
-        if (local.kind == Kind.DEVICE_ACTION) return false
-
         // Unified multi-step app-interaction phrases MUST go to AI Autopilot Planner even if
         // CommandParser partially guessed OPEN / SEARCH / PLAY / WEB_AUTOMATE / TRAVEL_PLAN
         if (NovaOrchestrator.isUnifiedAutopilotSentence(lower)) return true
+        if (VoiceIntentRepair.repair(rawText, installedApps).isDeictic) return true
 
         // Multi-sentence or rich multi-clause rambling commands with app/action intent
         val wordCount = lower.split(Regex("\\s+")).count { it.isNotBlank() }
@@ -89,7 +82,8 @@ object Resolver {
             return wordCount >= 4 || hasMultiClause
         }
 
-        // Natural multi-word Hinglish/English speech (4+ words) goes to Gemini 3.5 Flash-Lite
+        if (local.kind in ONE_STEP_SAFE_KINDS) return false
+        // Natural multi-word Hinglish/English speech (4+ words) always goes to Gemini 4 Hydrogen first
         if (wordCount >= 4) return true
         return needsAi(local)
     }
@@ -147,46 +141,6 @@ object Resolver {
         )
     }
 
-    /** Pure-JVM check: detects false AI capability refusals or redundant "Do you want me to open X?" replies. */
-    fun isRefusalOrRedundantAppOffer(reply: String, foregroundPkg: String = ""): Boolean {
-        val low = reply.trim().lowercase(Locale.ROOT)
-        if (low.isBlank()) return false
-        val refusalPhrases = listOf(
-            "can't automatically", "cannot automatically", "unable to automatically",
-            "can't post comments", "cannot post comments", "can't interact with",
-            "cannot interact with", "can't control apps", "cannot control apps",
-            "can't control your phone", "cannot control your phone",
-            "can't like", "cannot like", "can't follow", "cannot follow",
-            "can't comment", "cannot comment", "don't have the ability",
-            "do not have the ability", "as an ai", "main comment nahi kar sakta",
-            "auto comment nahi"
-        )
-        if (refusalPhrases.any { low.contains(it) }) return true
-
-        val openOffer = low.contains("do you want me to open") ||
-            low.contains("would you like me to open") ||
-            low.contains("should i open") ||
-            low.contains("kya main youtube khol") ||
-            low.contains("youtube khol doon")
-        if (openOffer && (foregroundPkg.isNotBlank() || low.contains("youtube") || low.contains("instagram"))) {
-            return true
-        }
-        return false
-    }
-
-    /** Pure-JVM check: returns true when [cleanText] is an on-device UI automation goal for NovaAccessibility. */
-    fun isUiAutopilotGoal(
-        cleanText: String,
-        local: Command,
-        installedApps: List<AppInfo> = emptyList()
-    ): Boolean {
-        val lower = cleanText.trim().lowercase(Locale.ROOT)
-        if (lower.isBlank() || SensitiveActionGuard.isHardBlockedGoal(lower)) return false
-        if (local.kind == Kind.AGENT || local.kind == Kind.WEB_AUTOMATE) return true
-        if (NovaOrchestrator.isUnifiedAutopilotSentence(lower)) return true
-        return NovaOrchestrator.buildHeuristicAutopilotPlan(cleanText, installedApps) != null
-    }
-
     @JvmOverloads
     fun resolve(
         context: Context,
@@ -201,7 +155,6 @@ object Resolver {
         val effectiveScreenCtx = screenContext.ifBlank {
             if (repair.isDeictic) NovaAccessibility.instance?.captureReadableScreen().orEmpty() else ""
         }
-        val fgPkg = runCatching { NovaAccessibility.instance?.currentForegroundPackage().orEmpty() }.getOrDefault("")
         val local = parser.parse(cleanText)
 
         if (!isComplexOrAutopilotIntent(cleanText, local, index.apps) && !repair.isDeictic) {
@@ -209,7 +162,6 @@ object Resolver {
             return
         }
 
-        val isUiGoal = isUiAutopilotGoal(cleanText, local, index.apps)
         val chain = AiRouter.resolveProviderChain(context, AiTaskType.REASONING)
         val online = PhoneInfoHelper.isOnline(context)
 
@@ -241,17 +193,13 @@ object Resolver {
                                         apps.firstOrNull { it.label.equals(plan.targetApp, true) }
                                             ?: index.bestMatch(Normalizer.key(plan.targetApp))?.takeIf { it.second >= 0.65 }?.first
                                     } else null
-                                    val safeSpeech = if (isRefusalOrRedundantAppOffer(plan.initialSpeech, fgPkg)) {
-                                        if (plan.targetApp.isNotBlank()) "Theek hai, ${plan.targetApp} par kaam shuru kar raha hoon."
-                                        else "Theek hai, main yeh kaam shuru kar raha hoon."
-                                    } else plan.initialSpeech
                                     Command(
                                         kind = Kind.AGENT,
                                         app = appHit,
                                         query = plan.goal,
                                         heard = cleanText,
                                         body = plan.goal,
-                                        autopilotPlan = plan.copy(initialSpeech = safeSpeech)
+                                        autopilotPlan = plan
                                     )
                                 }
                                 "local_action" -> {
@@ -262,10 +210,7 @@ object Resolver {
                                 }
                                 "direct_answer" -> {
                                     val directReply = HinglishConverter.toHinglish(json.optString("directReply").trim())
-                                    // Never let direct_answer refuse or hijack a genuine on-device UI goal!
-                                    if (isUiGoal || isRefusalOrRedundantAppOffer(directReply, fgPkg)) {
-                                        null
-                                    } else if (directReply.isNotBlank()) {
+                                    if (directReply.isNotBlank()) {
                                         Command(Kind.CLARIFY, query = cleanText, heard = cleanText, body = directReply)
                                     } else {
                                         Command(Kind.CHAT, query = cleanText, heard = cleanText)
@@ -278,8 +223,8 @@ object Resolver {
                     }
                 }
 
-                // 2) Heuristic Autopilot fallback if planner failed or tried to refuse a UI automation goal
-                if (plannedCmd == null && (isUiGoal || NovaOrchestrator.isUnifiedAutopilotSentence(cleanText.lowercase(Locale.ROOT)))) {
+                // 2) Heuristic Autopilot fallback if planner failed on an obvious UI automation sentence
+                if (plannedCmd == null && NovaOrchestrator.isUnifiedAutopilotSentence(cleanText.lowercase(Locale.ROOT))) {
                     val hPlan = NovaOrchestrator.buildHeuristicAutopilotPlan(cleanText, apps)
                     if (hPlan != null) {
                         val appHit = apps.firstOrNull { it.label.equals(hPlan.targetApp, true) }
@@ -291,26 +236,10 @@ object Resolver {
                             body = hPlan.goal,
                             autopilotPlan = hPlan
                         )
-                    } else if (isUiGoal) {
-                        plannedCmd = Command(
-                            kind = Kind.AGENT,
-                            app = local.app,
-                            query = cleanText,
-                            heard = cleanText,
-                            body = cleanText,
-                            autopilotPlan = AutopilotPlan(
-                                mode = "ui_autopilot",
-                                goal = cleanText,
-                                targetApp = local.app?.label.orEmpty(),
-                                subGoals = listOf("Open target app", "Complete requested steps on screen"),
-                                initialSpeech = "Theek hai, main yeh kaam shuru kar raha hoon.",
-                                screenContext = effectiveScreenCtx
-                            )
-                        )
                     }
                 }
 
-                // 3) Legacy single-command GeminiClient.interpret fallback (ONLY when NOT already routed to Autopilot!)
+                // 3) Legacy single-command GeminiClient.interpret fallback
                 var aiCmd = plannedCmd
                 if (aiCmd == null) {
                     for (provider in chain) {

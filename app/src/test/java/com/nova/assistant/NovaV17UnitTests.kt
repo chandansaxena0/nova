@@ -102,33 +102,28 @@ class NovaV17UnitTests {
     // --- 2. GeminiClient Models & Persistent Context Restore ---
 
     @Test
-    fun testGeminiDefaultModelLockedTo35FlashLiteWithFastFallbackChain() {
-        assertEquals("gemini-3.5-flash-lite", GeminiClient.DEFAULT_MODEL)
-        assertEquals("gemini-3.5-flash-lite", GeminiClient.FAST_MODEL)
-        assertEquals(
-            listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"),
-            GeminiClient.FALLBACK_MODELS.take(3)
-        )
-        assertFalse(GeminiClient.FALLBACK_MODELS.contains("gemini-4-hydrogen"))
+    fun testGeminiDefaultModelUsesLatestHydrogenWithMultiGenerationFallbacks() {
+        assertEquals("gemini-4-hydrogen", GeminiClient.DEFAULT_MODEL)
+        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-4-hydrogen"))
+        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.8-flash"))
+        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-3.5-flash-lite"))
+        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-2.5-flash"))
     }
 
     @Test
-    fun testGemini35FlashLiteSetsZeroThinkingBudgetAndJsonMode() {
-        val cfg = GeminiClient.buildGenerationConfig("gemini-3.5-flash-lite", 0.0, 512, jsonMode = true, thinkingLevel = "LOW")
-        assertEquals(0, cfg.getJSONObject("thinkingConfig").getInt("thinkingBudget"))
+    fun testGemini4HydrogenConfigUsesThinkingLevelAndOmitsTemperature() {
+        val cfg = GeminiClient.buildGenerationConfig("gemini-4-hydrogen", 0.5, 512, jsonMode = true, thinkingLevel = "HIGH")
+        assertFalse(cfg.has("temperature"))
+        assertEquals("HIGH", cfg.getJSONObject("thinkingConfig").getString("thinkingLevel"))
+        assertTrue(cfg.getInt("maxOutputTokens") >= 2048)
         assertEquals("application/json", cfg.getString("responseMimeType"))
-        assertEquals(512, cfg.getInt("maxOutputTokens"))
     }
 
     @Test
-    fun testAiRouterKeepsGemini35FlashLiteAndExposesGroqKeyUrl() {
+    fun testAiRouterUpgradesGeminiFlashLiteToHydrogenAndExposesGroqKeyUrl() {
         assertEquals(
-            "gemini-3.5-flash-lite",
+            "gemini-4-hydrogen",
             AiRouter.resolveModelForTask(OpenAiCompat.GEMINI, "gemini-3.5-flash-lite", AiTaskType.REASONING)
-        )
-        assertEquals(
-            "gemini-3.5-flash-lite",
-            AiRouter.resolveModelForTask(OpenAiCompat.GEMINI, "gemini-4-hydrogen", AiTaskType.GENERAL_CHAT)
         )
         assertEquals(
             "https://console.groq.com/keys",
@@ -438,66 +433,17 @@ class NovaV17UnitTests {
     }
 
     @Test
-    fun testVoiceIntentRepairRepairsYusufFollowAndMrBeastToYoutubeCommentIntent() {
-        val raw = "Yusuf follow Aur MrBeast ke latest video par comment karo"
-        val res = VoiceIntentRepair.repair(raw, index.apps)
-        assertTrue("Expected YouTube kholo in: ${res.repaired}", res.repaired.contains("YouTube kholo", ignoreCase = true))
-        assertTrue("Expected MrBeast in: ${res.repaired}", res.repaired.contains("MrBeast"))
-        assertTrue("Expected comment karo in: ${res.repaired}", res.repaired.contains("comment karo", ignoreCase = true))
+    fun testV24VoiceIntentRepairHinglishRealDeviceFixes() {
+        val r1 = VoiceIntentRepair.repair("Yusuf follow aur mr beast ki video chalao")
+        assertTrue(r1.repaired.contains("YouTube kholo", ignoreCase = true))
+        assertTrue(r1.repaired.contains("MrBeast", ignoreCase = true))
 
-        val parsed = parser.parse(res.repaired)
-        assertTrue(NovaOrchestrator.isUnifiedAutopilotSentence(res.repaired.lowercase()))
-        assertTrue(Resolver.isComplexOrAutopilotIntent(res.repaired, parsed, index.apps))
-
-        val plan = NovaOrchestrator.buildHeuristicAutopilotPlan(res.repaired, index.apps)
-        assertNotNull(plan)
-        assertEquals("ui_autopilot", plan?.mode)
-        assertEquals("YouTube", plan?.targetApp)
+        val r2 = VoiceIntentRepair.repair("Instagram kholo aur tecno camon ki latest reel par hi comment karo")
+        assertTrue(r2.repaired.contains("Techno Gamerz", ignoreCase = true))
     }
 
     @Test
-    fun testVoiceIntentRepairHandlesIndianEnglishAppAndCreatorPhonetics() {
-        val apps = index.apps + AppInfo("Instagram", "com.instagram.android")
-        val yt = VoiceIntentRepair.repair("u tube follow aur mister beast search karo", apps)
-        assertTrue(yt.repaired.contains("YouTube kholo", ignoreCase = true))
-        assertTrue(yt.repaired.contains("MrBeast"))
-
-        val ig = VoiceIntentRepair.repair("insta gram follow aur reel like karo", apps)
-        assertTrue(ig.repaired.contains("Instagram kholo", ignoreCase = true))
-
-        val wa1 = VoiceIntentRepair.repair("whats app kholo", apps)
-        assertEquals("WhatsApp kholo", wa1.repaired)
-
-        val wa2 = VoiceIntentRepair.repair("what's up kholo", apps)
-        assertEquals("WhatsApp kholo", wa2.repaired)
-
-        val yt2 = VoiceIntentRepair.repair("you tube par mr beast video chalao", apps)
-        assertTrue(yt2.repaired.contains("YouTube"))
-        assertTrue(yt2.repaired.contains("MrBeast"))
-    }
-
-    @Test
-    fun testResolverBlocksFalseRefusalsAndRoutesYouTubeCommentGoalToAutopilot() {
-        val prompt = "Open YouTube and comment hi on MrBeast latest video"
-        val parsed = parser.parse(prompt)
-        assertTrue(Resolver.isUiAutopilotGoal(prompt, parsed, index.apps))
-        assertTrue(
-            Resolver.isRefusalOrRedundantAppOffer(
-                "I can't automatically post comments on YouTube. Do you want me to open YouTube for you?",
-                "com.google.android.youtube"
-            )
-        )
-        assertFalse(
-            Resolver.isRefusalOrRedundantAppOffer("Aaj Jaipur mein mausam 24 degree aur saaf hai.")
-        )
-        val plan = NovaOrchestrator.buildHeuristicAutopilotPlan(prompt, index.apps)
-        assertNotNull(plan)
-        assertEquals("ui_autopilot", plan?.mode)
-        assertEquals("YouTube", plan?.targetApp)
-    }
-
-    @Test
-    fun testUiScreenMapperFlagsFocusedEditTextAndLoopGuardDetectsSearchRepeat() {
+    fun testV24ScreenMapperFocusedInputAndReadableSummary() {
         val graph = UiScreenMapper.buildIndexedGraph(
             packageName = "com.google.android.youtube",
             screenTitle = "YouTube",
@@ -505,202 +451,24 @@ class NovaV17UnitTests {
             screenHeight = 2400,
             keyboardVisible = true,
             rawNodes = listOf(
-                RawUiNode(
-                    role = "EDIT",
-                    hint = "Search YouTube",
-                    viewId = "com.google.android.youtube:id/search_edit_text",
-                    bounds = ScreenRect(120, 90, 900, 180),
-                    clickable = true,
-                    editable = true,
-                    focused = true
-                ),
-                RawUiNode(
-                    role = "BUTTON",
-                    contentDesc = "Search",
-                    viewId = "com.google.android.youtube:id/search_button",
-                    bounds = ScreenRect(920, 90, 1040, 180),
-                    clickable = true
-                )
+                RawUiNode(role = "EDIT", text = "technical latest video", bounds = ScreenRect(100, 120, 900, 220), clickable = true, editable = true, focused = true),
+                RawUiNode(role = "TEXT", text = "Techno Gamerz GTA 5", bounds = ScreenRect(80, 400, 980, 520))
             )
         )
-        assertTrue(graph.promptText.contains("FOCUSED_EDIT_TEXT: [n1]"))
-        assertTrue(graph.promptText.contains("editable=true focused=true id=search_edit_text"))
-
-        val loopEdit = NovaAccessibility.detectRepeatedSearchLoop(
-            action = "tap_node",
-            targetNodeId = "n2",
-            tapX = 980f,
-            tapY = 135f,
-            prevAction = "tap_node",
-            prevNodeId = "n2",
-            prevTapX = 980f,
-            prevTapY = 135f,
-            graph = graph
-        )
-        assertNotNull(loopEdit)
-        assertEquals("n1", loopEdit?.id)
-        assertEquals(
-            "MrBeast",
-            NovaAccessibility.extractSearchQueryForFocusedInput("Yusuf follow Aur MrBeast ke latest video par comment karo")
-                ?.let { VoiceIntentRepair.repair(it, index.apps).repaired }
-        )
-        assertEquals(
-            "MrBeast",
-            NovaAccessibility.extractSearchQueryForFocusedInput("Open YouTube and comment hi on MrBeast latest video")
-        )
-    }
-
-    @Test
-    fun testSubtitleNoiseFilterAndCursorAutoHideWatchdog() {
-        assertNull(SingleLineSubtitleSplitter.sanitizeSubtitleLine("Autopilot Update"))
-        assertNull(SingleLineSubtitleSplitter.sanitizeSubtitleLine("Thinking..."))
-        assertNull(SingleLineSubtitleSplitter.sanitizeSubtitleLine("Tap n4..."))
-        assertNull(SingleLineSubtitleSplitter.sanitizeSubtitleLine("Fixed: \"yusuf\" -> \"YouTube\""))
-        assertEquals(
-            "MrBeast search kar raha hoon",
-            SingleLineSubtitleSplitter.sanitizeSubtitleLine("Thinking: **MrBeast search kar raha hoon**")
-        )
-        assertEquals(500L, VirtualCursorOverlay.AUTO_HIDE_AFTER_ACTION_MS)
-    }
-
-    @Test
-    fun testHttpClientTransientStreamErrorDetection() {
-        assertTrue(HttpClient.isTransientStreamError(java.io.IOException("stream was reset: CANCEL")))
-        assertTrue(HttpClient.isTransientStreamError(java.io.IOException("unexpected end of stream on Connection")))
-        assertTrue(HttpClient.isTransientStreamError(java.io.IOException("Connection reset by peer")))
-        assertFalse(HttpClient.isTransientStreamError(java.io.IOException("HTTP 401 Unauthorized")))
-    }
-
-    @Test
-    fun testHinglishRepairsYusufTechnoGamerzAndMrBeast() {
-        val index = AppIndex(null).apply {
-            setAppsForTest(
-                listOf(
-                    AppInfo("YouTube", "com.google.android.youtube"),
-                    AppInfo("Instagram", "com.instagram.android"),
-                    AppInfo("WhatsApp", "com.whatsapp")
-                )
-            )
-        }
-        val ytRepair = VoiceIntentRepair.repair("Yusuf follow Aur MrBeast ke latest video par comment karo", index.apps)
-        assertEquals("YouTube kholo Aur MrBeast ke latest video par comment karo", ytRepair.repaired)
-
-        val technoRepair = VoiceIntentRepair.repair("YouTube par tecno camon ke video chalao", index.apps)
-        assertTrue("Expected Techno Gamerz repair, got: ${technoRepair.repaired}", technoRepair.repaired.contains("Techno Gamerz"))
-
-        val gamerRepair = VoiceIntentRepair.repair("techno gamer ka latest video chalao", index.apps)
-        assertTrue("Expected Techno Gamerz repair, got: ${gamerRepair.repaired}", gamerRepair.repaired.contains("Techno Gamerz"))
-    }
-
-    @Test
-    fun testYouTubeFastPathQueryExtraction() {
-        assertEquals(
-            "MrBeast",
-            NovaAccessibility.extractYouTubeFastPathQuery("Open YouTube and comment hi on MrBeast latest video")
-        )
-        assertEquals(
-            "Techno Gamerz",
-            NovaAccessibility.extractYouTubeFastPathQuery("YouTube par Techno Gamerz chalao")
-        )
-        assertNull(NovaAccessibility.extractYouTubeFastPathQuery("Spotify par Arijit Singh chalao"))
-    }
-
-    @Test
-    fun testUiScreenMapperFocusedInputPrioritizedSocialIdsAndScreenReadSummary() {
-        val graph = UiScreenMapper.buildIndexedGraph(
-            packageName = "com.google.android.youtube",
-            screenTitle = "YouTube",
-            screenWidth = 1080,
-            screenHeight = 2400,
-            keyboardVisible = true,
-            rawNodes = listOf(
-                RawUiNode(role = "EDIT", hint = "Search YouTube", viewId = "com.google.android.youtube:id/search_edit_text", bounds = ScreenRect(140, 90, 900, 180), editable = true, focused = true),
-                RawUiNode(role = "BUTTON", viewId = "com.google.android.youtube:id/like_button", bounds = ScreenRect(60, 900, 180, 990), clickable = true),
-                RawUiNode(role = "BUTTON", viewId = "com.google.android.youtube:id/comment_button", bounds = ScreenRect(220, 900, 340, 990), clickable = true),
-                RawUiNode(role = "BUTTON", viewId = "com.google.android.youtube:id/subscribe_button", bounds = ScreenRect(760, 900, 1020, 990), clickable = true),
-                RawUiNode(role = "BUTTON", viewId = "com.instagram.android:id/row_feed_button_save", bounds = ScreenRect(900, 1200, 1020, 1300), clickable = true)
-            )
-        )
-        assertTrue(graph.promptText.contains("focusedInput=\"[n1] Search YouTube\""))
-        assertTrue(graph.promptText.contains("id=like_button"))
-        assertTrue(graph.promptText.contains("id=comment_button"))
-        assertTrue(graph.promptText.contains("id=subscribe_button"))
-        assertTrue(graph.promptText.contains("id=row_feed_button_save"))
+        assertTrue(graph.promptText.contains("focusedInput="))
         val summary = UiScreenMapper.readVisibleScreenSummary(graph)
-        assertTrue(summary.contains("YouTube"))
-        assertTrue(UiScreenMapper.shouldUseVisionForScreenRead("yeh photo kya hai", graph))
-        assertTrue(UiScreenMapper.shouldUseVisionForScreenRead("screen read karo", graph)) // < 6 readable text nodes -> Vision enabled
+        assertTrue(summary.contains("Techno Gamerz GTA 5"))
     }
 
     @Test
-    fun testWhatsApp1To1Rolling5MessageBufferGroupBlockAndCleanReply() {
-        NovaState.clearWhatsAppHistory()
+    fun testV25WhatsAppRollingContextBufferCapsAtFive() {
+        val sender = "TestFriendV25"
         for (i in 1..7) {
-            NovaState.recordWhatsAppIncoming("Rahul", "Msg $i")
+            NovaState.recordIncomingWhatsAppContext(sender, "Message $i")
         }
-        val hist = NovaState.getWhatsAppHistory("rahul")
-        assertEquals(listOf("Msg 3", "Msg 4", "Msg 5", "Msg 6", "Msg 7"), hist)
-
-        assertTrue(
-            NovaNotificationListener.detectWhatsAppGroupChat(
-                title = "College Friends (4 messages)",
-                sender = "Rahul",
-                messageText = "Aaj class hai?",
-                extraIsGroupConversation = true
-            )
-        )
-        assertEquals(
-            "Nahi yaar, aaj college nahi aa raha",
-            GeminiClient.cleanHumanWhatsAppReply("[Nova Auto-Reply] \"Nahi yaar, aaj college nahi aa raha\"")
-        )
-        assertTrue(NovaNotificationListener.isWhatsAppCancelCommand("mat bhejo"))
-        assertTrue(NovaNotificationListener.isWhatsAppCancelCommand("chhodo skip"))
-        assertFalse(NovaNotificationListener.isWhatsAppCancelCommand("nahi ja raha hun college"))
-    }
-
-    @Test
-    fun testDeviceControlScreenReadWifiBtCameraPhotoAndSmartTvCommands() {
-        val index = AppIndex(null).apply {
-            setAppsForTest(
-                listOf(
-                    AppInfo("YouTube", "com.google.android.youtube"),
-                    AppInfo("Gallery", "com.vivo.gallery"),
-                    AppInfo("Camera", "com.android.camera")
-                )
-            )
-        }
-        val parser = CommandParser(index)
-
-        assertEquals(Kind.SCREEN_ANALYZE, parser.parse("screen read karo").kind)
-        assertEquals(Kind.SCREEN_ANALYZE, parser.parse("read my screen").kind)
-        assertEquals(Kind.SCREEN_ANALYZE, parser.parse("screen par kya likha hai").kind)
-        assertEquals(Kind.SCREEN_ANALYZE, parser.parse("screen par kya hai").kind)
-        assertEquals(Kind.SCREEN_ANALYZE, parser.parse("screen padho").kind)
-        assertEquals(Kind.SCREEN_ANALYZE, parser.parse("yeh photo kya hai").kind)
-        assertEquals(Kind.SCREEN_ANALYZE, parser.parse("screen dekho").kind)
-
-        val wifiCmd = parser.parse("Wi-Fi Airtel_5G se connect karo")
-        assertEquals(Kind.CONNECTIVITY, wifiCmd.kind)
-        assertEquals("wifi_connect", wifiCmd.query)
-        assertEquals("Airtel_5G", wifiCmd.body)
-
-        val btCmd = parser.parse("mere earbuds se connect karo")
-        assertEquals(Kind.CONNECTIVITY, btCmd.kind)
-        assertEquals("bluetooth_connect", btCmd.query)
-
-        assertEquals("camera_photo", parser.parse("photo khicho").query)
-        assertEquals("camera_selfie", parser.parse("selfie lo").query)
-        assertEquals("camera_photo", parser.parse("camera se photo click karo").query)
-
-        val galleryShare = parser.parse("kal ki photo select karo aur Rahul ko WhatsApp par bhejo")
-        assertEquals(Kind.DEVICE_ACTION, galleryShare.kind)
-        assertEquals("photo_find_share", galleryShare.query)
-        assertTrue(Resolver.isComplexOrAutopilotIntent("kal ki photo select karo aur Rahul ko WhatsApp par bhejo", galleryShare, index.apps))
-
-        val tvMic = parser.parse("TV voice search kholo")
-        assertEquals(Kind.SMART_TV, tvMic.kind)
-        assertEquals("voice_search", tvMic.query)
-        assertTrue(SmartTvController.isValidPairingCode("482910"))
-        assertFalse(SmartTvController.isValidPairingCode("12345"))
+        val recent = NovaState.recentWhatsAppContextFor(sender)
+        assertEquals(5, recent.size)
+        assertEquals("Message 3", recent.first())
+        assertEquals("Message 7", recent.last())
     }
 }

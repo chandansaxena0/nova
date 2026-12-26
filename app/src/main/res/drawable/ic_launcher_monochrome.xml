@@ -5,25 +5,23 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Left monolith pillar -->
+    <!-- Left vertical pillar -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M35,33 H39.5 A2,2 0 0,1 41.5,35 V73 A2,2 0 0,1 39.5,75 H35 A2,2 0 0,1 33,73 V35 A2,2 0 0,1 35,33 Z" />
+        android:pathData="M34,35 C34,33.3 35.3,32 37,32 L41,32 C42.7,32 44,33.3 44,35 L44,73 C44,74.7 42.7,76 41,76 L37,76 C35.3,76 34,74.7 34,73 Z" />
 
     <!-- Diagonal bridge -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M35,33 H41.5 L74.2,71.4 A2.4,2.4 0 0,1 74.8,73 V73.2 A1.8,1.8 0 0,1 73,75 H66.8 L33.8,36.2 A2,2 0 0,1 35,33 Z" />
+        android:pathData="M38.5,33.2 L44.8,33.2 L69.5,74.8 L63.2,74.8 Z" />
 
-    <!-- Right lower monolith pillar -->
+    <!-- Right vertical pillar -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M68.5,49 H73 A2,2 0 0,1 75,51 V73 A2,2 0 0,1 73,75 H68.5 A2,2 0 0,1 66.5,73 V51 A2,2 0 0,1 68.5,49 Z" />
+        android:pathData="M64,48 C64,46.3 65.3,45 67,45 L71,45 C72.7,45 74,46.3 74,48 L74,73 C74,74.7 72.7,76 71,76 L67,76 C65.3,76 64,74.7 64,73 Z" />
 
-    <!-- Precision aperture ring for Material You monochrome clarity -->
+    <!-- Signature precision dot -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M70.75,34.15 A3.6,3.6 0 1,1 70.74,34.15 Z"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.3" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M69,32 A5.2,5.2 0 1,1 68.99,32 Z" />
 </vector>

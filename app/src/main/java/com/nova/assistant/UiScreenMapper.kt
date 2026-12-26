@@ -233,51 +233,6 @@ object UiScreenMapper {
         return px to py
     }
 
-    private val PRIORITIZED_SOCIAL_ACTION_IDS = setOf(
-        "like_button", "row_feed_button_like", "like",
-        "comment_button", "row_feed_button_comment", "comment",
-        "share_button", "row_feed_button_share", "share",
-        "save_button", "row_feed_button_save", "save", "bookmark",
-        "subscribe_button", "follow_button", "subscribe", "follow",
-        "search_button", "action_bar_search_edit_text", "search_edit_text",
-        "shutter_button", "photo_shutter"
-    )
-
-    fun isPrioritizedSocialActionId(viewId: String): Boolean {
-        val sid = shortViewId(viewId).lowercase(Locale.ROOT)
-        if (sid.isBlank()) return false
-        return sid in PRIORITIZED_SOCIAL_ACTION_IDS || PRIORITIZED_SOCIAL_ACTION_IDS.any {
-            it.contains('_') && sid.contains(it)
-        }
-    }
-
-    fun countReadableTextNodes(graph: IndexedScreenGraph): Int =
-        graph.nodes.count { it.label.trim().length >= 2 }
-
-    fun shouldUseVisionForScreenRead(question: String, graph: IndexedScreenGraph?): Boolean {
-        val q = question.lowercase(Locale.ROOT)
-        val asksVisual = q.contains("yeh photo") || q.contains("ye photo") || q.contains("photo kya") ||
-            q.contains("image kya") || q.contains("screen dekho") || q.contains("what is this photo") ||
-            q.contains("what is in this photo") || q.contains("meme") || q.contains("chart")
-        if (asksVisual) return true
-        if (graph == null) return true
-        return countReadableTextNodes(graph) < 6
-    }
-
-    fun readVisibleScreenSummary(graph: IndexedScreenGraph): String {
-        val labels = graph.nodes
-            .map { it.label.trim() }
-            .filter { it.length >= 2 }
-            .distinct()
-            .take(18)
-        return buildString {
-            if (graph.screenTitle.isNotBlank()) {
-                append(graph.screenTitle).append(": ")
-            }
-            append(labels.joinToString(", "))
-        }.trim()
-    }
-
     /**
      * Pure-JVM deterministic Indexed Screen Graph builder.
      * Filters invisible/password/off-screen/zero-size nodes, prioritizes top 65 meaningful elements,
@@ -327,18 +282,17 @@ object UiScreenMapper {
             if (!validSize || !onScreen) return@forEachIndexed
 
             val shortId = shortViewId(raw.viewId)
-            val prioritizedSocialId = isPrioritizedSocialActionId(shortId)
             val label = bestLabel(raw).ifBlank { readableLabelFromViewId(shortId) }
             val isGiantBackgroundShell = b.width >= (sw * 0.92f).toInt() && b.height >= (sh * 0.65f).toInt() &&
-                !raw.editable && !raw.scrollable && bestLabel(raw).isBlank() && !prioritizedSocialId
+                !raw.editable && !raw.scrollable && bestLabel(raw).isBlank()
             if (isGiantBackgroundShell) return@forEachIndexed
             val isAnonymousClickable = raw.clickable && label.isBlank() && shortId.isBlank() && !raw.editable && !raw.scrollable
             if (isAnonymousClickable) return@forEachIndexed
-            val meaningful = raw.clickable || raw.editable || raw.scrollable || label.isNotBlank() || prioritizedSocialId
+            val meaningful = raw.clickable || raw.editable || raw.scrollable || label.isNotBlank()
             if (!meaningful) return@forEachIndexed
 
             // Deduplicate identical label + nearly identical coordinates
-            val dedup = "${raw.role}:${label.lowercase(Locale.ROOT)}:${shortId.lowercase(Locale.ROOT)}:${b.cx / 12}:${b.cy / 12}:${raw.editable}"
+            val dedup = "${raw.role}:${label.lowercase(Locale.ROOT)}:${b.cx / 12}:${b.cy / 12}:${raw.editable}"
             if (!seenKeys.add(dedup)) return@forEachIndexed
 
             val containsBadge = adBadgeCenters.any { (ax, ay) ->
@@ -349,7 +303,6 @@ object UiScreenMapper {
             var score = 0
             if (raw.inDialog) score += 45
             if (raw.editable) score += 40
-            if (prioritizedSocialId) score += 36
             if (raw.clickable && label.isNotBlank()) score += 32
             else if (raw.clickable) score += 22
             if (isAd) score += 24
@@ -376,14 +329,13 @@ object UiScreenMapper {
             val lbl = item.label.replace("\"", "'").take(72)
             val cx = raw.bounds.cx
             val cy = raw.bounds.cy
-            val sid = shortViewId(raw.viewId)
-            val prioritizedSocialId = isPrioritizedSocialActionId(sid)
             val line = buildString {
                 append('[').append(nId).append("] ").append(raw.role)
                 if (lbl.isNotBlank()) append(" \"").append(lbl).append('"')
                 append(" (").append(cx).append(", ").append(cy).append(')')
                 if (raw.editable) append(" editable focused=").append(raw.focused)
-                if (sid.isNotBlank() && (raw.clickable || raw.editable || prioritizedSocialId)) append(" id=").append(sid.take(36))
+                val sid = shortViewId(raw.viewId)
+                if (sid.isNotBlank() && (raw.clickable || raw.editable)) append(" id=").append(sid.take(36))
                 if (raw.clickable) append(" clickable")
                 if (raw.scrollable) append(" scrollable")
                 if (raw.selected) append(" selected")
@@ -421,36 +373,21 @@ object UiScreenMapper {
         }
 
         val focusedEdit = indexedNodes.firstOrNull { it.editable && it.focused }
-            ?: if (keyboardVisible) {
-                indexedNodes.firstOrNull {
-                    it.editable && (it.label.contains("search", ignoreCase = true) ||
-                        shortViewId(it.viewId).contains("search", ignoreCase = true))
-                } ?: indexedNodes.singleOrNull { it.editable }
-            } else null
-
+            ?: indexedNodes.firstOrNull { it.editable }
         val header = buildString {
             append("package=").append(packageName.ifBlank { "unknown" })
             if (resolvedTitle.isNotBlank()) append(" | title=\"").append(resolvedTitle.replace("\"", "'").take(48)).append('"')
             append(" | screen=").append(sw).append('x').append(sh)
             append(" | keyboardVisible=").append(keyboardVisible)
             if (focusedEdit != null) {
-                val editDesc = focusedEdit.label.ifBlank { shortViewId(focusedEdit.viewId) }.replace("\"", "'").take(40)
-                append(" | focusedInput=\"[").append(focusedEdit.id).append("] ").append(editDesc).append('"')
+                append(" | focusedInput=\"[")
+                append(focusedEdit.id).append("] ")
+                append(focusedEdit.label.replace("\"", "'").take(40))
+                append('"')
             }
             if (anyLoadingSpinner || textLoading) append(" | loading=true")
             if (noResults) append(" | noResults=true")
             append('\n')
-            if (focusedEdit != null) {
-                val sid = shortViewId(focusedEdit.viewId)
-                append("FOCUSED_EDIT_TEXT: [").append(focusedEdit.id).append("] ")
-                if (focusedEdit.label.isNotBlank()) {
-                    append('"').append(focusedEdit.label.replace("\"", "'").take(64)).append("\" ")
-                }
-                append("editable=true focused=").append(focusedEdit.focused)
-                if (sid.isNotBlank()) append(" id=").append(sid.take(36))
-                append(" (").append(focusedEdit.cx).append(", ").append(focusedEdit.cy).append(')')
-                append(" -> ALREADY focused & ready for type_text (do NOT tap Search icon again)\n")
-            }
             append(lines)
         }
 
@@ -470,6 +407,26 @@ object UiScreenMapper {
         )
     }
 
+    /**
+     * Produces a clean, natural Hinglish spoken summary of what is currently visible on screen.
+     */
+    fun readVisibleScreenSummary(graph: IndexedScreenGraph): String {
+        val appShort = graph.packageName.substringAfterLast('.').replaceFirstChar { it.uppercaseChar() }.ifBlank { "App" }
+        val meaningfulTexts = graph.nodes
+            .asSequence()
+            .filter { !it.adMarker && it.label.length >= 2 }
+            .map { it.label.trim() }
+            .distinct()
+            .take(10)
+            .toList()
+        if (meaningfulTexts.isEmpty()) {
+            return "$appShort screen khuli hai, par readable text abhi detect nahi hua."
+        }
+        val titlePart = if (graph.screenTitle.isNotBlank()) " (${graph.screenTitle})" else ""
+        val joined = meaningfulTexts.joinToString(", ")
+        return "$appShort$titlePart par yeh dikh raha hai: $joined."
+    }
+
     fun shortViewId(viewId: String): String {
         val clean = viewId.trim()
         if (clean.isBlank()) return ""
@@ -484,8 +441,7 @@ object UiScreenMapper {
         val keywords = listOf(
             "like", "comment", "share", "subscribe", "follow", "search", "reel", "clips",
             "home", "profile", "shorts", "play", "pause", "next", "back", "close", "send",
-            "message", "save", "bookmark", "menu", "more", "settings", "add", "create",
-            "shutter", "capture"
+            "message", "save", "bookmark", "menu", "more", "settings", "add", "create"
         )
         return if (keywords.any { low.contains(it) }) {
             shortId.replace('_', ' ').replace(Regex("\\s+"), " ").trim().take(36)
@@ -668,11 +624,10 @@ object UiScreenMapper {
         for (indexed in graph.nodes) {
             // Match back to original AccessibilityNodeInfo via exact bounds + role
             val matchIdx = collectedRaw.indexOfFirst { r ->
-                val resolvedLbl = bestLabel(r).ifBlank { readableLabelFromViewId(shortViewId(r.viewId)) }
                 !r.password && r.visibleToUser &&
                     r.bounds == indexed.bounds &&
                     r.role == indexed.role &&
-                    resolvedLbl == indexed.label
+                    bestLabel(r) == indexed.label
             }
             if (matchIdx >= 0) {
                 nodeLookup[indexed.id] = collectedInfos[matchIdx]

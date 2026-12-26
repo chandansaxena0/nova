@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.view.MotionEvent
 import android.provider.MediaStore
 import android.widget.ImageButton
 import android.widget.TextView
@@ -257,5 +258,12 @@ class CameraLensActivity : AppCompatActivity() {
                     .show()
             }
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            AuraTapBurstOverlay.install(this).spawnBurstRaw(ev.rawX, ev.rawY)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 }

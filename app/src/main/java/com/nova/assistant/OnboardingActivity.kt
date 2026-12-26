@@ -2,6 +2,7 @@ package com.nova.assistant
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -143,5 +144,12 @@ class OnboardingActivity : AppCompatActivity() {
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            AuraTapBurstOverlay.install(this).spawnBurstRaw(ev.rawX, ev.rawY)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 }

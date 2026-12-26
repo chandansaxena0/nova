@@ -46,7 +46,6 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
 
     private val queue = ArrayDeque<SingleLineSubtitleSplitter.SubtitleChunk>()
     private var lastEnqueuedRaw: String = ""
-    private var lastEnqueuedAtMs: Long = 0L
     private var isPlaying: Boolean = false
     private var activeRunnable: Runnable? = null
 
@@ -126,11 +125,10 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
 
     /** Replaces current queue with fresh single-line chunks and plays them 1-by-1. */
     fun showOneLineSequence(rawText: String, forceReplay: Boolean = false) {
-        val trimmed = SingleLineSubtitleSplitter.sanitizeSubtitleLine(rawText) ?: return
-        val now = SystemClock.uptimeMillis()
-        if (!forceReplay && trimmed.equals(lastEnqueuedRaw, ignoreCase = true) && (isPlaying || now - lastEnqueuedAtMs < 2500L)) return
+        val trimmed = rawText.trim()
+        if (trimmed.isEmpty()) return
+        if (!forceReplay && trimmed == lastEnqueuedRaw && isPlaying) return
         lastEnqueuedRaw = trimmed
-        lastEnqueuedAtMs = now
 
         val chunks = SingleLineSubtitleSplitter.splitIntoLines(trimmed, maxCharsPerLine = 36)
         if (chunks.isEmpty()) return
@@ -143,11 +141,10 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
 
     /** Shows a single immediate status line (e.g., "Haan bolo, sun raha hoon...") without stacking. */
     fun showImmediateSingleLine(line: String, durationMs: Long = 2200L) {
-        val clean = SingleLineSubtitleSplitter.sanitizeSubtitleLine(line) ?: return
-        val now = SystemClock.uptimeMillis()
-        if (clean.equals(lastEnqueuedRaw, ignoreCase = true) && (isPlaying || now - lastEnqueuedAtMs < 2500L)) return
+        val clean = line.trim().replace("\n", " ")
+        if (clean.isEmpty()) return
+        if (clean == lastEnqueuedRaw && isPlaying) return
         lastEnqueuedRaw = clean
-        lastEnqueuedAtMs = now
         cancelScheduled()
         queue.clear()
         queue.addLast(SingleLineSubtitleSplitter.SubtitleChunk(clean, durationMs.coerceIn(1100L, 4500L)))
@@ -158,7 +155,6 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
         cancelScheduled()
         queue.clear()
         lastEnqueuedRaw = ""
-        lastEnqueuedAtMs = 0L
         isPlaying = false
         voiceBarsView.setAnimating(false)
         animate().cancel()

@@ -20,41 +20,19 @@ object ScreenAnalyzer {
         val acc = NovaAccessibility.instance
             ?: return "Current screen samajhne ke liye Settings tab me Accessibility ON karo, ya Hub tab se Camera Lens / screenshot analyze karo."
 
-        val live = acc.captureLiveScreen()
-        val graph = live?.graph
-        val treeSummary = graph?.let { UiScreenMapper.readVisibleScreenSummary(it) }.orEmpty()
-        val snapshot = graph?.promptText ?: acc.captureReadableScreen().orEmpty()
-        val needsVision = UiScreenMapper.shouldUseVisionForScreenRead(userQuestion, graph)
-
-        if (!PhoneInfoHelper.isOnline(context) || !Prefs.hasAi(context)) {
-            if (treeSummary.isNotBlank()) return "Screen par yeh dikh raha hai: $treeSummary"
-            val preview = snapshot.lines().take(6).joinToString(" | ")
-            return if (preview.isNotBlank()) "Offline screen preview: $preview"
-            else "Screen ka readable text abhi capture nahi ho paya."
-        }
-
-        if (needsVision) {
-            val base64Jpeg = acc.captureScreenBase64Jpeg()
-            if (!base64Jpeg.isNullOrBlank()) {
-                val visionPrompt = buildString {
-                    append("User question: ").append(userQuestion)
-                    append("\nDescribe clearly what is actually visible on this phone screen (photo, reel, meme, video, chart, UI) in 1 to 3 natural Roman Hinglish sentences. Never use Devanagari Hindi script or markdown symbols.")
-                    if (treeSummary.isNotBlank()) {
-                        append("\nAccessibility context: ").append(treeSummary.take(800))
-                    }
-                }
-                val visionReply = GeminiClient.askWithImageBase64(context, "image/jpeg", base64Jpeg, visionPrompt)
-                if (visionReply.isNotBlank()) return visionReply
-            }
-        }
-
-        if (snapshot.isBlank() && treeSummary.isBlank()) {
+        val snapshot = acc.captureReadableScreen()
+        if (snapshot.isNullOrBlank()) {
             return "Screen ka readable text abhi capture nahi ho paya. Dobara try karo."
         }
 
-        val sys = "You are Nova, a warm Indian friend reading the user's screen aloud. Reply in 1 to 3 crisp, natural Roman Hinglish sentences (NEVER Devanagari script, NEVER markdown symbols like ** or ##). Never guess hidden passwords or sensitive data."
-        val prompt = "User question: $userQuestion\n\nVisible screen summary:\n$treeSummary\n\nScreen elements:\n${snapshot.take(4500)}"
-        return GeminiClient.askWithAgentPrompt(context, sys, prompt, keepContext = true, maxTokens = 360)
+        if (!PhoneInfoHelper.isOnline(context) || !Prefs.hasAi(context)) {
+            val preview = snapshot.lines().take(8).joinToString(" | ")
+            return "Offline screen preview: $preview"
+        }
+
+        val sys = "You are Nova's Screen Understanding Assistant. Explain what is currently visible on the user's Android screen in 2 to 4 clear, helpful sentences (no markdown). Never guess hidden sensitive details."
+        val prompt = "User question: $userQuestion\n\nVisible UI elements:\n${snapshot.take(5000)}"
+        return GeminiClient.askWithAgentPrompt(context, sys, prompt, keepContext = true, maxTokens = 450)
     }
 
     fun translateCurrentScreen(context: Context, rawRequest: String): String {

@@ -27,33 +27,33 @@ class TargetHighlightOverlay @JvmOverloads constructor(
 
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xFFF59E0B.toInt()
+        color = 0xFF06B6D4.toInt()
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
 
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xFFF59E0B.toInt()
+        color = 0xFF06B6D4.toInt()
     }
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xFFF59E0B.toInt()
+        color = 0xFF06B6D4.toInt()
     }
 
     private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xFFFBBF24.toInt()
+        color = 0xFF6366F1.toInt()
     }
 
     private val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = 0xEEF59E0B.toInt()
+        color = 0xEE6366F1.toInt()
     }
 
     private val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF111827.toInt()
+        color = 0xFFF8FAFC.toInt()
         isFakeBoldText = true
     }
 

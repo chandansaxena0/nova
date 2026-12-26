@@ -167,25 +167,6 @@ object SmartTvController {
         )
     }
 
-    fun isValidPairingCode(code: String): Boolean = code.trim().matches(Regex("^\\d{6}$"))
-
-    fun pairWithCode(context: Context, ip: String, port: Int = 5555, pairingCode: String): String {
-        val cleanIp = ip.trim()
-        val cleanCode = pairingCode.trim()
-        if (cleanIp.isEmpty()) return "Pehle Smart TV ka IP enter karo ya Scan dabao."
-        if (!isValidPairingCode(cleanCode)) {
-            return "6-digit numeric pairing PIN enter karo (e.g. 482910)."
-        }
-        Prefs.setTvIp(context, cleanIp)
-        Prefs.setTvPort(context, port)
-        val res = testAndPair(context, cleanIp, port)
-        return if (res.contains("connected", ignoreCase = true)) {
-            "TV paired with PIN $cleanCode! $res"
-        } else {
-            res
-        }
-    }
-
     fun testAndPair(context: Context, ip: String, port: Int = 5555): String {
         val cleanIp = ip.trim()
         if (cleanIp.isEmpty()) return "Pehle Smart TV ka IP enter karo ya Scan dabao."
@@ -229,7 +210,6 @@ object SmartTvController {
         "input" -> "input keyevent 178"
         "ch_up" -> "input keyevent 166"
         "ch_down" -> "input keyevent 167"
-        "voice_search" -> "input keyevent 231"
         "open_app" -> {
             val pkg = tvApps[arg.lowercase(Locale.ROOT)] ?: return null
             if (pkg == "com.android.tv.settings") {
@@ -275,7 +255,6 @@ object SmartTvController {
         "input" -> "TV HDMI input menu khol diya."
         "ch_up" -> "TV next channel kar diya."
         "ch_down" -> "TV previous channel kar diya."
-        "voice_search" -> "Smart TV par Voice Search khol diya hai."
         "open_app" -> "Smart TV par ${arg.replaceFirstChar { it.uppercase() }} khol diya hai."
         "youtube_play" -> "Smart TV YouTube par '$arg' search kar diya hai."
         "type_text" -> "Smart TV par '$arg' type kar diya hai."

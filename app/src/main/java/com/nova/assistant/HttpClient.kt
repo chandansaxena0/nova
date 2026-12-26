@@ -10,14 +10,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Shared HTTP/1.1 + TLS connection-pooled networking client for Nova v25.0.
- * Eliminates HTTP/2 stream-reset failures across OpenRouter/Gemini/Groq/OpenAI while keeping
- * pooled TLS reuse and 1-time automatic retry on transient stream/socket resets.
+ * Shared TLS connection-pooled networking client for Nova v24.0.
+ * Uses HTTP/1.1 by default to permanently eliminate OkHttp HTTP/2 `stream was reset`
+ * errors on mobile networks / OpenRouter / Gemini proxies, with automatic 1-time retry
+ * on transient connection resets.
  */
 object HttpClient {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
@@ -25,7 +25,7 @@ object HttpClient {
     val shared: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_1_1))
-            .connectionPool(ConnectionPool(6, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
@@ -47,56 +47,38 @@ object HttpClient {
         runCatching { activeCallRef.getAndSet(null)?.cancel() }
     }
 
-    fun isTransientStreamError(t: Throwable): Boolean {
-        var cur: Throwable? = t
-        while (cur != null) {
-            val msg = cur.message?.lowercase(Locale.ROOT).orEmpty()
-            if (msg.contains("stream was reset") ||
-                msg.contains("unexpected end of stream") ||
-                msg.contains("connection reset") ||
-                msg.contains("reset by peer") ||
-                msg.contains("broken pipe") ||
-                msg.contains("protocol_error")
-            ) {
-                return true
-            }
-            cur = cur.cause
-        }
-        return false
-    }
-
-    private fun <T> executeWithRetry(
-        buildCall: () -> Call,
-        trackActive: Boolean,
-        block: (Call) -> T
-    ): T {
-        var attempt = 0
-        while (true) {
-            val call = buildCall()
-            if (trackActive) activeCallRef.set(call)
-            try {
-                return block(call)
-            } catch (io: IOException) {
-                if (attempt == 0 && !AiRouter.isCancelled() && isTransientStreamError(io)) {
-                    attempt++
-                    continue
-                }
-                throw io
-            } finally {
-                if (trackActive) activeCallRef.compareAndSet(call, null)
-            }
-        }
+    private fun isTransientReset(e: IOException): Boolean {
+        val m = e.message.orEmpty().lowercase()
+        return m.contains("stream was reset") ||
+            m.contains("unexpected end of stream") ||
+            m.contains("connection reset") ||
+            m.contains("broken pipe")
     }
 
     fun get(url: String, headers: Map<String, String> = emptyMap(), trackActive: Boolean = false): HttpResponse {
         val builder = Request.Builder().url(url).get()
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val request = builder.build()
-        return executeWithRetry({ shared.newCall(request) }, trackActive) { call ->
-            call.execute().use { resp ->
-                HttpResponse(resp.code, resp.body?.string().orEmpty())
+        val req = builder.build()
+        var lastErr: IOException? = null
+        for (attempt in 0..1) {
+            val call = shared.newCall(req)
+            if (trackActive) activeCallRef.set(call)
+            try {
+                return call.execute().use { resp ->
+                    HttpResponse(resp.code, resp.body?.string().orEmpty())
+                }
+            } catch (e: IOException) {
+                lastErr = e
+                if (attempt == 0 && !AiRouter.isCancelled() && isTransientReset(e)) {
+                    runCatching { Thread.sleep(280) }
+                    continue
+                }
+                throw e
+            } finally {
+                if (trackActive) activeCallRef.compareAndSet(call, null)
             }
         }
+        throw lastErr ?: IOException("HTTP GET failed")
     }
 
     fun postJson(
@@ -109,18 +91,33 @@ object HttpClient {
             .url(url)
             .post(jsonBody.toRequestBody(JSON_MEDIA))
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val request = builder.build()
-        return executeWithRetry({ shared.newCall(request) }, trackActive) { call ->
-            call.execute().use { resp ->
-                HttpResponse(resp.code, resp.body?.string().orEmpty())
+        val req = builder.build()
+        var lastErr: IOException? = null
+        for (attempt in 0..1) {
+            val call = shared.newCall(req)
+            if (trackActive) activeCallRef.set(call)
+            try {
+                return call.execute().use { resp ->
+                    HttpResponse(resp.code, resp.body?.string().orEmpty())
+                }
+            } catch (e: IOException) {
+                lastErr = e
+                if (attempt == 0 && !AiRouter.isCancelled() && isTransientReset(e)) {
+                    runCatching { Thread.sleep(320) }
+                    continue
+                }
+                throw e
+            } finally {
+                if (trackActive) activeCallRef.compareAndSet(call, null)
             }
         }
+        throw lastErr ?: IOException("HTTP POST failed")
     }
 
     /**
-     * Streams Server-Sent Events (SSE) over HTTP/1.1 pooled OkHttp connection.
+     * Streams Server-Sent Events (SSE) over pooled OkHttp connection.
      * Invokes [onDataLine] for every `data: ...` payload line until `[DONE]` or cancellation.
-     * Automatically retries once on transient IOException before any token has streamed.
+     * Returns HTTP status code and error body (empty string on 2xx).
      */
     fun postSseStream(
         url: String,
@@ -133,44 +130,32 @@ object HttpClient {
             .header("Accept", "text/event-stream")
             .post(jsonBody.toRequestBody(JSON_MEDIA))
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val request = builder.build()
-        var receivedAnyData = false
-        var attempt = 0
-        while (true) {
-            val call = streaming.newCall(request)
-            activeCallRef.set(call)
-            try {
-                return call.execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        return HttpResponse(resp.code, resp.body?.string().orEmpty())
-                    }
-                    val stream = resp.body?.byteStream() ?: return HttpResponse(resp.code, "")
-                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { br ->
-                        while (true) {
-                            if (AiRouter.isCancelled()) {
-                                call.cancel()
-                                break
-                            }
-                            val line = br.readLine() ?: break
-                            val trimmed = line.trim()
-                            if (!trimmed.startsWith("data:")) continue
-                            val payload = trimmed.removePrefix("data:").trim()
-                            if (payload.isEmpty() || payload == "[DONE]") continue
-                            receivedAnyData = true
-                            onDataLine(payload)
+        val call = streaming.newCall(builder.build())
+        activeCallRef.set(call)
+        return try {
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return HttpResponse(resp.code, resp.body?.string().orEmpty())
+                }
+                val stream = resp.body?.byteStream() ?: return HttpResponse(resp.code, "")
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { br ->
+                    while (true) {
+                        if (AiRouter.isCancelled()) {
+                            call.cancel()
+                            break
                         }
+                        val line = br.readLine() ?: break
+                        val trimmed = line.trim()
+                        if (!trimmed.startsWith("data:")) continue
+                        val payload = trimmed.removePrefix("data:").trim()
+                        if (payload.isEmpty() || payload == "[DONE]") continue
+                        onDataLine(payload)
                     }
-                    HttpResponse(resp.code, "")
                 }
-            } catch (io: IOException) {
-                if (attempt == 0 && !receivedAnyData && !AiRouter.isCancelled() && isTransientStreamError(io)) {
-                    attempt++
-                    continue
-                }
-                throw io
-            } finally {
-                activeCallRef.compareAndSet(call, null)
+                HttpResponse(resp.code, "")
             }
+        } finally {
+            activeCallRef.compareAndSet(call, null)
         }
     }
 }

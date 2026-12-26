@@ -22,10 +22,15 @@ object Prefs {
         p(c).edit().putBoolean("privacy_paused", paused).commit()
     }
 
-    /** Editorial Theme Mode: light | dark | auto (System). */
+    /** Aura OS Theme Mode: dark (Obsidian Aura default) | light (Frost Minimal) | auto (System). */
     fun themeMode(c: Context): String {
-        val v = p(c).getString("theme_mode", THEME_LIGHT) ?: THEME_LIGHT
-        return if (v in setOf(THEME_LIGHT, THEME_DARK, THEME_AUTO)) v else THEME_LIGHT
+        val sp = p(c)
+        if (!sp.getBoolean("aura_v26_theme_migrated", false)) {
+            sp.edit().putBoolean("aura_v26_theme_migrated", true).putString("theme_mode", THEME_DARK).apply()
+            return THEME_DARK
+        }
+        val v = sp.getString("theme_mode", THEME_DARK) ?: THEME_DARK
+        return if (v in setOf(THEME_LIGHT, THEME_DARK, THEME_AUTO)) v else THEME_DARK
     }
 
     fun setThemeMode(c: Context, mode: String) {
@@ -124,8 +129,8 @@ object Prefs {
         p(c).edit().putBoolean("continuous_mode", enabled).apply()
     }
 
-    /** Hinglish (default), English, or Hindi reply preference (always spoken/written in Roman script). */
-    fun replyLanguage(c: Context): String = p(c).getString("reply_lang", "hinglish") ?: "hinglish"
+    /** Hinglish (default), English, or Hindi reply preference. */
+    fun replyLanguage(c: Context): String = p(c).getString("reply_lang", "english") ?: "english"
     fun setReplyLanguage(c: Context, lang: String) {
         p(c).edit().putString("reply_lang", lang).apply()
     }
@@ -176,8 +181,7 @@ object Prefs {
         val m = p(c).getString("gemini_model", "")?.trim().orEmpty()
         val deprecated = setOf(
             "",
-            "gemini-4-hydrogen", "gemini-4-hydrogen-preview",
-            "gemini-3.5-flash",
+            "gemini-3.5-flash-lite", "gemini-3.5-flash",
             "gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite",
             "gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.5-flash-8b", "gemini-pro", "gemini-1.0-pro"
         )
@@ -687,5 +691,17 @@ object Prefs {
             .putBoolean("whatsapp_remote_trigger_enabled", false)
             .putBoolean("whatsapp_away_autoreply_enabled", false)
             .apply()
+    }
+
+    /** Nova v26.0 Aura OS — Global dual-wave shockwave + 8-spark tap burst animations. */
+    fun auraTapBurstsEnabled(c: Context): Boolean = p(c).getBoolean("aura_tap_bursts", true)
+    fun setAuraTapBurstsEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("aura_tap_bursts", enabled).apply()
+    }
+
+    /** Nova v26.0 Aura OS — Human Persona & Emotional Tone calibration. */
+    fun humanPersonaEnabled(c: Context): Boolean = p(c).getBoolean("human_persona_enabled", true)
+    fun setHumanPersonaEnabled(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("human_persona_enabled", enabled).apply()
     }
 }

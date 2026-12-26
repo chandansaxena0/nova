@@ -1,6 +1,7 @@
 package com.nova.assistant
 
 import android.os.Bundle
+import android.view.MotionEvent
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -148,5 +149,12 @@ class VideoStudioActivity : AppCompatActivity() {
             "Saved Video Studio Outputs (${files.size}):\n" +
                 files.take(6).joinToString("\n") { "- ${it.name} (${(it.length() / 1024).coerceAtLeast(1)} KB)" }
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            AuraTapBurstOverlay.install(this).spawnBurstRaw(ev.rawX, ev.rawY)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 }

@@ -360,19 +360,8 @@ class CommandParser(private val index: AppIndex) {
     }
 
     private fun parseScreenAnalyze(raw: String, lower: String): Command? {
-        val asksVisualPhoto = (lower.contains("yeh photo kya hai") || lower.contains("ye photo kya hai") ||
-            lower.contains("yeh image kya hai") || lower.contains("what is this photo") || lower.contains("what is in this photo"))
-        if (asksVisualPhoto) {
-            return Command(Kind.SCREEN_ANALYZE, query = raw, heard = raw)
-        }
-        val mentionsScreen = lower.contains("screen") && !lower.contains("screen time") && !lower.contains("brightness") &&
-            !lower.contains("screenshot") && !lower.contains("buttons")
-        if (mentionsScreen && (
-                lower.contains("samjhao") || lower.contains("explain") || lower.contains("analy") ||
-                    lower.contains("padho") || lower.contains("parho") || lower.contains("kya hai") ||
-                    lower.contains("kya likha") || lower.contains("kya dikh") || lower.contains("read") ||
-                    lower.contains("dekho") || lower.contains("batao")
-                )
+        if (lower.contains("screen") && !lower.contains("screen time") && !lower.contains("brightness") &&
+            (lower.contains("samjhao") || lower.contains("explain") || lower.contains("analy") || lower.contains("padho") || lower.contains("kya hai") || lower.contains("kya dikh") || lower.contains("read"))
         ) {
             return Command(Kind.SCREEN_ANALYZE, query = raw, heard = raw)
         }
@@ -917,7 +906,18 @@ class CommandParser(private val index: AppIndex) {
         if (lower == "paste karo" || lower == "paste" || lower.contains("yahan paste karo")) {
             return Command(Kind.DEVICE_ACTION, query = "screen_paste", heard = raw)
         }
-        if (lower.contains("kya buttons") || lower.contains("buttons batao") || lower.contains("screen par kya buttons")) {
+        if (lower.contains("yeh photo kya hai") || lower.contains("ye photo kya hai") ||
+            lower.contains("screen dekho") || lower.contains("visually read") || lower.contains("photo describe")
+        ) {
+            return Command(Kind.DEVICE_ACTION, query = "screen_read_visual", heard = raw)
+        }
+        if (lower.contains("screen read") || lower.contains("read screen") || lower.contains("read my screen") ||
+            lower.contains("screen padho") || lower.contains("screen par kya hai") || lower.contains("screen par kya likha") ||
+            lower.contains("what is on my screen") || lower.contains("what's on my screen")
+        ) {
+            return Command(Kind.DEVICE_ACTION, query = "screen_read", heard = raw)
+        }
+        if (lower.contains("kya buttons") || lower.contains("buttons batao")) {
             return Command(Kind.DEVICE_ACTION, query = "screen_elements", heard = raw)
         }
 
@@ -927,24 +927,9 @@ class CommandParser(private val index: AppIndex) {
         Regex("^(?:nova\\s+)?(?:type|likh do)\\s+(.+)$").find(lower)?.let {
             return Command(Kind.DEVICE_ACTION, query = "type_text", body = it.groupValues[1].trim(), heard = raw)
         }
-        val isGalleryOrPhotoShare = (lower.contains("gallery") || lower.contains("google photos")) &&
-            (lower.contains("dhundo") || lower.contains("find") || lower.contains("select") || lower.contains("bhejo") || lower.contains("share") || lower.contains("kholo") || lower.contains("open")) ||
-            ((lower.contains("photo") || lower.contains("photos") || lower.contains("pic") || lower.contains("image")) &&
-                (lower.contains("select") || lower.contains("dhundo") || lower.contains("find") || (lower.contains("bhejo") || lower.contains("share"))) &&
-                !lower.contains("khicho") && !lower.contains("khincho") && !lower.contains("selfie"))
-        if (isGalleryOrPhotoShare) {
-            return Command(Kind.DEVICE_ACTION, query = "photo_find_share", body = raw, heard = raw)
-        }
-        if (lower.contains("selfie") || (lower.contains("front camera") && (lower.contains("photo") || lower.contains("lo") || lower.contains("khicho") || lower.contains("click")))) {
-            return Command(Kind.DEVICE_ACTION, query = "camera_selfie", heard = raw)
-        }
+        if (lower.contains("selfie")) return Command(Kind.DEVICE_ACTION, query = "camera_selfie", heard = raw)
         if (lower.contains("video record") || lower.contains("video camera")) return Command(Kind.DEVICE_ACTION, query = "camera_video", heard = raw)
-        if (lower.contains("camera kholo") || lower.contains("open camera") ||
-            lower.contains("photo khincho") || lower.contains("photo khicho") ||
-            lower.contains("photo click") || lower.contains("take photo") ||
-            lower.contains("take a photo") || lower.contains("capture photo") ||
-            lower.contains("camera se photo")
-        ) {
+        if (lower.contains("camera kholo") || lower.contains("open camera") || lower.contains("photo khincho")) {
             return Command(Kind.DEVICE_ACTION, query = "camera_photo", heard = raw)
         }
         if (lower.contains("sos flash") || lower.contains("flash blink") || lower.contains("beacon")) {
@@ -1038,28 +1023,6 @@ class CommandParser(private val index: AppIndex) {
         // Explicit "settings kholo" should still open Settings page instead of toggling
         if (lower.contains("settings") && !lower.contains("quick settings")) return null
 
-        val mentionsTv = Regex("\\b(tv|smart tv|television|mi tv|xiaomi tv|android tv|google tv)\\b").containsMatchIn(lower)
-        if (!mentionsTv && (lower.contains("connect") || lower.contains("jodo") || lower.contains("pair"))) {
-            if (lower.contains("wi-fi") || lower.contains("wifi") || lower.contains("wlan")) {
-                val ssid = raw
-                    .replace(Regex("(?i)\\b(nova|wi-fi|wifi|wlan|network|se|to|ko|mein|me|connect|pair|jodo|karo|kardo|please|plz)\\b"), " ")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                return Command(Kind.CONNECTIVITY, query = "wifi_connect", body = ssid, heard = raw)
-            }
-            if (lower.contains("bluetooth") || lower.contains("blutooth") ||
-                lower.contains("earbud") || lower.contains("earbuds") || lower.contains("buds") ||
-                lower.contains("airpod") || lower.contains("airpods") || lower.contains("neckband") ||
-                lower.contains("headphone") || lower.contains("headphones") || lower.contains("speaker")
-            ) {
-                val dev = raw
-                    .replace(Regex("(?i)\\b(nova|bluetooth|blutooth|mera|mere|meri|my|se|to|ko|mein|me|connect|pair|jodo|karo|kardo|please|plz)\\b"), " ")
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                return Command(Kind.CONNECTIVITY, query = "bluetooth_connect", body = dev, heard = raw)
-            }
-        }
-
         val wantsOff = Regex("\\b(off|band|disable|close|rok|bujha|turn off|switch off)\\b").containsMatchIn(lower)
         val wantsOn = Regex("\\b(on|chalu|enable|start|shuru|turn on|switch on)\\b").containsMatchIn(lower)
         val wantsToggle = lower.contains("toggle")
@@ -1099,9 +1062,6 @@ class CommandParser(private val index: AppIndex) {
 
         if (lower.contains("scan") || lower.contains("dhundo") || lower.contains("find tv")) {
             return Command(Kind.SMART_TV, query = "scan", heard = raw)
-        }
-        if (lower.contains("voice search") || lower.contains("tv mic") || lower.contains("voice assistant")) {
-            return Command(Kind.SMART_TV, query = "voice_search", heard = raw)
         }
         if (lower.contains("connect") || lower.contains("pair")) {
             return Command(Kind.SMART_TV, query = "connect", heard = raw)

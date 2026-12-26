@@ -318,7 +318,7 @@ object NovaOrchestrator {
         if (unifiedAutopilotKeywordRegex.containsMatchIn(l)) return true
         val hasAppOrSite = detectPlatformMention(l) != null || extractWebsiteTarget(l).isNotEmpty() ||
             Regex("\\b(spotify|youtube|instagram|whatsapp|play store|swiggy|zomato|naukri|linkedin|amazon|flipkart|phonepe)\\b").containsMatchIn(l)
-        val hasRichVerb = Regex("\\b(banao|add|follow|comment|like|apply|order|install|login|profile|book|subscribe|reply|type|write|dm|share|post|watch)\\b").containsMatchIn(l)
+        val hasRichVerb = Regex("\\b(banao|add|follow|comment|like|apply|order|install|login|profile|book|subscribe)\\b").containsMatchIn(l)
         return hasAppOrSite && hasRichVerb
     }
 
@@ -453,23 +453,6 @@ object NovaOrchestrator {
                     "Open Reels & post comments"
                 ),
                 initialSpeech = "Theek hai, $igApp khol kar profile aur reels par kaam shuru karta hoon."
-            )
-        }
-
-        // 6b) YouTube Multi-Step Video / Comment / Like / Subscribe
-        if (l.contains("youtube") && (l.contains("comment") || l.contains("like") || l.contains("subscribe") || l.contains("reply"))) {
-            val ytApp = findInstalled("YouTube") ?: "YouTube"
-            return AutopilotPlan(
-                mode = "ui_autopilot",
-                goal = clean,
-                targetApp = ytApp,
-                subGoals = listOf(
-                    "Open $ytApp",
-                    "Search target channel or video",
-                    "Open latest matching video",
-                    "Complete requested comment/like/action"
-                ),
-                initialSpeech = "Theek hai, $ytApp khol raha hoon."
             )
         }
 
@@ -751,7 +734,7 @@ object NovaOrchestrator {
                         val customUrl = Prefs.customAiBaseUrl(context)
                         val latch = CountDownLatch(1)
                         var uiOk = false
-                        var uiMsg = "Screen par poora nahi ho paya, ek baar dekh lo."
+                        var uiMsg = "Yeh step abhi complete nahi ho paya, ek baar screen dekh kar dubara bolna."
                         val heuristicPlan = buildHeuristicAutopilotPlan(goal, appIdx.apps)
                         acc.startAgent(
                             goal = goal,
@@ -777,7 +760,9 @@ object NovaOrchestrator {
                             }
                             latch.await(500, TimeUnit.MILLISECONDS)
                         }
-                        outputs.add(uiMsg)
+                        val label = appHint.ifEmpty { "" }
+                        val cleanLine = if (label.isNotBlank() && !uiMsg.contains(label, ignoreCase = true)) "$label par $uiMsg" else uiMsg
+                        outputs.add(cleanLine)
                         NovaState.recordAgentStep(step.agent.displayName, step.action, if (uiOk) "COMPLETED" else "FINISHED", uiMsg.take(120))
                     }
                 }

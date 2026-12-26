@@ -186,17 +186,13 @@ object MainAssistantAgent {
 
 object PhoneAgent {
     fun handle(context: Context, index: AppIndex, c: Command, phoneExecutor: (Command) -> String): String = when (c.kind) {
-        Kind.CONNECTIVITY -> when (c.query) {
-            "wifi_connect" -> ConnectivityControlHelper.connectWifi(context, c.body)
-            "bluetooth_connect" -> ConnectivityControlHelper.connectBluetooth(context, c.body)
-            else -> {
-                val desiredOn = when (c.body) {
-                    "on" -> true
-                    "off" -> false
-                    else -> null
-                }
-                ConnectivityControlHelper.toggle(context, c.query, desiredOn)
+        Kind.CONNECTIVITY -> {
+            val desiredOn = when (c.body) {
+                "on" -> true
+                "off" -> false
+                else -> null
             }
+            ConnectivityControlHelper.toggle(context, c.query, desiredOn)
         }
         Kind.DEVICE_ACTION -> UltimatePowerHelper.executeDeviceAction(context, index, c.query, c.body)
         Kind.FLASHLIGHT -> PhoneControlHelper.setFlashlight(context, c.query != "off")

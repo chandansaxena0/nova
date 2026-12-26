@@ -152,8 +152,7 @@ object SensitiveActionGuard {
     fun evaluateAutopilotScreen(
         packageName: String,
         screenTitle: String = "",
-        screenText: String = "",
-        allowInteractiveLoginPassword: Boolean = false
+        screenText: String = ""
     ): ScreenSafetyDecision {
         val pkg = packageName.trim().lowercase(Locale.ROOT)
         val combined = "$screenTitle\n$screenText".lowercase(Locale.ROOT)
@@ -181,15 +180,8 @@ object SensitiveActionGuard {
             return ScreenSafetyDecision(AutopilotScreenRisk.SAFE, "App store browse/install screen allowed")
         }
 
-        val isWifiSettingsScreen = (pkg.contains("settings") || pkg.contains("networkmanager")) &&
-            (combined.contains("wi-fi") || combined.contains("wifi") || combined.contains("wlan") || combined.contains("wpa"))
-        val interactiveOnlyPassword = setOf("enter password", "current password", "confirm password")
-
         for (kw in CREDENTIAL_PIN_SCREEN_PATTERNS) {
             if (combined.contains(kw)) {
-                if (kw in interactiveOnlyPassword && (isWifiSettingsScreen || allowInteractiveLoginPassword)) {
-                    continue
-                }
                 return ScreenSafetyDecision(
                     risk = AutopilotScreenRisk.SENSITIVE_CREDENTIAL_STOP,
                     reason = "Sensitive credential/PIN screen matched '$kw'.",

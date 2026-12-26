@@ -134,6 +134,16 @@ object UltimatePowerHelper {
             "screen_select_all" -> runAcc("Saara text select kar diya hai.") { it.selectAllText() }
             "screen_copy" -> runAcc("Text copy kar diya hai.") { it.copySelectedText() }
             "screen_paste" -> runAcc("Clipboard se paste kar diya hai.") { it.pasteFromClipboard() }
+            "screen_read_visual" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Screen dekhne ke liye Settings mein Nova Accessibility ON karo."
+                acc.readScreenAloud(context, preferVision = true)
+            }
+            "screen_read" -> {
+                val acc = NovaAccessibility.instance
+                    ?: return "Screen padhne ke liye Settings mein Nova Accessibility ON karo."
+                acc.readScreenAloud(context, preferVision = false)
+            }
             "screen_elements" -> {
                 val acc = NovaAccessibility.instance
                     ?: return "Screen ke buttons dekhne ke liye Settings me Nova Accessibility enable karo."
@@ -141,45 +151,11 @@ object UltimatePowerHelper {
             }
 
 
-            "photo_find_share" -> {
-                val acc = NovaAccessibility.instance
-                val galleryApp = index.byPackage("com.vivo.gallery")
-                    ?: index.byPackage("com.google.android.apps.photos")
-                    ?: index.bestMatch("gallery")?.first
-                    ?: index.bestMatch("photos")?.first
-                val key = Prefs.activeKey(context)
-                if (acc != null && key.isNotEmpty() && PhoneInfoHelper.isOnline(context)) {
-                    acc.startAgent(
-                        goal = "$arg. Open Gallery/Google Photos, search or locate the requested photo, select it, and share/send it to the requested app or contact cleanly.",
-                        key = key,
-                        model = Prefs.activeModel(context),
-                        provider = Prefs.aiProvider(context),
-                        customBaseUrl = Prefs.customAiBaseUrl(context),
-                        initialAppHint = galleryApp?.label ?: "Gallery",
-                        initialSpeech = "Gallery mein photo dhundh raha hoon"
-                    )
-                    "Gallery mein photo dhundh kar share kar raha hoon."
-                } else if (galleryApp != null) {
-                    val launch = context.packageManager.getLaunchIntentForPackage(galleryApp.pkg)
-                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    if (launch != null) launchIntent(context, launch, "${galleryApp.label} khol diya hai.")
-                    else "Gallery app nahi khul paya."
-                } else {
-                    "Gallery ya Photos app phone par nahi mila."
-                }
-            }
-            "camera_photo" -> {
-                val res = launchIntent(
-                    context,
-                    Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    "Camera khol diya hai."
-                )
-                val acc = NovaAccessibility.instance
-                if (acc != null && !res.contains("nahi")) {
-                    acc.captureCameraShutter(settleDelayMs = 1200L)
-                    "Camera khol diya hai, photo click kar raha hoon."
-                } else res
-            }
+            "camera_photo" -> launchIntent(
+                context,
+                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                "Camera khol diya hai."
+            )
             "camera_selfie" -> {
                 val i = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
                     putExtra("android.intent.extras.CAMERA_FACING", 1)
@@ -187,12 +163,7 @@ object UltimatePowerHelper {
                     putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                val res = launchIntent(context, i, "Selfie camera khol diya hai.")
-                val acc = NovaAccessibility.instance
-                if (acc != null && !res.contains("nahi")) {
-                    acc.captureCameraShutter(settleDelayMs = 1200L)
-                    "Selfie camera khol diya hai, photo click kar raha hoon."
-                } else res
+                launchIntent(context, i, "Selfie camera khol diya hai.")
             }
             "camera_video" -> launchIntent(
                 context,

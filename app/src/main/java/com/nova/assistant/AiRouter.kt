@@ -160,17 +160,21 @@ object AiRouter {
         val lower = clean.lowercase(Locale.ROOT)
         return when (task) {
             AiTaskType.VISION -> when (provider) {
-                OpenAiCompat.GEMINI -> if (lower.contains("hydrogen")) GeminiClient.DEFAULT_MODEL else clean
+                OpenAiCompat.GEMINI -> if (lower.contains("flash-lite")) GeminiClient.DEFAULT_MODEL else clean
                 OpenAiCompat.GROQ -> if (lower.contains("vision") || lower.contains("scout") || lower.contains("maverick")) clean
                 else "meta-llama/llama-4-scout-17b-16e-instruct"
                 OpenAiCompat.OPENAI -> if (lower.startsWith("o1") || lower.startsWith("o3")) OpenAiCompat.OPENAI_DEFAULT_MODEL else clean
                 else -> clean
             }
-            AiTaskType.REASONING, AiTaskType.RESEARCH, AiTaskType.GENERAL_CHAT -> when (provider) {
-                OpenAiCompat.GEMINI -> if (lower.contains("hydrogen")) GeminiClient.DEFAULT_MODEL else clean
+            AiTaskType.REASONING, AiTaskType.RESEARCH -> when (provider) {
+                OpenAiCompat.GEMINI -> if (lower.contains("flash-lite")) GeminiClient.DEFAULT_MODEL else clean
                 else -> clean
             }
-            else -> if (provider == OpenAiCompat.GEMINI && lower.contains("hydrogen")) GeminiClient.DEFAULT_MODEL else clean
+            AiTaskType.GENERAL_CHAT -> when (provider) {
+                OpenAiCompat.GEMINI -> if (lower.contains("flash-lite")) GeminiClient.DEFAULT_MODEL else clean
+                else -> clean
+            }
+            else -> clean
         }
     }
 

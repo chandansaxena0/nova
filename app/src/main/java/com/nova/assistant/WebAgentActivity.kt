@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import android.os.Bundle
+import android.view.MotionEvent
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -773,5 +774,12 @@ Output ONLY valid JSON.
         agentCancelled.set(true)
         runCatching { webView.destroy() }
         super.onDestroy()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            AuraTapBurstOverlay.install(this).spawnBurstRaw(ev.rawX, ev.rawY)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 }

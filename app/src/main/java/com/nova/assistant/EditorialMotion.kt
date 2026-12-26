@@ -58,8 +58,8 @@ object EditorialMotion {
                     animX.spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
                     animY.spring.stiffness = SpringForce.STIFFNESS_HIGH
                     animY.spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
-                    animX.animateToFinalPosition(0.94f)
-                    animY.animateToFinalPosition(0.94f)
+                    animX.animateToFinalPosition(0.935f)
+                    animY.animateToFinalPosition(0.935f)
                     val doHaptic = hapticsEnabled?.invoke() ?: Prefs.tactileHaptics(v.context)
                     if (doHaptic) {
                         val flag = if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.KEYBOARD_PRESS else HapticFeedbackConstants.KEYBOARD_TAP
@@ -204,5 +204,38 @@ object EditorialMotion {
         } else {
             thumb.translationX = targetTx
         }
+    }
+
+    /** Smooth spring accordion expand/collapse + chevron rotation for Control drawers. */
+    fun animateAccordion(body: View?, chevron: View?, expand: Boolean) {
+        if (body == null) return
+        body.animate().cancel()
+        if (expand) {
+            body.visibility = View.VISIBLE
+            body.alpha = 0f
+            body.translationY = -10f
+            body.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(springEase)
+                .start()
+        } else {
+            body.animate()
+                .alpha(0f)
+                .translationY(-8f)
+                .setDuration(170L)
+                .setInterpolator(springEase)
+                .withEndAction {
+                    body.visibility = View.GONE
+                    body.translationY = 0f
+                }
+                .start()
+        }
+        chevron?.animate()
+            ?.rotation(if (expand) 90f else 0f)
+            ?.setDuration(220L)
+            ?.setInterpolator(springEase)
+            ?.start()
     }
 }

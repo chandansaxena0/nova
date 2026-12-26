@@ -97,14 +97,13 @@ class FloatingOrbService : Service() {
             detail: String = "",
             durationMs: Long = 10_000L
         ) {
-            val rawCombined = title.trim().ifEmpty { detail.trim() }
-            val clean = SingleLineSubtitleSplitter.sanitizeSubtitleLine(rawCombined)
-            if (clean != null && Prefs.singleLineSubtitlesEnabled(context)) {
-                NovaState.postBubble(clean, "", durationMs)
+            val combined = title.trim().ifEmpty { detail.trim() }
+            if (combined.isNotEmpty() && Prefs.singleLineSubtitlesEnabled(context)) {
+                NovaState.postBubble(combined, "", durationMs)
                 mainHandler.post {
-                    activeInstance?.captionPill?.showOneLineSequence(clean)
+                    activeInstance?.captionPill?.showOneLineSequence(combined)
                 }
-            } else if (rawCombined.isEmpty()) {
+            } else {
                 NovaState.clearBubble()
             }
             syncState(context)
@@ -161,9 +160,7 @@ class FloatingOrbService : Service() {
         }
 
         fun hideCursor() {
-            mainHandler.post {
-                activeInstance?.cursorView?.hide()
-            }
+            activeInstance?.cursorView?.hide()
         }
     }
 
@@ -439,21 +436,13 @@ class FloatingOrbService : Service() {
 
     private fun handleCompanionTap() {
         val autopilotOn = NovaState.autopilotActive || NovaAccessibility.agentRunning || NovaState.taskRunning
-        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (autopilotOn) {
-            stopAllAutopilotImmediately(stopLiveControl = false)
+            stopAllAutopilotImmediately()
             captionPill?.showImmediateSingleLine("Ruk gaya — bolo kya karna hai?", 1900L)
-            if (hasMic && !Prefs.privacyPaused(this)) {
-                runCatching {
-                    ContextCompat.startForegroundService(
-                        this,
-                        Intent(this, ListenService::class.java).setAction(ListenService.ACTION_INTERRUPT_AND_LISTEN)
-                    )
-                }
-            }
             return
         }
 
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (hasMic && !Prefs.privacyPaused(this)) {
             if (NovaState.liveControlActive || NovaState.mode == ListenMode.COMMAND_LISTENING) {
                 runCatching {
@@ -751,12 +740,12 @@ class FloatingOrbService : Service() {
         runCatching { sr.startListening(intent) }
     }
 
-    private fun stopAllAutopilotImmediately(stopLiveControl: Boolean = true) {
+    private fun stopAllAutopilotImmediately() {
         val cb = NovaState.onBubbleStop
         NovaAccessibility.instance?.stopAgent()
         NovaOrchestrator.cancelAutonomousRun()
         AiRouter.cancelActiveRequest()
-        if (stopLiveControl && NovaState.liveControlActive) {
+        if (NovaState.liveControlActive) {
             NovaState.setLiveControl(false, false)
             Prefs.setLiveHandsFreeMode(this, false)
             runCatching { startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_LIVE_CONTROL)) }
@@ -794,18 +783,22 @@ class FloatingOrbService : Service() {
             }
             companionView?.setCompanionMode(cMode)
 
-            // 3. Strictly 1-Line-at-a-Time Kinetic Subtitle Feed (ZERO debug noise like "Thinking" or "Autopilot Update")
+            // 3. Strictly 1-Line-at-a-Time Kinetic Subtitle Feed (ZERO multi-line bubble, ZERO top banner)
             val subtitlesOn = Prefs.singleLineSubtitlesEnabled(this)
             if (subtitlesOn) {
+                val activeStep = NovaState.autopilotActionLabel.trim()
                 val bubbleLine = if (NovaState.onBubbleConfirm == null && System.currentTimeMillis() < NovaState.liveBubbleExpiresAtMs) {
-                    SingleLineSubtitleSplitter.sanitizeSubtitleLine(NovaState.liveBubbleTitle).orEmpty()
+                    NovaState.liveBubbleTitle.trim()
                 } else ""
                 val summaryLine = if (NovaState.summaryCardVisible && System.currentTimeMillis() < NovaState.summaryCardExpiresAtMs) {
-                    val rawSummary = NovaState.summaryCardTitle.trim().ifEmpty { NovaState.summaryCardBody.trim() }
-                    SingleLineSubtitleSplitter.sanitizeSubtitleLine(rawSummary).orEmpty()
+                    NovaState.summaryCardTitle.trim().ifEmpty { NovaState.summaryCardBody.trim() }
                 } else ""
 
                 when {
+                    activeStep.isNotEmpty() && activeStep != lastSubtitleFed -> {
+                        lastSubtitleFed = activeStep
+                        captionPill?.showOneLineSequence(activeStep)
+                    }
                     bubbleLine.isNotEmpty() && bubbleLine != lastSubtitleFed -> {
                         lastSubtitleFed = bubbleLine
                         captionPill?.showOneLineSequence(bubbleLine)
@@ -815,11 +808,8 @@ class FloatingOrbService : Service() {
                         captionPill?.showOneLineSequence(summaryLine)
                         NovaState.clearSummaryCard()
                     }
-                    isListening && lastSubtitleFed.isEmpty() && !autopilotOn -> {
+                    isListening && lastSubtitleFed.isEmpty() -> {
                         captionPill?.showImmediateSingleLine("Haan bolo, sun raha hoon...", 2400L)
-                    }
-                    !autopilotOn && !isListening && !isSpeaking && bubbleLine.isEmpty() && summaryLine.isEmpty() -> {
-                        lastSubtitleFed = ""
                     }
                 }
             } else {
@@ -842,7 +832,6 @@ class FloatingOrbService : Service() {
                     confirmCard?.visibility = View.GONE
                     inputTitleTv?.text = when (NovaState.autopilotWaitingInputType) {
                         "otp" -> "OTP Required — Autopilot Paused"
-                        "password" -> "Password Required — Autopilot Paused"
                         "confirm" -> "Confirmation Required"
                         else -> "User Input Required"
                     }
@@ -850,10 +839,10 @@ class FloatingOrbService : Service() {
                     if (lastInputPromptRendered != promptTxt) {
                         lastInputPromptRendered = promptTxt
                         inputEditText?.setText("")
-                        inputEditText?.inputType = when (NovaState.autopilotWaitingInputType) {
-                            "otp" -> InputType.TYPE_CLASS_NUMBER
-                            "password" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                            else -> InputType.TYPE_CLASS_TEXT
+                        inputEditText?.inputType = if (NovaState.autopilotWaitingInputType == "otp") {
+                            InputType.TYPE_CLASS_NUMBER
+                        } else {
+                            InputType.TYPE_CLASS_TEXT
                         }
                     }
                     val wantFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN

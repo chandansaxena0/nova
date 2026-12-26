@@ -26,6 +26,7 @@ import android.speech.tts.TextToSpeech
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -294,6 +295,7 @@ class MainActivity : AppCompatActivity() {
 
         bindAllViews()
         setupEditorialMotionAndActions()
+        setupAuraOsControls()
         setupBackNavigation()
         restorePersistentAiContext()
         refreshActiveScreen()
@@ -321,6 +323,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             showScreenImmediate(Screen.HOME)
         }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            findViewById<AuraTapBurstOverlay>(R.id.auraTapBurstOverlay)?.spawnBurstRaw(ev.rawX, ev.rawY)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -561,6 +570,9 @@ class MainActivity : AppCompatActivity() {
         val inView = screenView(target)
         currentScreen = target
         EditorialMotion.transitionScreens(outView, inView, forward)
+        val enteringVoice = (target == Screen.VOICE)
+        findViewById<EdgeGlowView>(R.id.voiceEdgeGlow)?.setGlowActive(enteringVoice)
+        findViewById<AuraPlasmaOrbView>(R.id.voicePlasmaOrb)?.setListeningActive(enteringVoice)
 
         when (target) {
             Screen.HOME -> refreshHomeUi()
@@ -895,15 +907,10 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.rowBatterySetup).setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("Vivo T3 / OriginOS 6 Keep-Alive Checklist")
+                .setTitle("Vivo / Xiaomi Background Guide")
                 .setMessage(NovaDiagnostics.vivoSetupInstructions())
-                .setPositiveButton("1-Tap Keep-Alive Settings") { _, _ ->
+                .setPositiveButton("Open Settings") { _, _ ->
                     Toast.makeText(this, NovaDiagnostics.openOemBackgroundSettings(this), Toast.LENGTH_LONG).show()
-                }
-                .setNeutralButton("Battery Unrestricted") { _, _ ->
-                    runCatching {
-                        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-                    }
                 }
                 .setNegativeButton("Close", null)
                 .show()
@@ -1055,15 +1062,8 @@ class MainActivity : AppCompatActivity() {
                 Manifest.permission.CALL_PHONE,
                 Manifest.permission.SEND_SMS
             ).forEach { if (!granted(it)) need += it }
-            if (Build.VERSION.SDK_INT >= 33) {
-                if (!granted(Manifest.permission.POST_NOTIFICATIONS)) need += Manifest.permission.POST_NOTIFICATIONS
-                if (!granted(Manifest.permission.READ_MEDIA_IMAGES)) need += Manifest.permission.READ_MEDIA_IMAGES
-            } else {
-                if (!granted(Manifest.permission.READ_EXTERNAL_STORAGE)) need += Manifest.permission.READ_EXTERNAL_STORAGE
-            }
-            if (Build.VERSION.SDK_INT >= 31) {
-                if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) need += Manifest.permission.BLUETOOTH_CONNECT
-                if (!granted(Manifest.permission.BLUETOOTH_SCAN)) need += Manifest.permission.BLUETOOTH_SCAN
+            if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+                need += Manifest.permission.POST_NOTIFICATIONS
             }
             if (need.isNotEmpty()) {
                 extraPermsLauncher.launch(need.toTypedArray())
@@ -1150,7 +1150,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {
-                    NovaState.lastMicRms = ((rmsdB.coerceIn(0f, 12f) / 12f) * 1400f).toInt()
+                    val normRms = (rmsdB.coerceIn(0f, 12f) / 12f)
+                    NovaState.lastMicRms = (normRms * 1400f).toInt()
+                    findViewById<AuraPlasmaOrbView>(R.id.voicePlasmaOrb)?.setVoiceLevel(normRms)
+                    findViewById<AuraPlasmaOrbView>(R.id.homePlasmaOrb)?.setVoiceLevel(normRms)
                 }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
@@ -1282,7 +1285,7 @@ class MainActivity : AppCompatActivity() {
         val repair = VoiceIntentRepair.repair(preClean, index.apps, Contacts.listDisplayNames(this))
         val hinglish = repair.repaired.ifBlank { preClean }
         if (repair.badgeText.isNotBlank()) {
-            FloatingOrbService.postBubble(this, hinglish, "", 4500L)
+            FloatingOrbService.postBubble(this, repair.badgeText, hinglish, 4500L)
         }
         AiRouter.resetCancellation()
 
@@ -1300,6 +1303,11 @@ class MainActivity : AppCompatActivity() {
                 appendAssistantReply(fcReply, "Study Coach", speak = isVoice)
                 return
             }
+        }
+        val routineRes = AuraRoutineEngine.tryHandleRoutine(this, hinglish)
+        if (routineRes.handled) {
+            appendAssistantReply(routineRes.reply, "Aura Routine", speak = isVoice)
+            return
         }
         if (InterviewVivaManager.active) {
             val placeholder = addStreamingAssistantPlaceholder("Interview Coach")
@@ -1512,10 +1520,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun finalizeStreamingBubble(msg: ThreadMessage, finalReply: String, speak: Boolean) {
-        updateMessageTextById(msg.id, finalReply)
+        val cleanReply = if (Prefs.humanPersonaEnabled(this)) HumanPersonaEngine.humanizeReply(finalReply) else finalReply
+        updateMessageTextById(msg.id, cleanReply)
         NovaAppWidgetProvider.requestUpdate(this)
         if (speak && !ListenService.running) {
-            localTts?.speak(MarkdownFormatter.stripForSpeech(finalReply), TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
+            localTts?.speak(MarkdownFormatter.stripForSpeech(cleanReply), TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
         }
     }
 
@@ -1592,11 +1601,16 @@ class MainActivity : AppCompatActivity() {
             in 12..16 -> "Good afternoon"
             else -> "Good evening"
         }
-        val name = Prefs.userName(this)
-        homeGreetingText.text = if (name.isNotEmpty()) "$tod,\n$name." else "$tod,\nChandan."
+        homeGreetingText.text = HumanPersonaEngine.homeGreeting(this)
 
         val p = Prefs.aiProvider(this)
-        homeActiveModelPill.text = if (!PhoneInfoHelper.isOnline(this)) "Offline Engine" else Prefs.aiModel(this, p).ifEmpty { OpenAiCompat.label(p) }
+        val rawModel = Prefs.aiModel(this, p).ifEmpty { OpenAiCompat.label(p) }
+        homeActiveModelPill.text = when {
+            !PhoneInfoHelper.isOnline(this) -> "Offline"
+            rawModel.contains("3.5-flash-lite", ignoreCase = true) -> "3.5-lite"
+            rawModel.contains("2.5-flash", ignoreCase = true) -> "2.5-flash"
+            else -> rawModel.take(14)
+        }
         refreshCraftHomeTiles(animate = false)
     }
 
@@ -1674,7 +1688,10 @@ class MainActivity : AppCompatActivity() {
             trulyRunning -> "Wake ready"
             else -> "Voice ready"
         }
-        homeWaveform.updateFromState(if (trulyRunning) NovaState.mode else ListenMode.WAKE_LISTENING)
+        val effectiveMode = if (trulyRunning) NovaState.mode else ListenMode.WAKE_LISTENING
+        homeWaveform.updateFromState(effectiveMode)
+        findViewById<AuraPlasmaOrbView>(R.id.homePlasmaOrb)?.setMode(effectiveMode)
+        findViewById<AuraPlasmaOrbView>(R.id.voicePlasmaOrb)?.setMode(if (currentScreen == Screen.VOICE) ListenMode.COMMAND_LISTENING else effectiveMode)
         findViewById<NovaCompanionView>(R.id.homeCompanionSprite)?.setCompanionMode(
             when {
                 NovaState.mode == ListenMode.COMMAND_LISTENING -> NovaCompanionView.CompanionMode.LISTENING
@@ -2360,4 +2377,86 @@ class MainActivity : AppCompatActivity() {
 
     private fun granted(p: String): Boolean =
         ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+
+    /** Nova v26.0 Aura OS — Plasma Orb, Quick Chips, Theme Toggle & 4 Calm Control Accordion Drawers. */
+    private fun setupAuraOsControls() {
+        // Centerpiece Liquid Plasma Orb -> Full-Screen Immersive Voice Mode
+        findViewById<AuraPlasmaOrbView>(R.id.homePlasmaOrb)?.let { orb ->
+            EditorialMotion.attachSpringPress(orb)
+            orb.setOnClickListener {
+                EditorialMotion.animateSquashBounce(orb)
+                openVoiceListening(Screen.HOME)
+            }
+        }
+
+        // Top-bar 1-tap Obsidian Aura Dark <-> Frost Minimal Light toggle
+        findViewById<View>(R.id.btnHomeThemeToggle)?.let { btn ->
+            EditorialMotion.attachSpringPress(btn)
+            btn.setOnClickListener {
+                val next = if (Prefs.themeMode(this) == Prefs.THEME_DARK) Prefs.THEME_LIGHT else Prefs.THEME_DARK
+                Prefs.setThemeMode(this, next)
+                recreate()
+            }
+        }
+
+        // 3 Calm Quick Chips
+        findViewById<View>(R.id.chipQuickYoutube)?.let { chip ->
+            EditorialMotion.attachSpringPress(chip)
+            chip.setOnClickListener { executeCommand("YouTube kholo", isVoice = false) }
+        }
+        findViewById<View>(R.id.chipQuickScreenRead)?.let { chip ->
+            EditorialMotion.attachSpringPress(chip)
+            chip.setOnClickListener { executeCommand("Screen pe kya hai padho", isVoice = false) }
+        }
+        findViewById<View>(R.id.chipQuickCursorDemo)?.let { chip ->
+            EditorialMotion.attachSpringPress(chip)
+            chip.setOnClickListener {
+                val yt = findViewById<View>(R.id.chipQuickYoutube) ?: chip
+                val loc = IntArray(2)
+                yt.getLocationOnScreen(loc)
+                val cx = loc[0] + yt.width / 2f
+                val cy = loc[1] + yt.height / 2f
+                findViewById<AuraTapBurstOverlay>(R.id.auraTapBurstOverlay)?.spawnBurstRaw(cx, cy)
+                EditorialMotion.animateSquashBounce(yt)
+                findViewById<TextView>(R.id.homeSingleLineSub)?.text = "Aura Plasma Cursor locked • 120Hz tap burst active"
+            }
+        }
+
+        // 4 Calm Control Accordion Drawers (1 open at a time)
+        val drawers = listOf(
+            Triple(R.id.drawerBrainHeader, R.id.drawerBrainBody, R.id.drawerBrainChevron),
+            Triple(R.id.drawerVoiceHeader, R.id.drawerVoiceBody, R.id.drawerVoiceChevron),
+            Triple(R.id.drawerStudiosHeader, R.id.drawerStudiosBody, R.id.drawerStudiosChevron),
+            Triple(R.id.drawerLabsHeader, R.id.drawerLabsBody, R.id.drawerLabsChevron)
+        )
+        drawers.forEachIndexed { idx, (hId, bId, _) ->
+            val header = findViewById<View>(hId) ?: return@forEachIndexed
+            EditorialMotion.attachSpringPress(header)
+            header.setOnClickListener {
+                val targetBody = findViewById<View>(bId) ?: return@setOnClickListener
+                val shouldExpand = targetBody.visibility != View.VISIBLE
+                drawers.forEachIndexed { j, (_, bodyId, chevId) ->
+                    val b = findViewById<View>(bodyId)
+                    val c = findViewById<View>(chevId)
+                    val openThis = (j == idx) && shouldExpand
+                    EditorialMotion.animateAccordion(b, c, openThis)
+                }
+            }
+        }
+
+        // Companion quick selector inside Control Drawer 1
+        listOf(
+            R.id.ctrlCharKibo to "kibo",
+            R.id.ctrlCharMochi to "mochi",
+            R.id.ctrlCharSora to "sora"
+        ).forEach { (id, style) ->
+            findViewById<View>(id)?.let { v ->
+                EditorialMotion.attachSpringPress(v)
+                v.setOnClickListener {
+                    selectHomeCompanionCharacter(style)
+                    Toast.makeText(this, "Companion: ${style.replaceFirstChar { it.uppercase() }}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 }

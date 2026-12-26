@@ -31,14 +31,14 @@ class EdgeGlowView @JvmOverloads constructor(
     private val shaderMatrix = Matrix()
     private var gradient: SweepGradient? = null
 
-    // Approved Nova Craft Palette: warm vermilion / terracotta contour (zero neon AI slop)
+    // Nova v26.0 Aura OS: Vivo T3 5G Neon Bezel Edge Glow (Indigo -> Cyan -> Rose)
     private val colors = intArrayOf(
-        0xFFD94E28.toInt(),
-        0xFFE85D35.toInt(),
-        0xFFF08A65.toInt(),
-        0xFFC4421F.toInt(),
-        0xFFE85D35.toInt(),
-        0xFFD94E28.toInt()
+        0xFF6366F1.toInt(),
+        0xFF06B6D4.toInt(),
+        0xFFF43F5E.toInt(),
+        0xFF818CF8.toInt(),
+        0xFF22D3EE.toInt(),
+        0xFF6366F1.toInt()
     )
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -47,10 +47,10 @@ class EdgeGlowView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
 
-    // Razor-thin 2.5dp craft contour + subtle 4.5dp soft halo
+    // Dual-pass Aura Neon Bezel Glow: soft 9dp bloom + crisp 3.2dp perimeter contour
     private val glowPasses = arrayOf(
-        4.5f to 0.16f,
-        2.5f to 0.82f
+        9.0f to 0.24f,
+        3.2f to 0.90f
     )
 
     fun setGlowActive(enable: Boolean) {

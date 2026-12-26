@@ -22,14 +22,13 @@ object GeminiClient {
     const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     const val FAST_MODEL = "gemini-3.5-flash-lite"
     val FALLBACK_MODELS = listOf(
-        "gemini-3.5-flash-lite",
+        "gemini-4-hydrogen",
         "gemini-3.8-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-3.6-flash",
-        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
         "gemini-2.5-flash",
         "gemini-2.5-pro"
     )
+
     private val workingModelByKey = ConcurrentHashMap<Int, String>()
     private val discoveredModelsByKey = ConcurrentHashMap<Int, List<String>>()
 
@@ -67,6 +66,81 @@ object GeminiClient {
         }
     }
 
+    /**
+     * Crafts a single warm, casual, genuinely human-like WhatsApp reply in Roman Hinglish
+     * based on the user's spoken instruction (zero robotic prefixes or AI disclaimers).
+     */
+    fun craftHumanWhatsAppReply(
+        context: Context,
+        sender: String,
+        incomingMessage: String,
+        userSpokenAnswer: String
+    ): String {
+        val cleanAnswer = HinglishConverter.toHinglish(userSpokenAnswer).trim()
+        if (cleanAnswer.isBlank()) return ""
+        val sys = """
+You are writing a short WhatsApp reply AS THE USER to their friend/contact.
+Rules:
+1. Sound 100% like a real Indian person texting casually on WhatsApp in natural Roman Hinglish (matching the user's tone).
+2. NEVER add "[Nova Auto-Reply]", "AI", "assistant", quotes, or any robotic prefix.
+3. Keep it short (4 to 18 words), natural, warm, and faithful to exactly what the user said.
+4. Output ONLY the exact message text to send, nothing else.
+""".trimIndent()
+        val recentThread = NovaState.recentWhatsAppContextFor(sender)
+        val prompt = buildString {
+            append("Contact: ").append(HinglishConverter.toHinglish(sender)).append('\n')
+            if (recentThread.size > 1) {
+                append("Recent messages from them (oldest to newest):\n")
+                recentThread.forEach { m -> append("- ").append(HinglishConverter.toHinglish(m)).append('\n') }
+            } else {
+                append("Their WhatsApp message: ").append(HinglishConverter.toHinglish(incomingMessage)).append('\n')
+            }
+            append("User told me to reply: ").append(cleanAnswer)
+        }
+        val ai = if (PhoneInfoHelper.isOnline(context) && Prefs.hasAi(context)) {
+            runCatching {
+                askWithAgentPrompt(context, sys, prompt, keepContext = false, maxTokens = 80)
+            }.getOrDefault("")
+        } else ""
+        val cleaned = ai
+            .replace(Regex("""^["'`]+|["'`]+$"""), "")
+            .replace(Regex("""(?i)^\[?nova\s*auto[- ]?reply\]?:?\s*"""), "")
+            .trim()
+        return if (cleaned.isBlank() || cleaned.startsWith("Gemini error", true) || cleaned.startsWith("OpenRouter error", true) || cleaned.startsWith("No AI key", true)) {
+            cleanAnswer
+        } else {
+            cleaned
+        }
+    }
+
+    /**
+     * Uses Vision (gemini-4-hydrogen) to visually describe what is on the live phone screen
+     * (photos, reels, memes, charts, or sparse UI) in natural spoken Hinglish.
+     */
+    fun describeScreenWithVision(
+        context: Context,
+        base64Jpeg: String,
+        sparseScreenText: String = ""
+    ): String {
+        val key = Prefs.geminiKey(context).trim()
+        if (key.isBlank() || base64Jpeg.isBlank()) return ""
+        val model = Prefs.geminiModel(context).ifBlank { DEFAULT_MODEL }
+        val promptText = buildString {
+            append("You are Nova looking at the user's live Android phone screen. Describe what is visible on this screen in 1 to 3 crisp, natural Roman Hinglish sentences (no markdown, no node IDs). Mention photos, videos, chats, or main buttons naturally.")
+            if (sparseScreenText.isNotBlank()) {
+                append("\nAccessibility hint:\n").append(sparseScreenText.take(1200))
+            }
+        }
+        val parts = JSONArray()
+            .put(JSONObject().put("text", promptText))
+            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", base64Jpeg)))
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+            .put("generationConfig", generationConfig(model, 0.2, 220, jsonMode = false, thinkingLevel = "LOW"))
+        val resp = runCatching { postWithRetry(key, model, body) }.getOrNull() ?: return ""
+        return HinglishConverter.toHinglish(extractText(resp)).trim()
+    }
+
     fun clearChatHistory() {
         synchronized(chatHistory) { chatHistory.clear() }
     }
@@ -91,35 +165,29 @@ object GeminiClient {
         return low.contains("gemini-4")
     }
 
-    private fun supportsZeroThinkingBudget(model: String): Boolean {
-        val low = model.lowercase(Locale.ROOT)
-        if (isGemini4ReasoningModel(low) || low.contains("pro")) return false
-        return low.contains("2.5") || low.contains("3.5") || low.contains("3.6") ||
-            low.contains("3.8") || low.contains("3.1") || low.contains("flash-lite") || low.contains("flash")
-    }
-
     fun buildGenerationConfig(
         model: String,
         temp: Double,
         maxTokens: Int,
         jsonMode: Boolean = false,
-        thinkingLevel: String = "LOW"
+        thinkingLevel: String = "MEDIUM"
     ): JSONObject {
         val low = model.lowercase(Locale.ROOT)
         val isGemini4 = isGemini4ReasoningModel(low)
-        val isZeroBudgetFlash = supportsZeroThinkingBudget(low)
+        val is25NonPro = low.contains("2.5") && !low.contains("pro")
         val cfg = JSONObject()
         if (isGemini4) {
+            // Gemini 4 Hydrogen uses thinkingLevel (LOW|MEDIUM|HIGH|XHIGH) and omits temperature/topP/topK
             val safeLevel = when (thinkingLevel.uppercase(Locale.ROOT)) {
                 "LOW", "MEDIUM", "HIGH", "XHIGH" -> thinkingLevel.uppercase(Locale.ROOT)
-                else -> "LOW"
+                else -> "MEDIUM"
             }
             cfg.put("maxOutputTokens", maxOf(maxTokens, 2048))
             cfg.put("thinkingConfig", JSONObject().put("thinkingLevel", safeLevel))
         } else {
             cfg.put("temperature", temp)
-            cfg.put("maxOutputTokens", if (isZeroBudgetFlash) maxTokens else maxOf(maxTokens, 1536))
-            if (isZeroBudgetFlash) {
+            cfg.put("maxOutputTokens", if (is25NonPro) maxTokens else maxOf(maxTokens, 1536))
+            if (is25NonPro) {
                 cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             }
         }
@@ -132,7 +200,7 @@ object GeminiClient {
         temp: Double,
         maxTokens: Int,
         jsonMode: Boolean = false,
-        thinkingLevel: String = "LOW"
+        thinkingLevel: String = "MEDIUM"
     ): JSONObject = buildGenerationConfig(model, temp, maxTokens, jsonMode, thinkingLevel)
 
     private fun adaptBodyForModel(body: JSONObject, targetModel: String): JSONObject {
@@ -140,17 +208,17 @@ object GeminiClient {
         val cfg = copy.optJSONObject("generationConfig") ?: return copy
         val low = targetModel.lowercase(Locale.ROOT)
         val isGemini4 = isGemini4ReasoningModel(low)
-        val isZeroBudgetFlash = supportsZeroThinkingBudget(low)
+        val is25NonPro = low.contains("2.5") && !low.contains("pro")
         if (isGemini4) {
             cfg.remove("temperature")
             cfg.remove("topP")
             cfg.remove("topK")
             val curThinking = cfg.optJSONObject("thinkingConfig")
-            val level = curThinking?.optString("thinkingLevel")?.takeIf { it.isNotBlank() } ?: "LOW"
+            val level = curThinking?.optString("thinkingLevel")?.takeIf { it.isNotBlank() } ?: "MEDIUM"
             cfg.put("thinkingConfig", JSONObject().put("thinkingLevel", level))
             val curMax = cfg.optInt("maxOutputTokens", 2048)
             if (curMax < 2048) cfg.put("maxOutputTokens", 2048)
-        } else if (isZeroBudgetFlash) {
+        } else if (is25NonPro) {
             cfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
             if (!cfg.has("temperature")) cfg.put("temperature", 0.4)
         } else {
@@ -164,7 +232,7 @@ object GeminiClient {
 
     /**
      * Pure-JVM parser for `GET /v1beta/models` response.
-     * Keeps active `generateContent` Gemini text/multimodal models and prioritizes `gemini-3.5-flash-lite` -> `gemini-3.8-flash` -> `gemini-2.5-flash-lite`.
+     * Keeps active `generateContent` Gemini text/multimodal models and prioritizes newest Flash/Flash-Lite variants.
      */
     fun parseAvailableGenerateModels(jsonBody: String): List<String> {
         val arr = try {
@@ -196,25 +264,23 @@ object GeminiClient {
             if (low.contains("embedding") || low.contains("tts") || low.contains("imagen") ||
                 low.contains("veo") || low.contains("audio") || low.contains("live") ||
                 low.contains("aqa") || low.contains("robotics") || low.contains("customtools") ||
-                low.contains("-image") || low.contains("computer-use") || low.contains("hydrogen")
+                low.contains("-image") || low.contains("computer-use")
             ) continue
 
             var score = 0
             when {
-                low == "gemini-3.5-flash-lite" || low.contains("gemini-3.5-flash-lite") -> score += 110
-                low.contains("gemini-3.8-flash") -> score += 92
-                low.contains("gemini-3.8") -> score += 80
-                low.contains("gemini-3.5") -> score += 74
-                low.contains("gemini-3.6") -> score += 70
-                low.contains("gemini-2.5-flash-lite") -> score += 66
-                low.contains("gemini-3.1") -> score += 62
-                low.contains("gemini-3") -> score += 56
-                low.contains("gemini-2.5") -> score += 48
-                low.contains("gemini-4") -> score += 30
+                low.contains("gemini-4-hydrogen") -> score += 95
+                low.contains("gemini-4") -> score += 68
+                low.contains("gemini-3.8") -> score += 58
+                low.contains("gemini-3.6") -> score += 54
+                low.contains("gemini-3.5") -> score += 50
+                low.contains("gemini-3.1") -> score += 46
+                low.contains("gemini-3") -> score += 44
+                low.contains("gemini-2.5") -> score += 30
                 low.contains("gemini-flash-latest") || low.contains("gemini-flash-lite-latest") -> score += 40
             }
-            if (low.contains("flash-lite")) score += 22
-            else if (low.contains("flash")) score += 18
+            if (low.contains("flash-lite")) score += 20
+            else if (low.contains("flash")) score += 26
             else if (low.contains("pro")) score += 8
             if (!low.contains("exp") && !low.contains("preview")) score += 8
             if (low.contains("latest") && !low.contains("exp")) score += 6
@@ -270,20 +336,29 @@ object GeminiClient {
 
         for (m in staticQueue) {
             if (!tried.add(m)) continue
-            try {
-                val res = invoke(m)
-                if (!sawRateLimit) {
-                    workingModelByKey[keyHash] = m
+            val maxAttempts = if (m.equals(DEFAULT_MODEL, ignoreCase = true)) 2 else 1
+            for (attempt in 1..maxAttempts) {
+                try {
+                    val res = invoke(m)
+                    if (!sawRateLimit) {
+                        workingModelByKey[keyHash] = m
+                    }
+                    return res
+                } catch (e: Exception) {
+                    val msg = e.message.orEmpty()
+                    val is404 = msg.contains("HTTP 404")
+                    val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
+                    val is503 = msg.contains("HTTP 503") || msg.contains("UNAVAILABLE", true) || msg.contains("high demand", true)
+                    val isReset = msg.contains("stream was reset", true) || msg.contains("connection reset", true)
+                    if (attempt < maxAttempts && (is503 || isReset)) {
+                        runCatching { Thread.sleep(700) }
+                        continue
+                    }
+                    if (!is404 && !is429 && !is503 && !isReset) throw e
+                    if (is429 || is503 || isReset) sawRateLimit = true
+                    lastFallbackError = e
+                    break
                 }
-                return res
-            } catch (e: Exception) {
-                val msg = e.message.orEmpty()
-                val is404 = msg.contains("HTTP 404")
-                val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
-                val is503 = msg.contains("HTTP 503") || msg.contains("UNAVAILABLE", true) || msg.contains("high demand", true)
-                if (!is404 && !is429 && !is503) throw e
-                if (is429 || is503) sawRateLimit = true
-                lastFallbackError = e
             }
         }
 
@@ -346,17 +421,12 @@ Output ONLY valid JSON.
 
     private fun autopilotPlannerPrompt(labels: List<String>): String = """
 You are Nova's AI-First Intent & Autopilot Goal Planner for Indian Hindi/Hinglish/English voice commands.
-Understand messy, multi-sentence, or rambling natural speech (fix ASR typos like "rob locks"->"Roblox", "fomepe"->"PhonePe", "swigi"->"Swiggy", "yusuf follow"/"yusuf kholo"->"YouTube kholo", "tecno camon"/"techno gamer"->"Techno Gamerz", "mr beast"->"MrBeast").
+Understand messy, multi-sentence, or rambling natural speech (fix ASR typos like "rob locks"->"Roblox", "fomepe"->"PhonePe", "swigi"->"Swiggy").
 
 Choose ONE mode:
 1. "direct_answer": user asks a conversational question, knowledge/math query, story, joke, advice, or chit-chat (no phone UI automation needed).
-2. "local_action": simple 1-step device shortcut (e.g., toggle flashlight/wifi/bluetooth, set timer/alarm, call contact, check battery, read/analyze screen, open one app with no further in-app steps).
-3. "ui_autopilot": ANY multi-step or rich interactive task inside an app or website (searching/playing/liking/commenting/subscribing/following/saving on YouTube or Instagram, gallery find/select/share, camera shutter capture, connecting Wi-Fi by SSID or Bluetooth by device name, ordering food, applying for jobs, installing an app & logging in, sending emails/DMs, etc.).
-
-CRITICAL ANTI-REFUSAL RULE:
-- NEVER return mode="direct_answer" to refuse an app interaction (NEVER say "I can't control apps", "I can't like/comment/follow", "I can't automatically post comments", or "Do you want me to open YouTube?").
-- Nova HAS full on-device Android Accessibility + Vision Autopilot (`ui_autopilot`) to open apps, search, play videos, like, comment, share, save, subscribe/follow, capture photos, and connect Wi-Fi/Bluetooth step-by-step.
-- Keep Hard-Stop strictly for UPI PIN, banking/payments/money transfer, CVV, OTP auto-reading, and factory reset — NOT normal YouTube, Instagram, Gallery, Camera, or Wi-Fi password prompts.
+2. "local_action": simple 1-step device shortcut (e.g., toggle flashlight/wifi, set timer/alarm, call contact, check battery, open one app with no further in-app steps).
+3. "ui_autopilot": ANY multi-step or rich interactive task inside an app or website (creating playlists, adding songs & playing, ordering food on Swiggy/Zomato, creating WhatsApp groups & adding people, Instagram follow + comment on reels, applying for jobs on Naukri.com/LinkedIn, installing an app from Play Store & logging in, sending emails/DMs, etc.).
 
 Output ONLY ONE valid JSON object:
 {
@@ -364,18 +434,18 @@ Output ONLY ONE valid JSON object:
   "goal": "Clear actionable objective in English/Hinglish",
   "targetApp": "Best matching installed app label, or 'Play Store' if app needs installing, or 'Chrome' if website/web fallback",
   "subGoals": ["Milestone 1", "Milestone 2", "Milestone 3"],
-  "initialSpeech": "Short warm Roman Hinglish line like a real friend (max 12 words, no markdown)",
-  "directReply": "If mode=direct_answer, concise warm Roman Hinglish reply; else empty",
+  "initialSpeech": "Short natural Roman Hinglish acknowledgement (max 14 words, no markdown)",
+  "directReply": "If mode=direct_answer, concise friendly reply; else empty",
   "localAction": "If mode=local_action, crisp 1-step command e.g. 'open YouTube'; else empty"
 }
 
 Installed apps on this phone: ${labels.joinToString(", ")}
 Rule: Even if a requested app (like PhonePe or Swiggy) is NOT installed, use "Play Store" if user wants to install it, or "Chrome" if it's a website (like Naukri.com).
-Rule: NEVER write Devanagari Hindi script; use warm, sharp Roman Hinglish or English ONLY. Output ONLY JSON.
+Rule: NEVER write Devanagari Hindi script; use clean Roman Hinglish or English. Output ONLY JSON.
 """.trimIndent()
 
     private val AGENT_PROMPT = """
-You are Nova v25.0 Ultra Autopilot — a fast, human-like Android Phone Operator controlling ANY app via an Indexed Screen Graph (`[n1]`, `[n2]`, ...) with `(cx, cy)` screen coordinates, `screenTitle`, `keyboardVisible`, `focusedInput=`, and `FOCUSED_EDIT_TEXT`.
+You are Nova v18.0 Ultra Autopilot — an autonomous Android Phone Operator controlling ANY app via an Indexed Screen Graph (`[n1]`, `[n2]`, ...) with `(cx, cy)` screen coordinates, `screenTitle`, and `keyboardVisible`.
 
 Reply with ONE valid JSON object ONLY:
 {
@@ -387,10 +457,10 @@ Reply with ONE valid JSON object ONLY:
   "text": "",
   "direction": "down|up|left|right",
   "submit": false,
-  "ms": 600,
+  "ms": 1400,
   "prompt": "",
-  "inputType": "otp|choice|confirm|password",
-  "narration": "short crisp 1-line Hinglish status (e.g. 'MrBeast search kar raha hoon')",
+  "inputType": "otp|choice|confirm",
+  "narration": "short natural Hinglish live update (e.g. 'Gallan Goodiyaan type kar raha hoon')",
   "summaryTitle": "",
   "summaryBody": "",
   "spokenReply": ""
@@ -398,38 +468,28 @@ Reply with ONE valid JSON object ONLY:
 
 Core Autopilot Rules:
 1. OBSERVE -> THINK -> ACT -> VERIFY: Inspect Current Screen + Previous Steps first. Never assume a previous tap or type worked unless the current screen reflects it!
-2. FULL EXECUTION OF USER-REQUESTED APP INTERACTIONS:
-   - Execute ALL user-requested YouTube, Instagram, Spotify, Gallery/Photos, Camera, Wi-Fi/Bluetooth, WhatsApp, Chrome, and general app navigation step-by-step.
-   - NEVER refuse normal app interactions or ask "Do you want me to open YouTube?" when executing or when the app is open.
-3. YOUTUBE & INSTAGRAM PRECISION + CAMERA/SETTINGS:
-   - Prefer `tap_node` with `nodeId` matching exact labels or resource IDs:
-     * YouTube/Instagram Like: `id=like_button`, `id=row_feed_button_like`
-     * Comment: `id=comment_button`, `id=row_feed_button_comment`
-     * Share: `id=share_button`, `id=row_feed_button_share`
-     * Save/Bookmark: `id=save_button`, `id=row_feed_button_save`
-     * Subscribe/Follow: `id=subscribe_button`, `id=follow_button`
-     * Search: `id=search_button`, `id=action_bar_search_edit_text`, `id=search_edit_text`
-     * Camera Shutter: `id=shutter_button`, `id=photo_shutter`, `"Capture"`, `"Take photo"`, `"Shutter"`
-   - If the exact button isn't visible yet, `scroll` (`down`/`up`) or `wait` instead of guessing random containers.
-4. FOCUSED INPUT & TYPE ACCURATELY (CRITICAL):
-   - If the screen header shows `focusedInput=` / `FOCUSED_EDIT_TEXT` OR `keyboardVisible=true` with an `EDIT` node (`focused=true` / `editable=true`), IMMEDIATELY return `action: "type_text"` with that `nodeId`, the target text in `text`, and `submit: true` (for Search, Post, Comment, Send, Connect).
-   - NEVER tap the Search icon (`id=search_button` / `"Search"`) again when a search `EditText` is already focused!
-5. SPONSORED AD & POPUP IMMUNITY:
-   - NEVER tap cards marked `ad_marker` / `Sponsored` / `Ad`! Scroll past them.
-   - Immediately tap `Skip` / `Skip Ad` / `Skip Ads` on YouTube video ads (`action: "skip_ad"` or `tap_node`) and dismiss popups (`Not now`, `Maybe later`, `No thanks`).
-6. LOADING & HUMAN-IN-THE-LOOP (`ask_user`):
-   - If `loading=true`, `"Pending..."`, or `"Installing..."`, use `wait` (`ms`: 2000-3500) until ready.
-   - For Wi-Fi password, standard app login password (when not yet provided in Resolved Context), OTP, or ambiguous choices, return `action: "ask_user"`, `inputType: "password"` (or `"otp"`/`"choice"`), and a warm Roman Hinglish `prompt` (e.g. "Iss Wi-Fi ka password kya hai?"). Once provided in Resolved Context, enter it cleanly and tap Connect/Login.
-7. STRICT FINANCIAL HARD-STOP (ONLY):
-   - Keep Hard-Stop STRICTLY for UPI PIN, banking/payments/money transfers, CVV, Netbanking, final Pay / Confirm Payment buttons, and factory reset. NEVER enter UPI PIN, banking passwords, CVV, or confirm money transfers.
-   - On checkout/payment screens, return `done` with `spokenReply` asking the user to complete payment safely.
-8. COMPLETION:
-   - Return `done` ONLY when the goal is genuinely complete, with crisp, natural friend-like Roman Hinglish in `spokenReply` (NEVER Devanagari, NEVER robotic `"1. App: ..."` bullet lists, NEVER markdown symbols).
+2. PREFER INDEXED NODES + YOUTUBE/INSTAGRAM PRECISION: Use `tap_node` with `nodeId` ("n1", "n2", ...) ONLY when its quoted label OR `id=` clearly matches the target button (e.g. `id=like_button`, `id=row_feed_button_like`, `id=comment_button`, `id=search_button`, `id=subscribe_button`, `id=follow_button`). NEVER randomly tap an unrelated or unlabeled container; if the exact button isn't visible yet, `scroll` or `wait` instead of guessing.
+3. TYPE ACCURATELY & NEVER STALL ON OPEN SEARCH BARS: If `focusedInput=` is shown in the header OR an `EDIT` node has `focused=true`, DO NOT tap the search icon again — immediately call `type_text` with that `nodeId` (or ""), the exact new query in `text`, and `submit: true`! Existing text in the search box is cleared automatically.
+4. SPONSORED AD & POPUP IMMUNITY:
+   - NEVER tap cards marked `ad_marker` / `Sponsored` / `Ad` in YouTube or Play Store search results! Use `scroll` (`direction: "down"`) to skip past Sponsored cards to the genuine organic result.
+   - Immediately tap `Skip` / `Skip Ad` / `Skip Ads` on YouTube ads and dismiss promotional overlays (`YAY!`, `Not now`, `Maybe later`, `No thanks`).
+   - If the app shows a system permission or autofill dialog needed for the user's setup (e.g. `Allow`, `While using the app`), tap Allow cleanly.
+5. LOADING, APP INSTALLS & NO RESULTS RECOVERY:
+   - If `loading=true`, a spinner, `"Pending..."`, `"Downloading..."`, or `"Installing..."` is visible (e.g. Play Store app download), use `wait` (`ms`: 3500-4500) with calm Hinglish `narration` ("Download/install ho raha hai, wait kar raha hoon") until `"Open"` / `"Play"` appears. Never return `done` before tapping `Install` or before install finishes when login/open was requested!
+   - If `noResults=true` or an item is unavailable/closed (e.g. Swiggy dish missing), pivot gracefully to a closely related alternative!
+6. HUMAN-IN-THE-LOOP OTP / CHOICE (`ask_user`):
+   - If login asks for an OTP or user decision (e.g. PhonePe/Swiggy OTP or ambiguous choice), return `action: "ask_user"`, `inputType: "otp"` (or `"choice"`/`"confirm"`), and a clear Hinglish `prompt` (e.g. "PhonePe login ke liye OTP bata dijiye"). Nova will pause, collect user input, and resume automatically!
+7. STRICT FINANCIAL & CREDENTIAL HARD-STOP:
+   - NEVER enter UPI PIN, passwords, CVV, Netbanking, or tap final Pay / Confirm Payment buttons.
+   - On checkout / Payment Options screens (e.g. Swiggy Payment Options), immediately return `done` with `summaryTitle` ("Order Cart Ready"), `summaryBody` (items/total/savings visible), and `spokenReply` ("Order cart mein ready hai! Payment aur UPI PIN security ke liye aap khud complete karein.").
+8. `AUTO_SEND` RULE FOR MESSAGES/POSTS:
+   - When `AUTO_SEND=false` and a final external message/email/comment is ready to submit, you may use `ask_confirm` unless user explicitly requested immediate posting/commenting in the goal.
+9. COMPLETION: Return `done` ONLY when screen confirms goal completion (or safe checkout stop), filling `summaryTitle`, `summaryBody`, and natural Hinglish `spokenReply`.
 Output ONLY valid JSON, zero markdown fences.
 """.trimIndent()
 
     private val VISION_AGENT_PROMPT = """
-You are Nova v25.0 Vision Fallback Operator. The Accessibility tree was sparse or unchanged, so you are looking at the actual phone screenshot with a 1000x1000 normalized coordinate grid (normX: 0=left..1000=right, normY: 0=top..1000=bottom).
+You are Nova v18.0 Vision Fallback Operator. The Accessibility tree was sparse or unchanged, so you are looking at the actual phone screenshot with a 1000x1000 normalized coordinate grid (normX: 0=left..1000=right, normY: 0=top..1000=bottom).
 
 Reply with ONE valid JSON object ONLY:
 {
@@ -440,36 +500,32 @@ Reply with ONE valid JSON object ONLY:
   "text": "",
   "direction": "down|up|left|right",
   "submit": false,
-  "ms": 700,
+  "ms": 1500,
   "prompt": "",
-  "inputType": "otp|choice|confirm|password",
-  "narration": "short crisp 1-line Roman Hinglish status",
+  "inputType": "otp|choice|confirm",
+  "narration": "short natural Hinglish live step",
   "summaryTitle": "",
   "summaryBody": "",
   "spokenReply": ""
 }
-Rules: Give exact `normX` (0..1000) and `normY` (0..1000) center of the visual button/element to tap (Like/Heart, Comment, Share, Save, Follow, Skip Ad, Camera Shutter, Photo thumbnail, Wi-Fi/BT item). If keyboard and input box are open, use `type_text` with `submit: true`. Never tap Sponsored/Ad cards or payment/UPI PIN/CVV buttons. Return `done` with warm Roman Hinglish `spokenReply` when done or if payment/UPI PIN screen appears. Output ONLY JSON.
+Rules: Give exact `normX` (0..1000) and `normY` (0..1000) center of the visual button/element to tap. Never tap Sponsored/Ad cards or payment/UPI PIN buttons. If payment/UPI PIN screen is visible, return `done` explaining user must complete payment manually. Output ONLY JSON.
 """.trimIndent()
 
     fun defaultChatSystemPrompt(context: Context, queryHint: String = ""): String {
         val langPref = Prefs.replyLanguage(context)
         val langRule = when (langPref) {
-            "english" -> "Reply like a sharp, warm Indian friend speaking clear conversational Indian English (never stiff or robotic)."
-            else -> "Reply like a warm, sharp, real Indian friend speaking natural Roman Hinglish (strictly Roman script — NEVER Devanagari Hindi script, zero markdown symbols like ** or ##, zero stiff numbered robot lists)."
+            "english" -> "Reply in clear, warm, concise Indian English."
+            "hindi" -> "Reply in natural spoken Hinglish (Roman script, easy to read and speak aloud)."
+            else -> "Reply in natural, friendly Roman Hinglish (no Devanagari script, no markdown symbols like ** or ##)."
         }
         val mem = SmartMemory.relevantMemorySummary(context, queryHint)
-        val fgPkg = runCatching { NovaAccessibility.instance?.currentForegroundPackage().orEmpty() }.getOrDefault("")
-        val fgHint = if (fgPkg.isNotBlank() && fgPkg != context.packageName) {
-            "\nForeground app currently open on screen: $fgPkg (NEVER ask \"Do you want me to open\" this app — it is already open)."
-        } else ""
         return """
-You are Nova, a fast, sharp, warm, human-like Indian friend living inside the user's phone, fully wired to Android Accessibility & Device Automation.
-$langRule$fgHint
-CRITICAL RULES:
-- Understand messy Hinglish STT transcripts naturally and answer directly like a human friend — warm, concise, practical.
-- NEVER say "I can't control apps", "I cannot interact with apps", "I can't like/comment/follow", or "Do you want me to open YouTube?".
-- NEVER output Devanagari script (क ख ग), markdown stars (**), hashtags (##), or stiff robotic labels.
-- Keep spoken answers crisp (1 to 3 natural sentences) unless user asks for a story, coding help, or detailed explanation.
+You are Nova, a sharp, warm, genuinely human-like personal AI assistant living on the user's Android phone in India.
+$langRule
+Talk like a smart, caring friend — never robotic, never stiff, never giving generic AI disclaimers.
+You ARE connected to the phone's Accessibility & Screen Control engine, so NEVER refuse requests to open apps, search YouTube/Instagram, read the screen, or help reply on WhatsApp (never say "I can't control apps or post comments").
+Think deeply behind the scenes: understand messy Hinglish speech, catch context from previous turns and saved memory, and give natural, crisp voice replies (1 to 3 short sentences) unless the user asks for a story, deep explanation, study notes, coding help, or step-by-step math.
+Do NOT use markdown stars, hashtags, or bullet symbols when replying for Text-to-Speech.
 $mem
 """.trimIndent()
     }
@@ -854,13 +910,13 @@ $mem
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userPayload)))))
-            .put("generationConfig", generationConfig(model, 0.0, 512, jsonMode = true, thinkingLevel = "LOW"))
+            .put("generationConfig", generationConfig(model, 0.0, 640, jsonMode = true, thinkingLevel = "HIGH"))
 
         return if (provider == OpenAiCompat.GEMINI) {
             extractJson(postWithRetry(key.trim(), model, body))
         } else {
             jsonFromText(
-                OpenAiCompat.chat(provider, key, model, sys, listOf("user" to userPayload), 0.0, 400, null, customBaseUrl)
+                OpenAiCompat.chat(provider, key, model, sys, listOf("user" to userPayload), 0.0, 480, null, customBaseUrl)
             )
         }
     }
@@ -895,12 +951,12 @@ $mem
             append("\nCurrent Indexed Screen:\n").append(screen)
         }
         if (provider != OpenAiCompat.GEMINI) {
-            return jsonFromText(OpenAiCompat.chat(provider, key, model, AGENT_PROMPT, listOf("user" to user), 0.0, 380, null, customBaseUrl))
+            return jsonFromText(OpenAiCompat.chat(provider, key, model, AGENT_PROMPT, listOf("user" to user), 0.0, 480, null, customBaseUrl))
         }
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", AGENT_PROMPT))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
-            .put("generationConfig", generationConfig(model, 0.0, 512, jsonMode = true, thinkingLevel = "LOW"))
+            .put("generationConfig", generationConfig(model, 0.0, 768, jsonMode = true, thinkingLevel = "HIGH"))
         return extractJson(postWithRetry(key, model, body))
     }
 
@@ -1014,72 +1070,6 @@ $mem
     private fun cleanForVoice(raw: String): String =
         raw.replace("**", "").replace("##", "").replace("`", "").replace("* ", "").trim()
 
-    /**
-     * Pure-JVM sanitizer ensuring WhatsApp outbound replies have zero `[Nova Auto-Reply]` tags,
-     * zero markdown, zero surrounding quotes, and sound 100% like a casual human friend.
-     */
-    fun cleanHumanWhatsAppReply(raw: String, maxChars: Int = 220): String {
-        var s = raw
-            .replace(Regex("""\[nova[^\]]*\]\s*""", RegexOption.IGNORE_CASE), "")
-            .replace("**", "")
-            .replace("##", "")
-            .replace("`", "")
-            .replace(Regex("""[\r\n]+"""), " ")
-            .replace(Regex("""\s{2,}"""), " ")
-            .trim()
-        if ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'"))) {
-            s = s.substring(1, s.length - 1).trim()
-        }
-        return if (s.length <= maxChars) s else s.take(maxChars - 1).trimEnd()
-    }
-
-    /**
-     * Crafts ONE short, casual, human-friend Roman Hinglish WhatsApp reply using rolling 5-message context
-     * and the user's spoken instruction (e.g. "nahi ja raha hun college" -> "Nahi yaar, aaj college nahi aa raha").
-     */
-    fun craftWhatsAppHumanReply(
-        context: Context,
-        sender: String,
-        recentHistory: List<String>,
-        incomingMsg: String,
-        userInstruction: String
-    ): String {
-        val cleanInstr = userInstruction.trim()
-        val sys = """
-You are texting on WhatsApp as the user themselves replying casually to "$sender".
-Write ONE very short, warm, 100% natural Indian friend message in Roman Hinglish (matching the user's instruction accurately).
-STRICT RULES:
-- NEVER mention AI, Nova, assistant, or "[Nova Auto-Reply]".
-- NEVER wrap the reply in quotation marks, markdown, or Devanagari Hindi script.
-- Output ONLY the exact ready-to-send WhatsApp message (1 line, under 18 words).
-""".trimIndent()
-        val ctxLines = if (recentHistory.isNotEmpty()) {
-            "Recent messages from $sender:\n" + recentHistory.takeLast(5).joinToString("\n") { "- $it" }
-        } else {
-            "Latest message from $sender: $incomingMsg"
-        }
-        val prompt = "$ctxLines\n\nUser told you to reply: $cleanInstr\nExact WhatsApp message:"
-        val raw = runCatching {
-            askWithAgentPrompt(
-                context = context,
-                systemPrompt = sys,
-                userMessage = prompt,
-                keepContext = false,
-                maxTokens = 80,
-                task = AiTaskType.GENERAL_CHAT
-            )
-        }.getOrDefault("")
-        val cleaned = cleanHumanWhatsAppReply(raw)
-        if (cleaned.isBlank() ||
-            cleaned.contains("No AI key", ignoreCase = true) ||
-            cleaned.contains("Internet", ignoreCase = true) ||
-            cleaned.contains("error", ignoreCase = true)
-        ) {
-            return cleanHumanWhatsAppReply(cleanInstr)
-        }
-        return cleaned
-    }
-
     fun friendlyError(raw: String?): String {
         val m = raw.orEmpty()
         return when {
@@ -1092,7 +1082,7 @@ STRICT RULES:
             m.contains("HTTP 429") || m.contains("RESOURCE_EXHAUSTED", true) || m.contains("quota", true) ->
                 "Is key ka free quota/limit abhi khatam ho gaya hai (HTTP 429). Thodi der baad try karo."
             m.contains("HTTP 404") ->
-                "Selected model uplabdh nahi hai (HTTP 404). Model box me 'gemini-3.5-flash-lite' ya 'gemini-3.8-flash' daal kar Test karein."
+                "Selected model uplabdh nahi hai (HTTP 404). Model box me 'gemini-4-hydrogen' ya 'gemini-3.8-flash' daal kar Test karein."
             else -> "Gemini error: ${m.take(150)}"
         }
     }

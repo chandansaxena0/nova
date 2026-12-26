@@ -1,39 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#171614</color>
+    <color name="ic_launcher_background">#6366F1</color>
 
-    <!-- Nova v23.0 Approved Craft Obsidian Dark (True AMOLED Black + Warm Vermilion) -->
-    <color name="nova_primary">#E85D35</color>
+    <!-- Nova v26.0 Aura OS — Obsidian Aura Dark (Default) -->
+    <color name="nova_primary">#6366F1</color>
     <color name="nova_on_primary">#FFFFFF</color>
-    <color name="nova_primary_container">#361B13</color>
-    <color name="nova_on_primary_container">#FFD3C5</color>
+    <color name="nova_primary_container">#1E2144</color>
+    <color name="nova_on_primary_container">#C7D2FE</color>
 
-    <color name="nova_surface">#0B0B0A</color>
-    <color name="nova_on_surface">#F2EFE9</color>
-    <color name="nova_surface_low">#121210</color>
-    <color name="nova_surface_container">#1D1D1A</color>
-    <color name="nova_surface_high">#151513</color>
-    <color name="nova_on_surface_variant">#9C9890</color>
+    <color name="nova_aura_indigo">#6366F1</color>
+    <color name="nova_aura_cyan">#06B6D4</color>
+    <color name="nova_aura_rose">#F43F5E</color>
+    <color name="nova_aura_glass">#CC0D111C</color>
+    <color name="nova_aura_glass_border">#24314D</color>
 
-    <color name="nova_outline">#66635C</color>
-    <color name="nova_outline_variant">#262522</color>
+    <color name="nova_surface">#06080E</color>
+    <color name="nova_on_surface">#F8FAFC</color>
+    <color name="nova_surface_low">#0D111C</color>
+    <color name="nova_surface_container">#151C2C</color>
+    <color name="nova_surface_high">#101524</color>
+    <color name="nova_on_surface_variant">#94A3B8</color>
 
-    <color name="nova_warning">#F06A5A</color>
-    <color name="nova_on_warning">#3B0D08</color>
-    <color name="nova_warning_container">#3D1713</color>
-    <color name="nova_on_warning_container">#FFD7D2</color>
+    <color name="nova_outline">#475569</color>
+    <color name="nova_outline_variant">#1E2942</color>
 
-    <color name="nova_charcoal">#151513</color>
-    <color name="nova_on_charcoal">#F2EFE9</color>
+    <color name="nova_warning">#F43F5E</color>
+    <color name="nova_on_warning">#FFFFFF</color>
+    <color name="nova_warning_container">#3B1220</color>
+    <color name="nova_on_warning_container">#FECDD3</color>
+
+    <color name="nova_charcoal">#101524</color>
+    <color name="nova_on_charcoal">#F8FAFC</color>
 
     <!-- Semantic aliases -->
     <color name="nova_bg">@color/nova_surface</color>
     <color name="nova_surface_elevated">@color/nova_surface_high</color>
     <color name="nova_stroke">@color/nova_outline_variant</color>
-    <color name="nova_primary_dark">#C94722</color>
-    <color name="nova_accent">@color/nova_primary</color>
+    <color name="nova_primary_dark">#4F46E5</color>
+    <color name="nova_accent">@color/nova_aura_cyan</color>
     <color name="nova_text_primary">@color/nova_on_surface</color>
     <color name="nova_text_secondary">@color/nova_on_surface_variant</color>
-    <color name="nova_success">#34A874</color>
+    <color name="nova_success">#10B981</color>
     <color name="nova_danger">@color/nova_warning</color>
 </resources>
