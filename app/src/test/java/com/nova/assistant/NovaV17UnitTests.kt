@@ -859,4 +859,104 @@ class NovaV17UnitTests {
         assertEquals(Kind.EMERGENCY, sos.kind)
         assertEquals("voice_sos", sos.query)
     }
+
+    @Test
+    fun testStartupLayoutIdsFontsThemesAndViewsValid() {
+        val cwd = java.io.File(System.getProperty("user.dir") ?: ".")
+        val appDir = listOf(cwd, java.io.File(cwd, "app")).first {
+            java.io.File(it, "src/main/AndroidManifest.xml").exists()
+        }
+        val resDir = java.io.File(appDir, "src/main/res")
+        val mainActivityText = java.io.File(
+            appDir,
+            "src/main/java/com/nova/assistant/MainActivity.kt"
+        ).readText()
+        val activityMainFile = java.io.File(resDir, "layout/activity_main.xml")
+        assertTrue(activityMainFile.exists())
+
+        val docBuilder = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder()
+        val xmlDoc = docBuilder.parse(activityMainFile)
+        val xmlIdToTag = mutableMapOf<String, String>()
+        val allNodes = xmlDoc.getElementsByTagName("*")
+        for (i in 0 until allNodes.length) {
+            val el = allNodes.item(i) as? org.w3c.dom.Element ?: continue
+            val idAttr = el.getAttribute("android:id")
+            if (idAttr.startsWith("@+id/")) {
+                xmlIdToTag[idAttr.removePrefix("@+id/")] = el.tagName
+            }
+        }
+        assertTrue("activity_main.xml should define MainActivity views", xmlIdToTag.size > 100)
+
+        val extraLayoutIds = mutableSetOf<String>()
+        java.io.File(resDir, "layout").listFiles()?.forEach { f ->
+            if (f.name.endsWith(".xml") && f.name != "activity_main.xml") {
+                Regex("""android:id="@\+id/([A-Za-z0-9_]+)"""").findAll(f.readText()).forEach {
+                    extraLayoutIds += it.groupValues[1]
+                }
+            }
+        }
+        val missingIds = Regex("""R\.id\.([A-Za-z0-9_]+)""").findAll(mainActivityText)
+            .map { it.groupValues[1] }
+            .distinct()
+            .filter { it !in xmlIdToTag && it !in extraLayoutIds }
+            .toList()
+        assertEquals("Missing R.id references in MainActivity.kt", emptyList<String>(), missingIds)
+
+        // Ensure homeAcousticDial is AcousticDialView both in XML and Kotlin type expectations
+        assertEquals("com.nova.assistant.AcousticDialView", xmlIdToTag["homeAcousticDial"])
+        assertFalse(mainActivityText.contains("homeAcousticDial: ImageView"))
+        assertFalse(mainActivityText.contains("findViewById<ImageView>(R.id.homeAcousticDial)"))
+        assertTrue(
+            "AcousticDialView must expose (Context, AttributeSet?, Int) constructor",
+            AcousticDialView::class.java.constructors.any { c ->
+                val p = c.parameterTypes
+                p.size == 3 &&
+                    p[0] == android.content.Context::class.java &&
+                    p[1] == android.util.AttributeSet::class.java &&
+                    p[2] == Int::class.javaPrimitiveType
+            }
+        )
+
+        // Verify @font/*.xml families use distinct existing .ttf files (no duplicate-weight crash)
+        val fontDir = java.io.File(resDir, "font")
+        val fontXmls = fontDir.listFiles { _, name -> name.endsWith(".xml") }.orEmpty().toList()
+        assertTrue("Expected font family XMLs", fontXmls.isNotEmpty())
+        for (fx in fontXmls) {
+            val fDoc = docBuilder.parse(fx)
+            val fontNodes = fDoc.getElementsByTagName("font")
+            val referencedFiles = mutableListOf<String>()
+            for (i in 0 until fontNodes.length) {
+                val el = fontNodes.item(i) as? org.w3c.dom.Element ?: continue
+                val ref = el.getAttribute("app:font").ifBlank { el.getAttribute("android:font") }
+                assertTrue("${fx.name} missing font reference", ref.startsWith("@font/"))
+                val resName = ref.removePrefix("@font/")
+                val ttf = java.io.File(fontDir, "$resName.ttf")
+                assertTrue("${fx.name} references missing font file ${ttf.name}", ttf.exists() && ttf.length() > 1000L)
+                referencedFiles += resName
+            }
+            assertEquals(
+                "${fx.name} must not map multiple weights to the same TTF file",
+                referencedFiles.size,
+                referencedFiles.distinct().size
+            )
+        }
+
+        // Verify light/night colors match and themes inherit Material3 DayNight NoActionBar
+        fun colorNames(file: java.io.File): Set<String> =
+            Regex("""<color\s+name="([^"]+)"""").findAll(file.readText()).map { it.groupValues[1] }.toSet()
+        val lightColors = colorNames(java.io.File(resDir, "values/colors.xml"))
+        val nightColors = colorNames(java.io.File(resDir, "values-night/colors.xml"))
+        assertEquals("values/colors.xml and values-night/colors.xml keys must match", lightColors, nightColors)
+
+        val lightThemes = java.io.File(resDir, "values/themes.xml").readText()
+        val nightThemes = java.io.File(resDir, "values-night/themes.xml").readText()
+        assertTrue(lightThemes.contains("Theme.Material3.DayNight.NoActionBar"))
+        assertTrue(nightThemes.contains("Theme.Material3.DayNight.NoActionBar"))
+
+        val manifest = java.io.File(appDir, "src/main/AndroidManifest.xml").readText()
+        assertTrue(manifest.contains("android:name=\".MainActivity\""))
+        assertTrue(manifest.contains("android:theme=\"@style/Theme.Nova.Starting\""))
+    }
 }

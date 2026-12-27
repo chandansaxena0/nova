@@ -887,7 +887,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Enable Notification Access in Permissions for Away Auto-Reply", Toast.LENGTH_LONG).show()
             }
         }
-        findViewById<View>(R.id.rowWaAutomationConfig).setOnClickListener {
+        findViewById<View?>(R.id.rowWaAutomationConfig)?.setOnClickListener {
             EditorialHubSheets.showWhatsAppAutomationSheet(this)
         }
         findViewById<View>(R.id.btnCtrlCharKibo)?.setOnClickListener { selectHomeCompanionCharacter("kibo") }
@@ -1181,7 +1181,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindToggleRow(rowId: Int, currentVal: () -> Boolean, onChange: (Boolean) -> Unit) {
-        findViewById<View>(rowId).setOnClickListener {
+        findViewById<View?>(rowId)?.setOnClickListener {
             onChange(!currentVal())
         }
     }
@@ -2163,7 +2163,7 @@ class MainActivity : AppCompatActivity() {
                     minimumHeight = (88 * density).toInt()
                     val p = (12 * density).toInt()
                     setPadding(p, p, p, p)
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                         if (colIdx == 0) marginEnd = (8 * density).toInt()
                     }
                 }

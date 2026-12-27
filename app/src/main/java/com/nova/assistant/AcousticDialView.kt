@@ -40,48 +40,54 @@ class AcousticDialView @JvmOverloads constructor(
     private var currentDb: Int = -42
     private var runningLoop: Boolean = false
 
-    private val density = resources.displayMetrics.density
-    private val monoTypeface: Typeface =
-        runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono) }.getOrNull()
-            ?: Typeface.MONOSPACE
+    private val density: Float = resources?.displayMetrics?.density?.takeIf { it > 0f } ?: 1f
+    private var monoTypeface: Typeface = Typeface.MONOSPACE
 
-    private val bezelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-    }
-
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-
-    private val centerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-    }
-
-    private val micGlyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        strokeWidth = 1.9f * density
-    }
-
-    private val statusLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = monoTypeface
-        textSize = 10.5f * density
-        letterSpacing = 0.08f
-    }
-
-    private val dbLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = monoTypeface
-        textSize = 9.5f * density
-    }
+    private val bezelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val centerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val micGlyphPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val statusLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dbLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val micArcRect = RectF()
     private val micBodyRect = RectF()
     private val sweepPath = Path()
+
+    init {
+        monoTypeface = runCatching {
+            if (!isInEditMode) ResourcesCompat.getFont(context, R.font.jetbrains_mono) else null
+        }.getOrNull() ?: Typeface.MONOSPACE
+
+        bezelPaint.apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * density
+        }
+        tickPaint.apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        centerFillPaint.apply {
+            style = Paint.Style.FILL
+        }
+        micGlyphPaint.apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 1.9f * density
+        }
+        statusLabelPaint.apply {
+            textAlign = Paint.Align.CENTER
+            typeface = monoTypeface
+            textSize = 10.5f * density
+            letterSpacing = 0.08f
+        }
+        dbLabelPaint.apply {
+            textAlign = Paint.Align.CENTER
+            typeface = monoTypeface
+            textSize = 9.5f * density
+        }
+    }
 
     private val frameRunnable = object : Runnable {
         override fun run() {
