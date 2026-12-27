@@ -18,23 +18,24 @@ class NovaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        Prefs.applyThemeMode(this)
+        StartupCrashGuard.installGlobalHandler(this)
+        runCatching { Prefs.applyThemeMode(this) }
         val appCtx = applicationContext
         appScope.launch {
-            runCatching { AppIndex(appCtx).refresh(force = true) }
-            runCatching {
+            try { AppIndex(appCtx).refresh(force = true) } catch (_: Throwable) {}
+            try {
                 if (Prefs.saveHistory(appCtx) && GeminiClient.chatHistorySize() == 0) {
                     val recent = NovaMemoryDb.get(appCtx).getHistory(limit = 7)
                         .reversed()
                         .map { it.heard to it.reply }
                     if (recent.isNotEmpty()) GeminiClient.restoreChatHistory(recent)
                 }
-            }
-            runCatching {
+            } catch (_: Throwable) {}
+            try {
                 if (Prefs.offlineDictationSync(appCtx) && !ModelFiles.isReady(appCtx) && PhoneInfoHelper.isOnline(appCtx)) {
                     ModelFiles.ensure(appCtx)
                 }
-            }
+            } catch (_: Throwable) {}
         }
     }
 }

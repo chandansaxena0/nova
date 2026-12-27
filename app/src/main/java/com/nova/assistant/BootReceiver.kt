@@ -32,28 +32,30 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 ContextCompat.startForegroundService(context, Intent(context, ListenService::class.java))
                 return
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
         }
 
-        val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel("nova_boot", "Nova Restart", NotificationManager.IMPORTANCE_DEFAULT)
-        )
-        val open = PendingIntent.getActivity(
-            context, 10,
-            Intent(context, MainActivity::class.java).putExtra("autostart", true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        nm.notify(
-            20,
-            NotificationCompat.Builder(context, "nova_boot")
-                .setSmallIcon(R.drawable.ic_mic)
-                .setContentTitle("Nova v15.0 Ultra")
-                .setContentText("Tap to resume background wake listening (Hey / Hi / Hello / Okay Nova).")
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .build()
-        )
+        runCatching {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            nm.createNotificationChannel(
+                NotificationChannel("nova_boot", "Nova Restart", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            val open = PendingIntent.getActivity(
+                context, 10,
+                Intent(context, MainActivity::class.java).putExtra("autostart", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            nm.notify(
+                20,
+                NotificationCompat.Builder(context, "nova_boot")
+                    .setSmallIcon(R.drawable.ic_mic)
+                    .setContentTitle("Nova v${BuildConfig.VERSION_NAME}")
+                    .setContentText("Tap to resume background wake listening (Hey / Hi / Hello / Okay Nova).")
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+            )
+        }
     }
 }

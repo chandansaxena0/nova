@@ -233,7 +233,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var permStatusOverlay: FrameLayout
     private lateinit var permStatusPhone: FrameLayout
 
-    private val stateListener: () -> Unit = { refreshLiveState() }
+    private val stateListener: () -> Unit = {
+        if (startupUiReady) {
+            runCatching { refreshLiveState() }
+        }
+    }
 
     private val voiceTimerRunnable = object : Runnable {
         override fun run() {
@@ -274,58 +278,107 @@ class MainActivity : AppCompatActivity() {
             refreshPermissionsUi()
         }
 
+    @Volatile
+    private var startupUiReady = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        Prefs.applyThemeMode(this)
-        installSplashScreen()
+        StartupCrashGuard.installGlobalHandler(this)
+        runCatching { Prefs.applyThemeMode(this) }
+        runCatching { installSplashScreen() }
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        setContentView(R.layout.activity_main)
-        findViewById<View>(R.id.mainRoot)?.let { rootV ->
-            ViewCompat.setOnApplyWindowInsetsListener(rootV) { v, insets ->
-                val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-                v.setPadding(sysBars.left, sysBars.top, sysBars.right, sysBars.bottom)
-                insets
+
+        val previousCrash = StartupCrashGuard.readLastCrash(this)
+        if (previousCrash != null) {
+            startupUiReady = false
+            showStartupCrashTextScreen(
+                title = "Nova Recovered From Previous Crash",
+                stackText = previousCrash,
+                allowRetry = true
+            )
+            return
+        }
+
+        try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            setContentView(R.layout.activity_main)
+            findViewById<View>(R.id.mainRoot)?.let { rootV ->
+                ViewCompat.setOnApplyWindowInsetsListener(rootV) { v, insets ->
+                    val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                    v.setPadding(sysBars.left, sysBars.top, sysBars.right, sysBars.bottom)
+                    insets
+                }
             }
-        }
 
-        index = AppIndex(this)
-        parser = CommandParser(index)
-        initLocalTts()
+            index = AppIndex(this)
+            parser = CommandParser(index)
+            initLocalTts()
 
-        bindAllViews()
-        setupEditorialMotionAndActions()
-        setupBackNavigation()
-        restorePersistentAiContext()
-        refreshActiveScreen()
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { index.refresh() }
-        }
+            bindAllViews()
+            setupEditorialMotionAndActions()
+            setupBackNavigation()
+            restorePersistentAiContext()
+            refreshActiveScreen()
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching { index.refresh() }
+            }
 
-        if (intent.getBooleanExtra("autostart", false)) {
-            intent.removeExtra("autostart")
-            if (!Prefs.privacyPaused(this)) Prefs.setWake(this, true)
-            showScreenImmediate(Screen.HOME)
-        } else if (intent.getBooleanExtra("open_permissions", false)) {
-            intent.removeExtra("open_permissions")
-            showScreenImmediate(Screen.PERMISSIONS)
-            refreshPermissionsUi()
-        } else if (intent.getBooleanExtra("open_conversation", false)) {
-            handleOpenConversationIntent(intent)
-            showScreenImmediate(Screen.CONVERSATION)
-            renderConversationThread()
-        } else if (!Prefs.onboardingDone(this)) {
-            startActivity(Intent(this, OnboardingActivity::class.java))
-            @Suppress("DEPRECATION")
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-            showScreenImmediate(Screen.HOME)
-        } else {
-            showScreenImmediate(Screen.HOME)
+            if (intent.getBooleanExtra("autostart", false)) {
+                intent.removeExtra("autostart")
+                if (!Prefs.privacyPaused(this)) Prefs.setWake(this, true)
+                showScreenImmediate(Screen.HOME)
+            } else if (intent.getBooleanExtra("open_permissions", false)) {
+                intent.removeExtra("open_permissions")
+                showScreenImmediate(Screen.PERMISSIONS)
+                refreshPermissionsUi()
+            } else if (intent.getBooleanExtra("open_conversation", false)) {
+                handleOpenConversationIntent(intent)
+                showScreenImmediate(Screen.CONVERSATION)
+                renderConversationThread()
+            } else if (!Prefs.onboardingDone(this)) {
+                startActivity(Intent(this, OnboardingActivity::class.java))
+                @Suppress("DEPRECATION")
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                showScreenImmediate(Screen.HOME)
+            } else {
+                showScreenImmediate(Screen.HOME)
+            }
+            startupUiReady = true
+        } catch (t: Throwable) {
+            startupUiReady = false
+            StartupCrashGuard.saveCrashTrace(this, t, "MainActivity.onCreate")
+            showStartupCrashScreen(t)
         }
+    }
+
+    private fun showStartupCrashScreen(t: Throwable) {
+        val stack = android.util.Log.getStackTraceString(t)
+        val details = "Nova v${BuildConfig.VERSION_NAME} (${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} / SDK ${Build.VERSION.SDK_INT})\n\n$stack"
+        showStartupCrashTextScreen(
+            title = "Nova Startup Crash Caught",
+            stackText = details,
+            allowRetry = false
+        )
+    }
+
+    private fun showStartupCrashTextScreen(title: String, stackText: String, allowRetry: Boolean) {
+        setContentView(
+            StartupCrashGuard.buildCrashView(
+                activity = this,
+                title = title,
+                stackTraceText = stackText,
+                onContinue = if (allowRetry) {
+                    { recreate() }
+                } else {
+                    null
+                }
+            )
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!startupUiReady) return
         if (intent.getBooleanExtra("open_permissions", false)) {
             intent.removeExtra("open_permissions")
             navigateTo(Screen.PERMISSIONS, forward = true)
@@ -1199,7 +1252,9 @@ class MainActivity : AppCompatActivity() {
     private fun openVoiceListening(from: Screen) {
         lastParentBeforeVoice = from
         if (ListenService.running && !Prefs.privacyPaused(this)) {
-            startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_INTERRUPT_AND_LISTEN))
+            runCatching {
+                startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_INTERRUPT_AND_LISTEN))
+            }
             sttPaused = false
             sttStartedAtMs = SystemClock.elapsedRealtime()
             voiceTimerText.text = "00:00"
@@ -1361,7 +1416,9 @@ class MainActivity : AppCompatActivity() {
         localTts?.stop()
         NovaAccessibility.instance?.stopAgent()
         if (ListenService.running) {
-            startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_AGENT))
+            runCatching {
+                startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP_AGENT))
+            }
         }
         updateSendStopButtonVisual()
     }
@@ -2642,10 +2699,13 @@ class MainActivity : AppCompatActivity() {
         if (!wakeEnabled) {
             if (ListenService.running) {
                 ListenService.running = false
-                stopService(Intent(this, ListenService::class.java))
+                runCatching { stopService(Intent(this, ListenService::class.java)) }
             }
             return
         }
+        // Defer background wake service setup until onboarding completes so permission prompts don't race OnboardingActivity
+        if (!Prefs.onboardingDone(this)) return
+
         val need = mutableListOf<String>()
         if (!granted(Manifest.permission.RECORD_AUDIO)) need += Manifest.permission.RECORD_AUDIO
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -2653,7 +2713,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (need.isNotEmpty() && !askedPermissions) {
             askedPermissions = true
-            wakePermsLauncher.launch(need.toTypedArray())
+            runCatching { wakePermsLauncher.launch(need.toTypedArray()) }
             return
         }
         if (!granted(Manifest.permission.RECORD_AUDIO)) {
@@ -2663,11 +2723,13 @@ class MainActivity : AppCompatActivity() {
         }
         if (!Settings.canDrawOverlays(this) && !askedOverlay) {
             askedOverlay = true
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            return
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                return
+            }
         }
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(packageName) && !askedBattery) {
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName) && !askedBattery) {
             askedBattery = true
             runCatching {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
@@ -2675,18 +2737,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (!ListenService.running) {
-            ContextCompat.startForegroundService(this, Intent(this, ListenService::class.java))
+            runCatching {
+                ContextCompat.startForegroundService(this, Intent(this, ListenService::class.java))
+            }.onFailure { err ->
+                Prefs.setLastServiceFailure(this, "Start foreground failed: ${err.message}")
+            }
         }
     }
 
     private fun notifyServiceSettingsChanged() {
         if (ListenService.running) {
-            startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_APPLY_SETTINGS))
+            runCatching {
+                startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_APPLY_SETTINGS))
+            }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        if (!startupUiReady) return
         NovaState.addListener(stateListener)
     }
 
@@ -2697,21 +2766,30 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { index.refresh() }
+        if (!startupUiReady) return
+        try {
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching { index.refresh() }
+            }
+            continueWakeSetup()
+            if (!NovaAccessibility.agentRunning && !NovaState.taskRunning) {
+                NovaState.clearBubble()
+                NovaState.clearSummaryCard()
+                NovaState.setOverlayGlow(false)
+            }
+            FloatingOrbService.syncState(this)
+            refreshActiveScreen(currentScreen)
+        } catch (t: Throwable) {
+            startupUiReady = false
+            StartupCrashGuard.saveCrashTrace(this, t, "MainActivity.onResume")
+            showStartupCrashScreen(t)
         }
-        continueWakeSetup()
-        if (!NovaAccessibility.agentRunning && !NovaState.taskRunning) {
-            NovaState.clearBubble()
-            NovaState.clearSummaryCard()
-            NovaState.setOverlayGlow(false)
-        }
-        FloatingOrbService.syncState(this)
-        refreshActiveScreen(currentScreen)
     }
 
     override fun onDestroy() {
-        stopInlineListening()
+        if (startupUiReady) {
+            runCatching { stopInlineListening() }
+        }
         runCatching { localTts?.stop(); localTts?.shutdown() }
         super.onDestroy()
     }

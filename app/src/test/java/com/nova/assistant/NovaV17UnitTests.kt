@@ -958,5 +958,21 @@ class NovaV17UnitTests {
         val manifest = java.io.File(appDir, "src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android:name=\".MainActivity\""))
         assertTrue(manifest.contains("android:theme=\"@style/Theme.Nova.Starting\""))
+        assertTrue(manifest.contains("android:name=\".NovaApp\""))
+
+        // Verify ListenService dynamic receivers specify RECEIVER_EXPORTED / NOT_EXPORTED for Android 14/15
+        val listenText = java.io.File(appDir, "src/main/java/com/nova/assistant/ListenService.kt").readText()
+        assertTrue(listenText.contains("ContextCompat.registerReceiver"))
+        assertFalse(Regex("""\bregisterReceiver\s*\(\s*(batteryReceiver|hr)\b""").containsMatchIn(listenText))
+
+        // Verify Zero-XML crash catcher & global uncaught exception handler are wired
+        assertTrue(mainActivityText.contains("showStartupCrashScreen(t)"))
+        assertTrue(mainActivityText.contains("StartupCrashGuard.readLastCrash"))
+        val novaAppText = java.io.File(appDir, "src/main/java/com/nova/assistant/NovaApp.kt").readText()
+        assertTrue(novaAppText.contains("StartupCrashGuard.installGlobalHandler"))
+        val guardText = java.io.File(appDir, "src/main/java/com/nova/assistant/StartupCrashGuard.kt").readText()
+        assertTrue(guardText.contains("Thread.setDefaultUncaughtExceptionHandler"))
+        assertTrue(guardText.contains("last_crash.txt"))
+        assertFalse(guardText.contains("LayoutInflater"))
     }
 }

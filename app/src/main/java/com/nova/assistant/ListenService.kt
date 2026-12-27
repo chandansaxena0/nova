@@ -317,7 +317,14 @@ class ListenService : Service(), VoskListener {
         index.refresh(force = true)
 
         initTts()
-        runCatching { registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                batteryReceiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        }
         NovaState.headsetConnected = HeadsetAutoReceiver.isAudioHeadsetConnected(this)
         headsetReceiver = HeadsetAutoReceiver().also { hr ->
             val f = IntentFilter().apply {
@@ -325,7 +332,9 @@ class ListenService : Service(), VoskListener {
                 addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                 addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             }
-            runCatching { registerReceiver(hr, f) }
+            runCatching {
+                ContextCompat.registerReceiver(this, hr, f, ContextCompat.RECEIVER_EXPORTED)
+            }
         }
         runCatching {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
