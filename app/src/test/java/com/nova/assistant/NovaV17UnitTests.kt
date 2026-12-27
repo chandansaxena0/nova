@@ -974,5 +974,27 @@ class NovaV17UnitTests {
         assertTrue(guardText.contains("Thread.setDefaultUncaughtExceptionHandler"))
         assertTrue(guardText.contains("last_crash.txt"))
         assertFalse(guardText.contains("LayoutInflater"))
+
+        // Verify EVERY ScrollView / HorizontalScrollView / NestedScrollView across all layouts has exactly 1 direct child
+        val scrollTags = setOf("ScrollView", "HorizontalScrollView", "androidx.core.widget.NestedScrollView")
+        java.io.File(resDir, "layout").listFiles { _, name -> name.endsWith(".xml") }?.forEach { layoutFile ->
+            val lDoc = docBuilder.parse(layoutFile)
+            for (tag in scrollTags) {
+                val nodes = lDoc.getElementsByTagName(tag)
+                for (i in 0 until nodes.length) {
+                    val sv = nodes.item(i)
+                    var directElements = 0
+                    val childNodes = sv.childNodes
+                    for (j in 0 until childNodes.length) {
+                        if (childNodes.item(j) is org.w3c.dom.Element) directElements++
+                    }
+                    assertEquals(
+                        "${layoutFile.name} <$tag> must host exactly 1 direct child",
+                        1,
+                        directElements
+                    )
+                }
+            }
+        }
     }
 }
