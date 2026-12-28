@@ -68,6 +68,7 @@ object AiRouter {
 
     fun cancelActiveRequest() {
         cancelRequested.set(true)
+        runCatching { DynamicSkillRunner.cancelActiveRun() }
         runCatching { activeConnRef.getAndSet(null)?.disconnect() }
         runCatching { HttpClient.cancelActiveCall() }
     }

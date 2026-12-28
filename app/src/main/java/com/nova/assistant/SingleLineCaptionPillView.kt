@@ -3,31 +3,36 @@ package com.nova.assistant
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.TouchDelegate
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Nova v23.0 Single-Line Kinetic Subtitle Pill.
- * Guarantees strictly 1 line on screen at any instant: old line rolls out cleanly
- * before the next single line enters, accompanied by 3 tiny voice bars and a
- * bottom hairline timer bar. Auto-fades to GONE when finished.
+ * Nova Tactile Single-Line Kinetic Subtitle Pill.
+ * Guarantees strictly 1 line on screen at any instant with state-reactive hairline border,
+ * 48dp accessible STOP touch target, dynamic light/dark palette refresh, and OS reduced-motion support.
  */
 class SingleLineCaptionPillView @JvmOverloads constructor(
     context: Context,
@@ -42,15 +47,22 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
 
     private val monoFont: Typeface =
-        runCatching { androidx.core.content.res.ResourcesCompat.getFont(context, R.font.jetbrains_mono) }.getOrNull()
+        runCatching { ResourcesCompat.getFont(context, R.font.jetbrains_mono) }.getOrNull()
             ?: Typeface.MONOSPACE
+    private val bodyFont: Typeface =
+        runCatching { ResourcesCompat.getFont(context, R.font.inter) }.getOrNull()
+            ?: Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     private val stateDotView: View
+    private val stateBadgeView: TextView
     private val voiceBarsView: MiniVoiceBarsView
     private val captionTextView: TextView
     private val stopButton: TextView
     private val progressBar: View
     private val contentRow: LinearLayout
+    private val pillBgDrawable: GradientDrawable
+    private val stateBadgeBg: GradientDrawable
+    private val stopBgDrawable: GradientDrawable
 
     var onStopClick: (() -> Unit)? = null
 
@@ -59,24 +71,25 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
     private var lastEnqueuedAtMs: Long = 0L
     private var isPlaying: Boolean = false
     private var activeRunnable: Runnable? = null
+    private var currentState: PillState = PillState.IDLE
 
-    private val colorVermilion = androidx.core.content.ContextCompat.getColor(context, R.color.accent_vermilion)
-    private val colorBlue = androidx.core.content.ContextCompat.getColor(context, R.color.signal_blue)
-    private val colorGreen = androidx.core.content.ContextCompat.getColor(context, R.color.signal_green)
+    private var colorVermilion = ContextCompat.getColor(context, R.color.accent_vermilion)
+    private var colorBlue = ContextCompat.getColor(context, R.color.signal_blue)
+    private var colorGreen = ContextCompat.getColor(context, R.color.signal_green)
+    private var colorBgCard = ContextCompat.getColor(context, R.color.bg_card)
+    private var colorInk = ContextCompat.getColor(context, R.color.text_primary)
+    private var colorHairline = ContextCompat.getColor(context, R.color.border_hairline)
+    private var colorInset = ContextCompat.getColor(context, R.color.bg_inset)
 
     init {
-        val bgColor = androidx.core.content.ContextCompat.getColor(context, R.color.bg_card)
-        val inkColor = androidx.core.content.ContextCompat.getColor(context, R.color.text_primary)
-        val strokeColor = androidx.core.content.ContextCompat.getColor(context, R.color.border_hairline)
-        val insetBg = androidx.core.content.ContextCompat.getColor(context, R.color.bg_inset)
-
-        background = GradientDrawable().apply {
+        pillBgDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 999f * density
-            setColor(bgColor)
-            setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
+            setColor(colorBgCard)
+            setStroke((1.3f * density).toInt().coerceAtLeast(1), colorHairline)
         }
-        elevation = 8f * density
+        background = pillBgDrawable
+        elevation = 12f * density
         clipToOutline = true
         visibility = View.GONE
         alpha = 0f
@@ -87,47 +100,73 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
                 setColor(colorVermilion)
             }
             layoutParams = LinearLayout.LayoutParams(
-                (7 * density).toInt(),
-                (7 * density).toInt()
+                (6 * density).toInt(),
+                (6 * density).toInt()
             ).apply {
-                marginEnd = (7 * density).toInt()
+                marginEnd = (5 * density).toInt()
+            }
+        }
+
+        stateBadgeBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 999f * density
+            setColor(Color.argb(34, Color.red(colorVermilion), Color.green(colorVermilion), Color.blue(colorVermilion)))
+        }
+        stateBadgeView = TextView(context).apply {
+            text = "MIC"
+            setTextColor(colorVermilion)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTypeface(monoFont, Typeface.BOLD)
+            letterSpacing = 0.06f
+            background = stateBadgeBg
+            setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = (6 * density).toInt()
             }
         }
 
         voiceBarsView = MiniVoiceBarsView(context, colorVermilion).apply {
             layoutParams = LinearLayout.LayoutParams(
-                (14 * density).toInt(),
-                (12 * density).toInt()
+                (18 * density).toInt(),
+                (13 * density).toInt()
             ).apply {
                 marginEnd = (7 * density).toInt()
             }
         }
 
         captionTextView = TextView(context).apply {
-            setTextColor(inkColor)
+            setTextColor(colorInk)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTypeface(bodyFont, Typeface.NORMAL)
             maxLines = 1
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = (188 * density).toInt()
+            maxWidth = (176 * density).toInt()
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+
+        stopBgDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 999f * density
+            setColor(colorInset)
+            setStroke((1f * density).toInt().coerceAtLeast(1), colorVermilion)
         }
 
         stopButton = TextView(context).apply {
             text = "STOP"
+            contentDescription = "Stop Nova"
             setTextColor(colorVermilion)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setTypeface(monoFont, Typeface.BOLD)
+            letterSpacing = 0.06f
             gravity = Gravity.CENTER
-            minWidth = (44 * density).toInt()
-            minHeight = (26 * density).toInt()
-            setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 999f * density
-                setColor(insetBg)
-                setStroke((1f * density).toInt().coerceAtLeast(1), colorVermilion)
-            }
+            minWidth = (48 * density).toInt()
+            minHeight = (34 * density).toInt()
+            setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+            background = stopBgDrawable
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -144,25 +183,40 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(
                 (12 * density).toInt(),
-                (7 * density).toInt(),
+                (6 * density).toInt(),
                 (8 * density).toInt(),
-                (8 * density).toInt()
+                (7 * density).toInt()
             )
             addView(stateDotView)
+            addView(stateBadgeView)
             addView(voiceBarsView)
             addView(captionTextView)
             addView(stopButton)
+        }
+
+        // Expand STOP hit target to at least 48dp height without inflating the compact pill visually
+        contentRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val hit = Rect()
+            stopButton.getHitRect(hit)
+            val minTargetPx = (48 * density).toInt()
+            val extraH = ((minTargetPx - hit.height()).coerceAtLeast(0)) / 2 + (4 * density).toInt()
+            val extraW = ((minTargetPx - hit.width()).coerceAtLeast(0)) / 2 + (4 * density).toInt()
+            hit.top -= extraH
+            hit.bottom += extraH
+            hit.left -= extraW
+            hit.right += extraW
+            contentRow.touchDelegate = TouchDelegate(hit, stopButton)
         }
 
         progressBar = View(context).apply {
             setBackgroundColor(colorVermilion)
             layoutParams = LayoutParams(
                 LayoutParams.MATCH_PARENT,
-                (1.8f * density).toInt().coerceAtLeast(2),
+                (2f * density).toInt().coerceAtLeast(2),
                 Gravity.BOTTOM
             ).apply {
-                marginStart = (14 * density).toInt()
-                marginEnd = (14 * density).toInt()
+                marginStart = (16 * density).toInt()
+                marginEnd = (16 * density).toInt()
                 bottomMargin = (2 * density).toInt()
             }
             pivotX = 0f
@@ -173,22 +227,63 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
         addView(progressBar)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        refreshThemeColors()
+    }
+
+    fun refreshThemeColors() {
+        colorVermilion = ContextCompat.getColor(context, R.color.accent_vermilion)
+        colorBlue = ContextCompat.getColor(context, R.color.signal_blue)
+        colorGreen = ContextCompat.getColor(context, R.color.signal_green)
+        colorBgCard = ContextCompat.getColor(context, R.color.bg_card)
+        colorInk = ContextCompat.getColor(context, R.color.text_primary)
+        colorHairline = ContextCompat.getColor(context, R.color.border_hairline)
+        colorInset = ContextCompat.getColor(context, R.color.bg_inset)
+
+        pillBgDrawable.setColor(colorBgCard)
+        captionTextView.setTextColor(colorInk)
+        stopBgDrawable.setColor(colorInset)
+        stopBgDrawable.setStroke((1f * density).toInt().coerceAtLeast(1), colorVermilion)
+        stopButton.setTextColor(colorVermilion)
+        applyStateVisuals(currentState)
+    }
+
     fun setPillState(state: PillState) {
+        currentState = state
+        applyStateVisuals(state)
+    }
+
+    private fun applyStateVisuals(state: PillState) {
         val c = when (state) {
             PillState.IDLE -> colorVermilion
             PillState.LISTENING -> colorVermilion
             PillState.ACTING -> colorBlue
             PillState.SPEAKING -> colorGreen
         }
+        stateBadgeView.text = when (state) {
+            PillState.IDLE -> "RDY"
+            PillState.LISTENING -> "MIC"
+            PillState.ACTING -> "RUN"
+            PillState.SPEAKING -> "TTS"
+        }
+        stateBadgeView.setTextColor(c)
+        stateBadgeBg.setColor(Color.argb(34, Color.red(c), Color.green(c), Color.blue(c)))
+
+        val strokeColor = if (state == PillState.IDLE) {
+            colorHairline
+        } else {
+            Color.argb(128, Color.red(c), Color.green(c), Color.blue(c))
+        }
+        pillBgDrawable.setStroke((1.3f * density).toInt().coerceAtLeast(1), strokeColor)
         (stateDotView.background as? GradientDrawable)?.setColor(c)
         voiceBarsView.setAccentColor(c)
         progressBar.setBackgroundColor(c)
     }
 
-    private fun isDarkTheme(): Boolean {
-        val uiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        return uiMode == Configuration.UI_MODE_NIGHT_YES
-    }
+    private fun isReducedMotion(): Boolean = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
 
     /** Replaces current queue with fresh single-line chunks and plays them 1-by-1. */
     fun showOneLineSequence(rawText: String, forceReplay: Boolean = false) {
@@ -230,17 +325,24 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
         animate().cancel()
         progressBar.animate().cancel()
         if (visibility == View.VISIBLE) {
-            animate()
-                .alpha(0f)
-                .translationY(-8f * density)
-                .setDuration(180L)
-                .setInterpolator(springEase)
-                .withEndAction {
-                    visibility = View.GONE
-                    translationY = 0f
-                    progressBar.scaleX = 0f
-                }
-                .start()
+            if (isReducedMotion()) {
+                alpha = 0f
+                visibility = View.GONE
+                translationY = 0f
+                progressBar.scaleX = 0f
+            } else {
+                animate()
+                    .alpha(0f)
+                    .translationY(-8f * density)
+                    .setDuration(180L)
+                    .setInterpolator(springEase)
+                    .withEndAction {
+                        visibility = View.GONE
+                        translationY = 0f
+                        progressBar.scaleX = 0f
+                    }
+                    .start()
+            }
         }
     }
 
@@ -256,42 +358,50 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
             return
         }
         isPlaying = true
-        voiceBarsView.setAnimating(true)
+        val reducedMotion = isReducedMotion()
+        voiceBarsView.setAnimating(!reducedMotion)
 
         val applyAndRollIn = {
             captionTextView.text = chunk.text
             visibility = View.VISIBLE
-            alpha = 0f
-            translationY = 8f * density
             progressBar.animate().cancel()
             progressBar.pivotX = 0f
-            progressBar.scaleX = 0f
 
             animate().cancel()
-            animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(240L)
-                .setInterpolator(springEase)
-                .start()
+            if (reducedMotion) {
+                alpha = 1f
+                translationY = 0f
+                progressBar.scaleX = 1f
+            } else {
+                alpha = 0f
+                translationY = 8f * density
+                progressBar.scaleX = 0f
 
-            progressBar.animate()
-                .scaleX(1f)
-                .setDuration((chunk.durationMs - 220L).coerceAtLeast(600L))
-                .setInterpolator(LinearInterpolator())
-                .start()
+                animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(springEase)
+                    .start()
+
+                progressBar.animate()
+                    .scaleX(1f)
+                    .setDuration((chunk.durationMs - 220L).coerceAtLeast(600L))
+                    .setInterpolator(LinearInterpolator())
+                    .start()
+            }
 
             val nextRun = Runnable { playNextChunk() }
             activeRunnable = nextRun
             mainHandler.postDelayed(nextRun, chunk.durationMs)
         }
 
-        if (visibility == View.VISIBLE && alpha > 0.2f) {
+        if (!reducedMotion && visibility == View.VISIBLE && alpha > 0.2f) {
             animate().cancel()
             animate()
                 .alpha(0f)
                 .translationY(-8f * density)
-                .setDuration(150L)
+                .setDuration(140L)
                 .setInterpolator(springEase)
                 .withEndAction { applyAndRollIn() }
                 .start()
@@ -328,14 +438,22 @@ class SingleLineCaptionPillView @JvmOverloads constructor(
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
             val now = SystemClock.uptimeMillis()
-            val barW = (w / 5.5f).coerceAtLeast(2f)
-            val gap = barW * 0.9f
-            val totalW = barW * 3f + gap * 2f
+            val barW = (w / 9.2f).coerceAtLeast(1.8f)
+            val gap = barW * 0.85f
+            val totalW = barW * 5f + gap * 4f
             val startX = (w - totalW) / 2f
 
-            for (i in 0 until 3) {
-                val phase = ((now + i * 160L) % 720L) / 720.0 * 2.0 * PI
-                val frac = if (running) 0.32f + 0.68f * (0.5f + 0.5f * sin(phase).toFloat()) else 0.35f
+            for (i in 0 until 5) {
+                val phase = ((now + i * 115L) % 660L) / 660.0 * 2.0 * PI
+                val frac = if (running) {
+                    0.28f + 0.72f * (0.5f + 0.5f * sin(phase).toFloat())
+                } else {
+                    when (i) {
+                        2 -> 0.78f
+                        1, 3 -> 0.52f
+                        else -> 0.34f
+                    }
+                }
                 val bh = (h * frac).coerceAtLeast(barW)
                 val x = startX + i * (barW + gap)
                 val top = (h - bh) / 2f

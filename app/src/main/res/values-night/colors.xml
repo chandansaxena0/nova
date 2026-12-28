@@ -2,19 +2,19 @@
 <resources>
     <color name="ic_launcher_background">#171614</color>
 
-    <!-- Nova OS v27.0 Obsidian Dark (Default, OLED-safe) -->
-    <color name="bg_app">#0A0B0E</color>
-    <color name="bg_card">#12141A</color>
-    <color name="bg_inset">#191C24</color>
-    <color name="border_hairline">#232734</color>
-    <color name="border_strong">#32384A</color>
-    <color name="text_primary">#F4F5F7</color>
-    <color name="text_secondary">#A1A7B5</color>
-    <color name="text_muted">#6C7280</color>
-    <color name="accent_vermilion">#F0442E</color>
-    <color name="signal_blue">#3B82F6</color>
-    <color name="signal_green">#10B981</color>
-    <color name="signal_amber">#F59E0B</color>
+    <!-- Nova OS v27.0 Midnight Carbon (Dark Mode, OLED-safe) -->
+    <color name="bg_app">#07090E</color>
+    <color name="bg_card">#10141F</color>
+    <color name="bg_inset">#171D2B</color>
+    <color name="border_hairline">#252E42</color>
+    <color name="border_strong">#394663</color>
+    <color name="text_primary">#F3F6FC</color>
+    <color name="text_secondary">#A8B3C7</color>
+    <color name="text_muted">#8290A8</color>
+    <color name="accent_vermilion">#FF4D2E</color>
+    <color name="signal_blue">#38BDF8</color>
+    <color name="signal_green">#00E5A3</color>
+    <color name="signal_amber">#FBBF24</color>
 
     <!-- Semantic Nova aliases -->
     <color name="nova_primary">@color/accent_vermilion</color>

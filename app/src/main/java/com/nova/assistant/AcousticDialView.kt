@@ -213,23 +213,51 @@ class AcousticDialView @JvmOverloads constructor(
             DialState.SPEAKING -> emerald
         }
 
-        // Outer & inner precision 1dp hairline bezel rings
+        // Outer & inner precision hairline bezel rings
+        bezelPaint.strokeWidth = 1f * density
         bezelPaint.color = hairline
         canvas.drawCircle(cx, cy, maxR, bezelPaint)
         bezelPaint.color = strongBorder
-        canvas.drawCircle(cx, cy, maxR * 0.64f, bezelPaint)
+        canvas.drawCircle(cx, cy, maxR * 0.65f, bezelPaint)
 
-        // Inner tactile dial hub
-        val hubR = maxR * 0.52f
-        centerFillPaint.color = insetBg
+        // Kinetic segmented gyro arc ring
+        val reduced = isReducedMotionEnabled()
+        if (!reduced || dialState != DialState.IDLE) {
+            val gyroR = maxR * 0.59f
+            val gyroStart = if (reduced) -45f else (animPhase * 28f) % 360f
+            bezelPaint.color = activeAccent
+            bezelPaint.alpha = if (dialState == DialState.IDLE) 90 else 210
+            bezelPaint.strokeWidth = 1.6f * density
+            micArcRect.set(cx - gyroR, cy - gyroR, cx + gyroR, cy + gyroR)
+            canvas.drawArc(micArcRect, gyroStart, 68f, false, bezelPaint)
+            canvas.drawArc(micArcRect, gyroStart + 180f, 68f, false, bezelPaint)
+            bezelPaint.alpha = 255
+            bezelPaint.strokeWidth = 1f * density
+        }
+
+        // Inner tactile dial hub + subtle radial glow
+        val hubR = maxR * 0.51f
+        centerFillPaint.shader = android.graphics.RadialGradient(
+            cx,
+            cy,
+            hubR,
+            intArrayOf(
+                android.graphics.Color.argb(if (dialState == DialState.IDLE) 28 else 64, android.graphics.Color.red(activeAccent), android.graphics.Color.green(activeAccent), android.graphics.Color.blue(activeAccent)),
+                insetBg
+            ),
+            floatArrayOf(0f, 1f),
+            android.graphics.Shader.TileMode.CLAMP
+        )
         canvas.drawCircle(cx, cy, hubR, centerFillPaint)
-        bezelPaint.color = if (dialState == DialState.IDLE) hairline else activeAccent
+        centerFillPaint.shader = null
+        bezelPaint.color = if (dialState == DialState.IDLE) strongBorder else activeAccent
+        bezelPaint.strokeWidth = if (dialState == DialState.IDLE) 1.1f * density else 1.5f * density
         canvas.drawCircle(cx, cy, hubR, bezelPaint)
+        bezelPaint.strokeWidth = 1f * density
 
         // 60 radial precision bars
-        val reduced = isReducedMotionEnabled()
         val barInnerR = maxR * 0.70f
-        val maxBarLen = maxR * 0.24f
+        val maxBarLen = maxR * 0.25f
         val sweepRad = Math.toRadians(sweepAngleDeg.toDouble()).toFloat()
 
         for (i in 0 until 60) {
@@ -240,12 +268,12 @@ class AcousticDialView @JvmOverloads constructor(
 
             val dynamicRatio = when (dialState) {
                 DialState.IDLE -> {
-                    val wave = if (reduced) 0f else 0.12f * sin(animPhase + i * 0.21f)
-                    if (isCardinal) 0.72f + wave else if (isMajor) 0.42f + wave else 0.24f + wave * 0.6f
+                    val wave = if (reduced) 0f else 0.14f * sin(animPhase + i * 0.21f)
+                    if (isCardinal) 0.76f + wave else if (isMajor) 0.44f + wave else 0.24f + wave * 0.6f
                 }
                 DialState.LISTENING -> {
                     val harmonic = if (reduced) 0.4f else 0.5f + 0.5f * sin(animPhase * 1.4f + i * 0.42f)
-                    (0.28f + voiceLevel * 0.62f * harmonic + if (isCardinal) 0.14f else 0f).coerceIn(0.22f, 1.0f)
+                    (0.30f + voiceLevel * 0.62f * harmonic + if (isCardinal) 0.14f else 0f).coerceIn(0.22f, 1.0f)
                 }
                 DialState.ACTING -> {
                     val diff = abs(sin((angleRad - sweepRad) * 0.5f))
@@ -254,7 +282,7 @@ class AcousticDialView @JvmOverloads constructor(
                 }
                 DialState.SPEAKING -> {
                     val sym = abs(sin(animPhase * 1.2f + (i % 30) * 0.35f))
-                    (0.25f + sym * 0.70f).coerceIn(0.22f, 0.98f)
+                    (0.25f + sym * 0.72f).coerceIn(0.22f, 0.98f)
                 }
             }
 
@@ -264,7 +292,7 @@ class AcousticDialView @JvmOverloads constructor(
             val cosA = cos(angleRad)
             val sinA = sin(angleRad)
 
-            tickPaint.strokeWidth = if (isCardinal) 2.2f * density else 1.5f * density
+            tickPaint.strokeWidth = if (isCardinal) 2.3f * density else 1.5f * density
             tickPaint.color = when {
                 dialState == DialState.IDLE && isCardinal -> vermilion
                 dialState == DialState.IDLE && isMajor -> textSecondary
@@ -276,16 +304,16 @@ class AcousticDialView @JvmOverloads constructor(
                 else -> activeAccent
             }
             tickPaint.alpha = when {
-                dialState == DialState.IDLE && isCardinal -> 240
-                dialState == DialState.IDLE -> 190
-                dialState == DialState.ACTING -> if (tickPaint.color == cobalt) 245 else 150
-                else -> (145 + (dynamicRatio * 110f).toInt()).coerceIn(145, 255)
+                dialState == DialState.IDLE && isCardinal -> 245
+                dialState == DialState.IDLE -> 195
+                dialState == DialState.ACTING -> if (tickPaint.color == cobalt) 250 else 155
+                else -> (150 + (dynamicRatio * 105f).toInt()).coerceIn(150, 255)
             }
             canvas.drawLine(cx + r1 * cosA, cy + r1 * sinA, cx + r2 * cosA, cy + r2 * sinA, tickPaint)
         }
 
         // Center geometric vector mic mark (zero bitmap / zero emoji)
-        val iconScale = (hubR * 0.34f).coerceIn(8f * density, 16f * density)
+        val iconScale = (hubR * 0.35f).coerceIn(8f * density, 16f * density)
         micGlyphPaint.color = if (dialState == DialState.IDLE) textPrimary else activeAccent
         micBodyRect.set(
             cx - iconScale * 0.42f,
@@ -308,10 +336,10 @@ class AcousticDialView @JvmOverloads constructor(
         val labelY = cy + maxR + 18f * density
         statusLabelPaint.color = if (dialState == DialState.IDLE) textSecondary else activeAccent
         val label = when (dialState) {
-            DialState.IDLE -> "VOICE READY"
+            DialState.IDLE -> "TAP TO SPEAK"
             DialState.LISTENING -> "LISTENING"
-            DialState.ACTING -> "EXECUTING STEPS"
-            DialState.SPEAKING -> "SPEAKING REPLY"
+            DialState.ACTING -> "AUTOPILOT ACTIVE"
+            DialState.SPEAKING -> "SPEAKING"
         }
         canvas.drawText(label, cx, labelY, statusLabelPaint)
 

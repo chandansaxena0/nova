@@ -115,6 +115,7 @@ class ListenService : Service(), VoskListener {
     private lateinit var parser: CommandParser
 
     @Volatile private var inCommandSession = false
+    private var androidSrRetryCount = 0
     @Volatile private var userSpeaking = false
     @Volatile private var isProcessingCommand = false
     @Volatile private var isSpeakingReply = false
@@ -905,6 +906,7 @@ class ListenService : Service(), VoskListener {
             var bestPartial = ""
             sr.setRecognitionListener(object : AndroidRecListener {
                 override fun onReadyForSpeech(params: Bundle?) {
+                    androidSrRetryCount = 0
                     userSpeaking = false
                     bestPartial = ""
                     updateOverlayPill("Listening...")
@@ -958,13 +960,26 @@ class ListenService : Service(), VoskListener {
                     destroyAndroidSr()
                     if (!running || !inCommandSession || isMicSuppressedByAutopilotOrSpeech()) return
                     when (error) {
+                        SpeechRecognizer.ERROR_CLIENT,
+                        SpeechRecognizer.ERROR_AUDIO,
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
+                            if (androidSrRetryCount < 2 && PhoneInfoHelper.isOnline(this@ListenService)) {
+                                androidSrRetryCount++
+                                main.postDelayed({
+                                    if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply &&
+                                        !isMicSuppressedByAutopilotOrSpeech()
+                                    ) {
+                                        startAndroidSpeechRecognizer()
+                                    }
+                                }, 450L)
+                            } else {
+                                startOfflineVoskCommandFallback()
+                            }
+                        }
                         SpeechRecognizer.ERROR_NETWORK,
                         SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
                         SpeechRecognizer.ERROR_SERVER,
-                        SpeechRecognizer.ERROR_CLIENT,
-                        SpeechRecognizer.ERROR_AUDIO,
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS,
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> startOfflineVoskCommandFallback()
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> startOfflineVoskCommandFallback()
                         SpeechRecognizer.ERROR_NO_MATCH,
                         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> continueSessionOrSleep()
                         else -> main.postDelayed({ continueSessionOrSleep() }, 400L)
@@ -1048,7 +1063,19 @@ class ListenService : Service(), VoskListener {
             return
         }
         val hasInteractiveAwait = ActionExecutor.hasActivePending() || NovaOrchestrator.hasActiveTask() || VoiceFlashcardManager.active || InterviewVivaManager.active
-        if ((!Prefs.continuousMode(this) && !hasInteractiveAwait) || SystemClock.elapsedRealtime() >= sessionEndAt) {
+        if (hasInteractiveAwait) {
+            resetSessionTimer()
+            if (ActionExecutor.hasActivePending()) {
+                showOverlayPill("Haan ya Nahi bolo...")
+            }
+            main.postDelayed({
+                if (running && inCommandSession && !isProcessingCommand && !isMicSuppressedByAutopilotOrSpeech()) {
+                    startCommandRecognizer()
+                }
+            }, 350L)
+            return
+        }
+        if (!Prefs.continuousMode(this) || SystemClock.elapsedRealtime() >= sessionEndAt) {
             endCommandSession(announce = false)
         } else {
             main.postDelayed({
@@ -1070,7 +1097,14 @@ class ListenService : Service(), VoskListener {
         }
 
         if (WakeStopDetector.isStopCommand(hinglish)) {
+            DynamicSkillRunner.cancelActiveRun()
             handlePriorityStop()
+            return
+        }
+        if (DynamicSkillRunner.isRunning && DynamicSkillRunner.isCancelPhrase(hinglish)) {
+            DynamicSkillRunner.cancelActiveRun()
+            stopAllRecognizers()
+            finishCommandReply(hinglish, "Skill execution rok diya.", appPkg = null)
             return
         }
 
@@ -1256,6 +1290,49 @@ class ListenService : Service(), VoskListener {
             }
             return
         }
+        val matchedDynamicSkill = DynamicSkillRunner.findMatch(this, text)
+        if (matchedDynamicSkill != null) {
+            ActionExecutor.runDynamicSkillAsync(this, index, matchedDynamicSkill, text) { reply ->
+                finishCommandReply(text, reply, appPkg = null)
+            }
+            return
+        }
+        if (NovaSelfUpdater.looksLikeUpdateCheckCommand(text)) {
+            val cmd = Command(
+                kind = Kind.ROUTINE_RUN,
+                query = "nova_self_update_check",
+                heard = text,
+                body = text
+            )
+            ActionExecutor.runAsync(this, index, cmd) { reply ->
+                finishCommandReply(text, reply, appPkg = null)
+            }
+            return
+        }
+        if (NovaSelfCodeTool.looksLikeSelfCodeIntent(text)) {
+            val cmd = Command(
+                kind = Kind.ROUTINE_RUN,
+                query = "nova_self_code:$text",
+                heard = text,
+                body = text
+            )
+            ActionExecutor.runAsync(this, index, cmd) { reply ->
+                finishCommandReply(text, reply, appPkg = null)
+            }
+            return
+        }
+        if (DynamicSkillTools.looksLikeSkillIntent(text)) {
+            val cmd = Command(
+                kind = Kind.ROUTINE_RUN,
+                query = "dynamic_skill_manage:$text",
+                heard = text,
+                body = text
+            )
+            ActionExecutor.runAsync(this, index, cmd) { reply ->
+                finishCommandReply(text, reply, appPkg = null)
+            }
+            return
+        }
         val matchedMacro = MacroStore.findMatch(this, text)
         if (matchedMacro != null) {
             ActionExecutor.runWorkflowAsync(this, index, parser, matchedMacro.trigger, matchedMacro.actions, text) { reply ->
@@ -1424,6 +1501,10 @@ class ListenService : Service(), VoskListener {
         // Strict Mic-Mute Reply + 500 ms acoustic cooldown before reopening mic
         speakAndThen(reply) {
             if (!running) return@speakAndThen
+            if (ActionExecutor.hasActivePending() && !inCommandSession) {
+                inCommandSession = true
+                resetSessionTimer()
+            }
             if (inCommandSession) continueSessionOrSleep()
             else if (Prefs.wake(this) && !Prefs.privacyPaused(this)) enterWakeMode()
             else shutdownImmediately()

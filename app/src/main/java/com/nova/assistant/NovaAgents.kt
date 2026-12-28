@@ -374,7 +374,29 @@ object AutomationGuardianAgent {
             }
         }
         Kind.WORKFLOW_HISTORY -> MacroStore.recentRunsSummary(context)
-        Kind.ROUTINE_RUN -> DailyPlannerStore.runRoutine(context, index, c.query.ifEmpty { c.heard })
+        Kind.ROUTINE_RUN -> {
+            val q = c.query
+            when {
+                q.startsWith("dynamic_skill:") -> {
+                    val skillId = q.removePrefix("dynamic_skill:")
+                    val skill = DynamicSkillStore.get(context).getById(skillId)
+                    if (skill != null) DynamicSkillRunner.runSkillBlocking(context, index, skill)
+                    else "Custom skill '$skillId' nahi mila."
+                }
+                q.startsWith("dynamic_skill_manage:") -> {
+                    DynamicSkillTools.handleVoiceOrChatManagement(context, c.body.ifBlank { c.heard })
+                }
+                q == "nova_self_update_check" -> {
+                    NovaSelfUpdater.checkAndPromptForUpdate(context)
+                }
+                q.startsWith("nova_self_code:") -> {
+                    val rawReq = c.body.ifBlank { c.heard }.trim()
+                    val title = rawReq.take(60)
+                    NovaSelfCodeTool.requestFromContext(context, title = title, spec = rawReq, confirmed = false)
+                }
+                else -> DailyPlannerStore.runRoutine(context, index, q.ifEmpty { c.heard })
+            }
+        }
         Kind.FOCUS_MODE -> if (c.query == "off") FocusGuardianHelper.stopFocusSession(context) else FocusGuardianHelper.startFocusSession(context, c.extraMinutes)
         else -> phoneExecutor(c)
     }

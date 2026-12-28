@@ -162,6 +162,27 @@ object ActionExecutor {
         }
     }
 
+    /** Executes an enabled DynamicSkill sequentially with confirmation pause & 15s per-step timeout. */
+    fun runDynamicSkillAsync(
+        context: Context,
+        index: AppIndex,
+        skill: DynamicSkill,
+        rawHeard: String,
+        onResult: (String) -> Unit
+    ) {
+        AiRouter.resetCancellation()
+        val main = Handler(Looper.getMainLooper())
+        thread {
+            val reply = try {
+                DynamicSkillRunner.runSkillBlocking(context, index, skill)
+            } catch (e: Exception) {
+                "Skill chalane me error aaya: ${e.message?.take(80)}"
+            }
+            SmartMemory.recordCommand(context, rawHeard, reply)
+            main.post { onResult(reply) }
+        }
+    }
+
     /** Runs multi-step chained commands (e.g. "flashlight on karo aur volume 80 percent karo") sequentially. */
     fun runChainedAsync(context: Context, index: AppIndex, parser: CommandParser, parts: List<String>, rawHeard: String, onResult: (String) -> Unit) {
         AiRouter.resetCancellation()

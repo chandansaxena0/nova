@@ -899,6 +899,127 @@ $mem
         return lastErr.ifEmpty { "Image ka jawab khali aaya. Dobara try karo." }
     }
 
+    /**
+     * Tool-Calling Router for Nova's Dynamic Skill & Rule Registry:
+     * Sends registered declarations (create_dynamic_skill, list_dynamic_skills, toggle_dynamic_skill,
+     * delete_dynamic_skill) to Gemini / active provider and executes validated tool calls cleanly.
+     */
+    fun invokeDynamicSkillTools(
+        context: Context,
+        userMessage: String,
+        store: DynamicSkillStore,
+        pendingHandler: ((String, () -> String) -> Unit)? = null
+    ): String? {
+        val chain = AiRouter.resolveProviderChain(context, AiTaskType.REASONING)
+        if (chain.isEmpty() || !PhoneInfoHelper.isOnline(context)) return null
+        val customUrl = Prefs.customAiBaseUrl(context)
+
+        val sys = """
+You are Nova's Dynamic Skill & Rule Builder. Convert user requests into ONE registered tool call using ONLY whitelisted steps:
+- SPEAK: {"type":"SPEAK","params":{"text":"..."}}
+- UPDATE_CONFIG: {"type":"UPDATE_CONFIG","params":{"key":"reply_language|tts_speed|spoken_cadence|continuous_mode|battery_saver|power_mode|floating_orb|edge_glow|tactile_haptics|focus_mode|youtube_auto_skip_ad|private_earbuds_mode|auto_speakerphone_calls|save_history|privacy_paused","value":"..."}}
+- HTTP_GET_SUMMARY: {"type":"HTTP_GET_SUMMARY","params":{"url":"https://...","prompt":"..."}}
+- APP_ACTION: {"type":"APP_ACTION","params":{"action":"OPEN_APP|SET_TIMER|TOGGLE_DND|YOUTUBE_SEARCH|RAIL_STATUS|WHATSAPP_PREPARE_REPLY","target":"..."}}
+- WAIT: {"type":"WAIT","params":{"seconds":"1..30"}}
+
+Allowed tools: create_dynamic_skill, list_dynamic_skills, toggle_dynamic_skill, delete_dynamic_skill, request_native_feature.
+Use request_native_feature(title, spec) ONLY when user asks for a deep Kotlin/UI code feature that needs rebuilding the APK.
+Never write Devanagari script; keep names, triggers, and messages crisp Roman Hinglish or English.
+""".trimIndent()
+
+        val allDecls = JSONArray().apply {
+            val skillDecls = DynamicSkillTools.geminiFunctionDeclarations()
+            for (i in 0 until skillDecls.length()) put(skillDecls.getJSONObject(i))
+            put(NovaSelfCodeTool.geminiFunctionDeclaration())
+        }
+
+        for (provider in chain) {
+            val key = Prefs.aiKey(context, provider)
+            val model = AiRouter.resolveModelForTask(provider, Prefs.aiModel(context, provider), AiTaskType.REASONING)
+            try {
+                if (provider == OpenAiCompat.GEMINI) {
+                    val body = JSONObject()
+                        .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", sys))))
+                        .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", userMessage)))))
+                        .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", allDecls)))
+                        .put("generationConfig", generationConfig(model, 0.1, 600))
+                    val raw = postWithRetry(key, model, body)
+                    val candParts = JSONObject(raw).optJSONArray("candidates")
+                        ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                    if (candParts != null) {
+                        for (i in 0 until candParts.length()) {
+                            val fnCall = candParts.optJSONObject(i)?.optJSONObject("functionCall") ?: continue
+                            val fnName = fnCall.optString("name").trim()
+                            val args = fnCall.optJSONObject("args") ?: JSONObject()
+                            if (fnName == NovaSelfCodeTool.TOOL_NAME) {
+                                return NovaSelfCodeTool.requestFromContext(
+                                    context = context,
+                                    title = args.optString("title", userMessage.take(60)),
+                                    spec = args.optString("spec", userMessage),
+                                    confirmed = false
+                                )
+                            }
+                            if (fnName in DynamicSkillTools.REGISTERED_TOOL_NAMES) {
+                                val res = DynamicSkillTools.executeToolCall(
+                                    store = store,
+                                    toolName = fnName,
+                                    args = args,
+                                    confirmed = false,
+                                    pendingHandler = pendingHandler
+                                )
+                                return res.message
+                            }
+                        }
+                    }
+                    val txt = cleanForVoice(extractText(raw))
+                    if (txt.isNotBlank()) return txt
+                } else {
+                    val jsonSys = """
+$sys
+Reply ONLY with JSON matching:
+{"tool":"create_dynamic_skill|list_dynamic_skills|toggle_dynamic_skill|delete_dynamic_skill|request_native_feature","args":{...}}
+""".trimIndent()
+                    val raw = OpenAiCompat.chat(
+                        provider = provider,
+                        rawKey = key,
+                        model = model,
+                        system = jsonSys,
+                        turns = listOf("user" to userMessage),
+                        temp = 0.1,
+                        maxTokens = 600,
+                        customBaseUrl = customUrl
+                    )
+                    val parsed = runCatching { jsonFromText(raw) }.getOrNull()
+                    val toolName = parsed?.optString("tool")?.trim().orEmpty()
+                    val args = parsed?.optJSONObject("args") ?: JSONObject()
+                    if (toolName == NovaSelfCodeTool.TOOL_NAME) {
+                        return NovaSelfCodeTool.requestFromContext(
+                            context = context,
+                            title = args.optString("title", userMessage.take(60)),
+                            spec = args.optString("spec", userMessage),
+                            confirmed = false
+                        )
+                    }
+                    if (toolName in DynamicSkillTools.REGISTERED_TOOL_NAMES) {
+                        val res = DynamicSkillTools.executeToolCall(
+                            store = store,
+                            toolName = toolName,
+                            args = args,
+                            confirmed = false,
+                            pendingHandler = pendingHandler
+                        )
+                        return res.message
+                    }
+                    val clean = cleanForVoice(raw)
+                    if (clean.isNotBlank()) return clean
+                }
+            } catch (_: Exception) {
+                // Try next provider in chain
+            }
+        }
+        return null
+    }
+
     fun planAutopilot(
         key: String,
         model: String,

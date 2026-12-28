@@ -1,0 +1,266 @@
+name: Nova Layer 3 Self-Coding Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_slug:
+        description: "Feature branch slug (lowercase alphanumeric + hyphens)"
+        required: true
+        type: string
+      feature_title:
+        description: "Short human-readable feature title"
+        required: true
+        type: string
+      feature_spec:
+        description: "Detailed Kotlin/Android feature specification"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  self_code_and_release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sanitize slug and create feature branch
+        id: branch
+        env:
+          RAW_SLUG: ${{ inputs.branch_slug }}
+        run: |
+          set -euo pipefail
+          CLEAN_SLUG="$(printf '%s' "$RAW_SLUG" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-40 | sed -E 's/-+$//')"
+          if [ -z "$CLEAN_SLUG" ] || [ "$CLEAN_SLUG" = "main" ] || [ "$CLEAN_SLUG" = "master" ]; then
+            CLEAN_SLUG="feature-${{ github.run_number }}"
+          fi
+          TARGET_BRANCH="nova-auto/${CLEAN_SLUG}"
+          git config user.name "Nova Self-Coder Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -B "$TARGET_BRANCH"
+          echo "clean_slug=${CLEAN_SLUG}" >> "$GITHUB_OUTPUT"
+          echo "branch_name=${TARGET_BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "Created isolated feature branch: $TARGET_BRANCH"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Bundle & validate openWakeWord ONNX models
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/wake
+          if [ ! -s app/src/main/assets/wake/melspectrogram.onnx ]; then
+            curl -fSL --retry 3 --retry-delay 3 \
+              "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx" \
+              -o app/src/main/assets/wake/melspectrogram.onnx
+          fi
+          if [ ! -s app/src/main/assets/wake/embedding_model.onnx ]; then
+            curl -fSL --retry 3 --retry-delay 3 \
+              "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx" \
+              -o app/src/main/assets/wake/embedding_model.onnx
+          fi
+
+      - name: Bundle & validate Vosk Indian-English model
+        run: |
+          set -euo pipefail
+          if [ ! -f app/src/main/assets/model/am/final.mdl ]; then
+            curl -fSL --retry 3 --retry-delay 3 \
+              "https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip" \
+              -o vosk.zip
+            unzip -q -o vosk.zip -d vosk_tmp
+            mkdir -p app/src/main/assets/model
+            cp -r vosk_tmp/*/* app/src/main/assets/model/
+            rm -rf vosk.zip vosk_tmp
+          fi
+
+      - name: Run Nova AI Coder with Compile & Test Auto-Fix Loop (max 2 retries)
+        id: coder
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FEATURE_TITLE: ${{ inputs.feature_title }}
+          FEATURE_SPEC: ${{ inputs.feature_spec }}
+          CLEAN_SLUG: ${{ steps.branch.outputs.clean_slug }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GEMINI_API_KEY:-}" ]; then
+            echo "::error::GEMINI_API_KEY secret is not configured."
+            exit 1
+          fi
+
+          run_gradle() {
+            if [ -x ./gradlew ]; then
+              ./gradlew --no-daemon testDebugUnitTest assembleDebug
+            else
+              gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+            fi
+          }
+
+          python3 scripts/nova_ai_coder.py \
+            --slug "$CLEAN_SLUG" \
+            --title "$FEATURE_TITLE" \
+            --spec "$FEATURE_SPEC"
+
+          ATTEMPT=0
+          MAX_RETRIES=2
+          BUILD_OK=false
+          while [ "$ATTEMPT" -le "$MAX_RETRIES" ]; do
+            echo "=== Gradle Build & Test Attempt $((ATTEMPT + 1)) / $((MAX_RETRIES + 1)) ==="
+            if run_gradle > /tmp/gradle_build.log 2>&1; then
+              BUILD_OK=true
+              tail -n 30 /tmp/gradle_build.log
+              break
+            fi
+            echo "Gradle build/test failed on attempt $((ATTEMPT + 1))."
+            if [ "$ATTEMPT" -ge "$MAX_RETRIES" ]; then
+              break
+            fi
+            ATTEMPT=$((ATTEMPT + 1))
+            tail -n 120 /tmp/gradle_build.log > /tmp/gradle_error_120.log
+            python3 scripts/nova_ai_coder.py \
+              --slug "$CLEAN_SLUG" \
+              --title "$FEATURE_TITLE" \
+              --spec "$FEATURE_SPEC" \
+              --error-log /tmp/gradle_error_120.log
+          done
+
+          if [ "$BUILD_OK" != "true" ]; then
+            echo "::error::Build failed after $MAX_RETRIES auto-fix retries."
+            tail -n 120 /tmp/gradle_build.log || true
+            exit 1
+          fi
+
+          TOTAL_TESTS="$(python3 -c '
+          import glob, xml.etree.ElementTree as ET
+          total = 0
+          for f in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"):
+              root = ET.parse(f).getroot()
+              total += int(root.attrib.get("tests", 0))
+          print(total)
+          ')"
+          echo "test_count=${TOTAL_TESTS}" >> "$GITHUB_OUTPUT"
+          echo "verified_build=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Error Log Artifact on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-self-code-error-log-${{ github.run_number }}
+          path: /tmp/gradle_build.log
+          if-no-files-found: ignore
+
+      - name: Enforce Protected-Path Guard & Push Feature Branch
+        id: git_push
+        env:
+          TARGET_BRANCH: ${{ steps.branch.outputs.branch_name }}
+          FEATURE_TITLE: ${{ inputs.feature_title }}
+        run: |
+          set -euo pipefail
+          CHANGED_FILES="$(git status --porcelain | awk '{print $2}')"
+          if [ -z "$CHANGED_FILES" ]; then
+            echo "::error::AI coder produced no changes to commit."
+            exit 1
+          fi
+          for f in $CHANGED_FILES; do
+            case "$f" in
+              *MainActivity.kt|*NovaNotificationListener.kt|*NovaUnitTests.kt|*.keystore|*.jks|*build.yml|*nova-self-code.yml|*SecureVault.kt|*Prefs.kt|*WakeWordEngine.kt|*OpenWakeWordEngine.kt|*VoskWakeEngine.kt|*WakeStopDetector.kt|*AcousticFeatureExtractor.kt|*proguard-rules.pro|*build.gradle.kts)
+                echo "::error::Protected file modification attempted: $f"
+                exit 1
+                ;;
+            esac
+          done
+          git add -A
+          git commit -m "feat(nova-auto): ${FEATURE_TITLE}"
+          git push -u origin "$TARGET_BRANCH" --force
+          {
+            echo "changed_files<<EOF"
+            git diff --name-only origin/main...HEAD
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build Signed Release APK (when signing secrets are configured)
+        id: sign_release
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEY }}
+          RELEASE_KEYSTORE_PATH: ${{ github.workspace }}/release.keystore
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p release_assets
+          cp app/build/outputs/apk/debug/app-debug.apk "release_assets/Nova-auto-${{ github.run_number }}-debug.apk"
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${RELEASE_KEYSTORE_PASSWORD:-}" ] && [ -n "${RELEASE_KEY_ALIAS:-}" ] && [ -n "${RELEASE_KEY_PASSWORD:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RELEASE_KEYSTORE_PATH"
+            if [ -x ./gradlew ]; then
+              ./gradlew --no-daemon assembleRelease
+            else
+              gradle --no-daemon :app:assembleRelease
+            fi
+            rm -f "$RELEASE_KEYSTORE_PATH"
+            if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+              cp app/build/outputs/apk/release/app-release.apk "release_assets/Nova-auto-${{ github.run_number }}-release.apk"
+            fi
+          fi
+          ls -lh release_assets/
+
+      - name: Publish Prerelease APK (nova-auto-${{ github.run_number }})
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nova-auto-${{ github.run_number }}
+          name: "Nova Auto #${{ github.run_number }}: ${{ inputs.feature_title }}"
+          body: |
+            Autonomous Layer 3 build for **${{ inputs.feature_title }}**
+            - Branch: `${{ steps.branch.outputs.branch_name }}`
+            - Unit tests passed: **${{ steps.coder.outputs.test_count }}**
+            - Feature Spec: ${{ inputs.feature_spec }}
+          files: release_assets/*.apk
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Open Pull Request Against main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_BRANCH: ${{ steps.branch.outputs.branch_name }}
+          FEATURE_TITLE: ${{ inputs.feature_title }}
+          FEATURE_SPEC: ${{ inputs.feature_spec }}
+          TEST_COUNT: ${{ steps.coder.outputs.test_count }}
+        run: |
+          set -euo pipefail
+          CHANGED="$(git diff --name-only origin/main...HEAD | sed 's/^/- `/; s/$/`/')"
+          BODY="### Autonomous Layer 3 Self-Code PR
+
+          **Feature:** ${FEATURE_TITLE}
+          **Branch:** \`${TARGET_BRANCH}\`
+          **Prerelease Tag:** \`nova-auto-${{ github.run_number }}\`
+          **Unit Tests Passed:** ${TEST_COUNT}
+
+          #### Specification
+          ${FEATURE_SPEC}
+
+          #### Changed Files
+          ${CHANGED}"
+          gh pr create \
+            --base main \
+            --head "$TARGET_BRANCH" \
+            --title "Nova Auto: ${FEATURE_TITLE}" \
+            --body "$BODY" || echo "PR already exists for $TARGET_BRANCH"

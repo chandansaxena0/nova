@@ -211,6 +211,53 @@ object Resolver {
             return
         }
 
+        if (!SensitiveActionGuard.isHardBlockedGoal(cleanText)) {
+            DynamicSkillRunner.findMatch(context, cleanText)?.let { matchedSkill ->
+                done(
+                    Command(
+                        kind = Kind.ROUTINE_RUN,
+                        query = "dynamic_skill:${matchedSkill.id}",
+                        heard = cleanText,
+                        body = matchedSkill.id
+                    )
+                )
+                return
+            }
+            if (NovaSelfUpdater.looksLikeUpdateCheckCommand(cleanText)) {
+                done(
+                    Command(
+                        kind = Kind.ROUTINE_RUN,
+                        query = "nova_self_update_check",
+                        heard = cleanText,
+                        body = cleanText
+                    )
+                )
+                return
+            }
+            if (NovaSelfCodeTool.looksLikeSelfCodeIntent(cleanText)) {
+                done(
+                    Command(
+                        kind = Kind.ROUTINE_RUN,
+                        query = "nova_self_code:$cleanText",
+                        heard = cleanText,
+                        body = cleanText
+                    )
+                )
+                return
+            }
+            if (DynamicSkillTools.looksLikeSkillIntent(cleanText)) {
+                done(
+                    Command(
+                        kind = Kind.ROUTINE_RUN,
+                        query = "dynamic_skill_manage:$cleanText",
+                        heard = cleanText,
+                        body = cleanText
+                    )
+                )
+                return
+            }
+        }
+
         if (!isComplexOrAutopilotIntent(cleanText, local, index.apps) && !repair.isDeictic) {
             done(local)
             return

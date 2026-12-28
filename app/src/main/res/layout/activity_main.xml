@@ -375,9 +375,9 @@
                         android:background="@drawable/bg_craft_dock_pill"
                         android:clickable="true"
                         android:focusable="true"
-                        android:fontFamily="@font/inter"
+                        android:fontFamily="@font/space_grotesk"
                         android:gravity="center"
-                        android:text="Kibo"
+                        android:text="Kibo · Mech"
                         android:textColor="@color/nova_surface"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -391,9 +391,9 @@
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
                         android:focusable="true"
-                        android:fontFamily="@font/inter"
+                        android:fontFamily="@font/space_grotesk"
                         android:gravity="center"
-                        android:text="Mochi"
+                        android:text="Mochi · Fox"
                         android:textColor="@color/nova_on_surface"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -406,9 +406,9 @@
                         android:background="@drawable/bg_craft_tile"
                         android:clickable="true"
                         android:focusable="true"
-                        android:fontFamily="@font/inter"
+                        android:fontFamily="@font/space_grotesk"
                         android:gravity="center"
-                        android:text="Sora"
+                        android:text="Sora · Core"
                         android:textColor="@color/nova_on_surface"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -1809,23 +1809,23 @@
                 android:paddingTop="14dp"
                 android:paddingBottom="28dp">
 
-                <!-- Profile Row -->
+                <!-- Profile Hero Card -->
                 <LinearLayout
                     android:id="@+id/settingsProfileRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/bg_craft_hero_card"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
-                    android:minHeight="64dp"
+                    android:minHeight="76dp"
                     android:orientation="horizontal"
-                    android:paddingTop="10dp"
-                    android:paddingBottom="12dp">
+                    android:padding="16dp">
 
                     <TextView
                         android:id="@+id/settingsAvatarInitials"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
                         android:background="@drawable/bg_circle_primary"
                         android:fontFamily="@font/space_grotesk"
                         android:gravity="center"
@@ -1842,9 +1842,20 @@
                         android:orientation="vertical">
 
                         <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/jetbrains_mono"
+                            android:letterSpacing="0.08"
+                            android:text="CONTROL HUB"
+                            android:textColor="@color/accent_vermilion"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
                             android:id="@+id/settingsProfileName"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
                             android:fontFamily="@font/space_grotesk"
                             android:text="Nova Workspace"
                             android:textColor="@color/nova_on_surface"
@@ -2269,11 +2280,13 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+                    <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_sparkles_outline" app:tint="@color/accent_vermilion" />
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="@font/inter" android:text="AI Image Generation Studio" android:textColor="@color/nova_on_surface" android:textSize="14.5sp" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Gen · BG Remove" android:textColor="@color/nova_on_surface_variant" android:textSize="12.5sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Gen · BG Remove" android:textColor="@color/nova_on_surface_variant" android:textSize="12sp" />
                     <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_chevron_right" app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/nova_outline_variant" />
@@ -2285,11 +2298,13 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+                    <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_video_24" app:tint="@color/signal_blue" />
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="@font/inter" android:text="AI Video Studio" android:textColor="@color/nova_on_surface" android:textSize="14.5sp" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Scripts · SRT · Reel" android:textColor="@color/nova_on_surface_variant" android:textSize="12.5sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Scripts · SRT · Reel" android:textColor="@color/nova_on_surface_variant" android:textSize="12sp" />
                     <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_chevron_right" app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/nova_outline_variant" />
@@ -2301,11 +2316,13 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+                    <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_globe" app:tint="@color/signal_green" />
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="@font/inter" android:text="Autonomous Web Agent" android:textColor="@color/nova_on_surface" android:textSize="14.5sp" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Browser · Upload" android:textColor="@color/nova_on_surface_variant" android:textSize="12.5sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Browser · Upload" android:textColor="@color/nova_on_surface_variant" android:textSize="12sp" />
                     <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_chevron_right" app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/nova_outline_variant" />
@@ -2317,11 +2334,13 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+                    <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_doc_outline" app:tint="@color/signal_amber" />
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="@font/inter" android:text="Document Studio &amp; File Manager" android:textColor="@color/nova_on_surface" android:textSize="14.5sp" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="PDF·DOCX·XLSX·PPTX" android:textColor="@color/nova_on_surface_variant" android:textSize="12sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="PDF·DOCX·XLSX·PPTX" android:textColor="@color/nova_on_surface_variant" android:textSize="11.5sp" />
                     <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_chevron_right" app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/nova_outline_variant" />
@@ -2333,11 +2352,13 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+                    <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_bolt" app:tint="@color/nova_on_surface" />
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="@font/inter" android:text="Coding Agent &amp; GitHub" android:textColor="@color/nova_on_surface" android:textSize="14.5sp" />
-                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Repo · Debug · Verify" android:textColor="@color/nova_on_surface_variant" android:textSize="12sp" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Repo · Debug · Verify" android:textColor="@color/nova_on_surface_variant" android:textSize="11.5sp" />
                     <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_chevron_right" app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/nova_outline_variant" />
@@ -2349,11 +2370,13 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+                    <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_marginEnd="12dp" android:src="@drawable/ic_graphic_eq" app:tint="@color/accent_vermilion" />
                     <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="@font/inter" android:text="Agent Activity &amp; Task Progress" android:textColor="@color/nova_on_surface" android:textSize="14.5sp" />
-                    <TextView android:id="@+id/settingsAgentStatusValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/inter" android:text="Idle" android:textColor="@color/nova_primary" android:textSize="12.5sp" />
+                    <TextView android:id="@+id/settingsAgentStatusValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:fontFamily="@font/jetbrains_mono" android:text="Idle" android:textColor="@color/nova_primary" android:textSize="12sp" android:textStyle="bold" />
                     <ImageView android:layout_width="18dp" android:layout_height="18dp" android:src="@drawable/ic_chevron_right" app:tint="@color/nova_on_surface_variant" />
                 </LinearLayout>
 
@@ -2365,18 +2388,19 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="24dp"
                     android:layout_marginBottom="8dp"
-                    android:fontFamily="@font/inter"
-                    android:text="RailRadar Live Train API (Encrypted)"
+                    android:fontFamily="@font/jetbrains_mono"
+                    android:letterSpacing="0.08"
+                    android:text="RAILRADAR LIVE TRAIN API (ENCRYPTED)"
                     android:textColor="@color/nova_on_surface_variant"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_bubble_nova"
+                    android:background="@drawable/bg_craft_card"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="16dp">
 
                     <EditText
                         android:id="@+id/railRadarKeyInput"
@@ -2386,7 +2410,7 @@
                         android:fontFamily="@font/inter"
                         android:hint="RailRadar API Key"
                         android:inputType="textPassword"
-                        android:minHeight="38dp"
+                        android:minHeight="48dp"
                         android:textColor="@color/nova_on_surface"
                         android:textColorHint="@color/nova_on_surface_variant"
                         android:textSize="13.5sp" />
@@ -2394,8 +2418,8 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginTop="6dp"
-                        android:layout_marginBottom="6dp"
+                        android:layout_marginTop="4dp"
+                        android:layout_marginBottom="4dp"
                         android:background="@color/nova_outline_variant" />
 
                     <EditText
@@ -2406,7 +2430,7 @@
                         android:fontFamily="@font/inter"
                         android:hint="RailRadar Base URL (https://railradar.in/api/v1)"
                         android:inputType="textUri"
-                        android:minHeight="38dp"
+                        android:minHeight="48dp"
                         android:textColor="@color/nova_on_surface"
                         android:textColorHint="@color/nova_on_surface_variant"
                         android:textSize="13sp" />
@@ -2421,18 +2445,19 @@
                         android:focusable="true"
                         android:fontFamily="@font/inter"
                         android:gravity="center"
-                        android:paddingTop="10dp"
-                        android:paddingBottom="10dp"
+                        android:minHeight="48dp"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp"
                         android:text="Save &amp; Test RailRadar API"
                         android:textColor="@color/nova_on_primary"
-                        android:textSize="13sp"
+                        android:textSize="13.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/railRadarStatusText"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="10dp"
                         android:fontFamily="@font/inter"
                         android:text="Voice-only live Indian Railways status"
                         android:textColor="@color/nova_on_surface_variant"
@@ -2441,14 +2466,15 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="10dp"
                         android:background="@drawable/bg_pill_input_composer"
                         android:gravity="center_vertical"
+                        android:minHeight="48dp"
                         android:orientation="horizontal"
-                        android:paddingStart="10dp"
-                        android:paddingTop="3dp"
-                        android:paddingEnd="3dp"
-                        android:paddingBottom="3dp">
+                        android:paddingStart="14dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="4dp"
+                        android:paddingBottom="4dp">
 
                         <EditText
                             android:id="@+id/railRadarTrainInput"
@@ -2459,10 +2485,10 @@
                             android:fontFamily="@font/inter"
                             android:hint="Train no/name (e.g. 12951)"
                             android:inputType="text"
-                            android:minHeight="34dp"
+                            android:minHeight="44dp"
                             android:textColor="@color/nova_on_surface"
                             android:textColorHint="@color/nova_on_surface_variant"
-                            android:textSize="12.5sp" />
+                            android:textSize="13sp" />
 
                         <TextView
                             android:id="@+id/btnAskRailRadarTrain"
@@ -2472,10 +2498,13 @@
                             android:clickable="true"
                             android:focusable="true"
                             android:fontFamily="@font/inter"
-                            android:paddingStart="12dp"
-                            android:paddingTop="7dp"
-                            android:paddingEnd="12dp"
-                            android:paddingBottom="7dp"
+                            android:gravity="center"
+                            android:minHeight="40dp"
+                            android:minWidth="64dp"
+                            android:paddingStart="14dp"
+                            android:paddingTop="8dp"
+                            android:paddingEnd="14dp"
+                            android:paddingBottom="8dp"
                             android:text="Check"
                             android:textColor="@color/nova_on_primary"
                             android:textSize="11.5sp"
@@ -2509,9 +2538,17 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_brain_outline"
+                        app:tint="@color/nova_on_surface_variant" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -2550,14 +2587,23 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_tune"
+                        app:tint="@color/nova_on_surface_variant" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:layout_marginEnd="12dp"
                         android:orientation="vertical">
 
                         <TextView
@@ -2606,9 +2652,17 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_offline_bolt"
+                        app:tint="@color/nova_on_surface_variant" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -2647,16 +2701,24 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_orbital_editorial"
+                        app:tint="@color/nova_on_surface_variant" />
 
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:fontFamily="@font/inter"
-                        android:text="Floating Mini-Orb Bubble"
+                        android:text="Floating Companion &amp; Pill"
                         android:textColor="@color/nova_on_surface"
                         android:textSize="14.5sp" />
 
@@ -2688,14 +2750,23 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="56dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_flash_on"
+                        app:tint="@color/accent_vermilion" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:layout_marginEnd="12dp"
                         android:orientation="vertical">
 
                         <TextView
@@ -2710,9 +2781,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Animated neon aura along screen edges while Nova works"
+                            android:text="Vermilion edge contour while Nova works"
                             android:textColor="@color/nova_on_surface_variant"
-                            android:textSize="11.5sp" />
+                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <FrameLayout
@@ -2743,21 +2814,30 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="56dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_chat_bubble"
+                        app:tint="@color/nova_on_surface_variant" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:layout_marginEnd="12dp"
                         android:orientation="vertical">
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="@font/inter"
-                            android:text="Live Bubble"
+                            android:text="1-Line Kinetic Subtitles"
                             android:textColor="@color/nova_on_surface"
                             android:textSize="14.5sp" />
 
@@ -2765,9 +2845,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Floating live step &amp; confirmation cards above active apps"
+                            android:text="Single-line caption pill &amp; safety confirm cards"
                             android:textColor="@color/nova_on_surface_variant"
-                            android:textSize="11.5sp" />
+                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <FrameLayout
@@ -2798,14 +2878,23 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="56dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_send"
+                        app:tint="@color/nova_on_surface_variant" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:layout_marginEnd="12dp"
                         android:orientation="vertical">
 
                         <TextView
@@ -2823,7 +2912,7 @@
                             android:layout_marginTop="2dp"
                             android:text="Ask confirmation before final Send (Payments always blocked)"
                             android:textColor="@color/nova_on_surface_variant"
-                            android:textSize="11.5sp" />
+                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <FrameLayout
@@ -2854,14 +2943,23 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="56dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_notifications_outline"
+                        app:tint="@color/nova_on_surface_variant" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:layout_marginEnd="12dp"
                         android:orientation="vertical">
 
                         <TextView
@@ -2879,7 +2977,7 @@
                             android:layout_marginTop="2dp"
                             android:text="Run commands from trusted WhatsApp contacts"
                             android:textColor="@color/nova_on_surface_variant"
-                            android:textSize="11.5sp" />
+                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <FrameLayout
@@ -3137,10 +3235,17 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:minHeight="52dp"
+                        android:minHeight="54dp"
                         android:orientation="horizontal"
                         android:paddingTop="12dp"
                         android:paddingBottom="12dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_phone_outline"
+                            app:tint="@color/nova_on_surface_variant" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -3178,10 +3283,17 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:minHeight="52dp"
+                        android:minHeight="54dp"
                         android:orientation="horizontal"
                         android:paddingTop="12dp"
                         android:paddingBottom="12dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_play"
+                            app:tint="@color/accent_vermilion" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -3219,10 +3331,17 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:minHeight="52dp"
+                        android:minHeight="54dp"
                         android:orientation="horizontal"
                         android:paddingTop="12dp"
                         android:paddingBottom="12dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_volume_up"
+                            app:tint="@color/nova_on_surface_variant" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -3260,10 +3379,17 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:minHeight="52dp"
+                        android:minHeight="54dp"
                         android:orientation="horizontal"
                         android:paddingTop="12dp"
                         android:paddingBottom="12dp">
+
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_shield_outline"
+                            app:tint="@color/signal_green" />
 
                         <TextView
                             android:layout_width="0dp"
@@ -3307,218 +3433,266 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
 
-                    <TextView
-                        android:layout_width="0dp"
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_lock_24"
+                            app:tint="@color/accent_vermilion" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="Pause Everything (Privacy Mode)"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
+
+                        <FrameLayout
+                            android:id="@+id/trackPrivacyMode"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_track"
+                            android:padding="4dp">
+
+                            <View
+                                android:id="@+id/thumbPrivacyMode"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <!-- 6. Low Battery & Thermal Guard -->
+                    <LinearLayout
+                        android:id="@+id/rowToggleLowBattery"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter"
-                        android:text="Pause Everything (Privacy Mode)"
-                        android:textColor="@color/nova_on_surface"
-                        android:textSize="14.5sp" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="54dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
 
-                    <FrameLayout
-                        android:id="@+id/trackPrivacyMode"
-                        android:layout_width="48dp"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_segmented_track"
-                        android:padding="4dp">
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_flash_on"
+                            app:tint="@color/signal_amber" />
 
-                        <View
-                            android:id="@+id/thumbPrivacyMode"
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:background="@drawable/bg_pill_input_composer" />
-                    </FrameLayout>
-                </LinearLayout>
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="Low-Battery &amp; Thermal Alerts"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                        <FrameLayout
+                            android:id="@+id/trackLowBattery"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_active"
+                            android:padding="4dp">
 
-                <!-- 6. Low Battery & Thermal Guard -->
-                <LinearLayout
-                    android:id="@+id/rowToggleLowBattery"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                            <View
+                                android:id="@+id/thumbLowBattery"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
 
-                    <TextView
-                        android:layout_width="0dp"
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <!-- 7. Headset Auto-Music & Read Alerts & Barge-in & Vol Trigger -->
+                    <LinearLayout
+                        android:id="@+id/rowToggleHeadsetMusic"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter"
-                        android:text="Low-Battery &amp; Thermal Alerts"
-                        android:textColor="@color/nova_on_surface"
-                        android:textSize="14.5sp" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="54dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
 
-                    <FrameLayout
-                        android:id="@+id/trackLowBattery"
-                        android:layout_width="48dp"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_segmented_active"
-                        android:padding="4dp">
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_music"
+                            app:tint="@color/nova_on_surface_variant" />
 
-                        <View
-                            android:id="@+id/thumbLowBattery"
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:background="@drawable/bg_pill_input_composer" />
-                    </FrameLayout>
-                </LinearLayout>
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="Headset Auto-Music Launch"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                        <FrameLayout
+                            android:id="@+id/trackHeadsetMusic"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_track"
+                            android:padding="4dp">
 
-                <!-- 7. Headset Auto-Music & Read Alerts & Barge-in & Vol Trigger -->
-                <LinearLayout
-                    android:id="@+id/rowToggleHeadsetMusic"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                            <View
+                                android:id="@+id/thumbHeadsetMusic"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
 
-                    <TextView
-                        android:layout_width="0dp"
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <LinearLayout
+                        android:id="@+id/rowToggleHeadsetNotifs"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter"
-                        android:text="Headset Auto-Music Launch"
-                        android:textColor="@color/nova_on_surface"
-                        android:textSize="14.5sp" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="54dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
 
-                    <FrameLayout
-                        android:id="@+id/trackHeadsetMusic"
-                        android:layout_width="48dp"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_segmented_track"
-                        android:padding="4dp">
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_chat"
+                            app:tint="@color/nova_on_surface_variant" />
 
-                        <View
-                            android:id="@+id/thumbHeadsetMusic"
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:background="@drawable/bg_pill_input_composer" />
-                    </FrameLayout>
-                </LinearLayout>
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="Read Chat Alerts on Earbuds"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                        <FrameLayout
+                            android:id="@+id/trackHeadsetNotifs"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_active"
+                            android:padding="4dp">
 
-                <LinearLayout
-                    android:id="@+id/rowToggleHeadsetNotifs"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                            <View
+                                android:id="@+id/thumbHeadsetNotifs"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
 
-                    <TextView
-                        android:layout_width="0dp"
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <LinearLayout
+                        android:id="@+id/rowToggleBargeIn"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter"
-                        android:text="Read Chat Alerts on Earbuds"
-                        android:textColor="@color/nova_on_surface"
-                        android:textSize="14.5sp" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="54dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
 
-                    <FrameLayout
-                        android:id="@+id/trackHeadsetNotifs"
-                        android:layout_width="48dp"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_segmented_active"
-                        android:padding="4dp">
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_mic_outline"
+                            app:tint="@color/signal_blue" />
 
-                        <View
-                            android:id="@+id/thumbHeadsetNotifs"
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:background="@drawable/bg_pill_input_composer" />
-                    </FrameLayout>
-                </LinearLayout>
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="Earbuds Echo-Safe Barge-In"
+                            android:textColor="@color/nova_on_surface"
+                            android:textSize="14.5sp" />
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
+                        <FrameLayout
+                            android:id="@+id/trackBargeIn"
+                            android:layout_width="48dp"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_segmented_active"
+                            android:padding="4dp">
 
-                <LinearLayout
-                    android:id="@+id/rowToggleBargeIn"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
+                            <View
+                                android:id="@+id/thumbBargeIn"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:background="@drawable/bg_pill_input_composer" />
+                        </FrameLayout>
+                    </LinearLayout>
 
-                    <TextView
-                        android:layout_width="0dp"
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:background="@color/nova_outline_variant" />
+
+                    <LinearLayout
+                        android:id="@+id/rowToggleVolTrigger"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter"
-                        android:text="Earbuds Echo-Safe Barge-In"
-                        android:textColor="@color/nova_on_surface"
-                        android:textSize="14.5sp" />
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="54dp"
+                        android:orientation="horizontal"
+                        android:paddingTop="12dp"
+                        android:paddingBottom="12dp">
 
-                    <FrameLayout
-                        android:id="@+id/trackBargeIn"
-                        android:layout_width="48dp"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_segmented_active"
-                        android:padding="4dp">
+                        <ImageView
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginEnd="12dp"
+                            android:src="@drawable/ic_stop_circle"
+                            app:tint="@color/nova_on_surface_variant" />
 
-                        <View
-                            android:id="@+id/thumbBargeIn"
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:background="@drawable/bg_pill_input_composer" />
-                    </FrameLayout>
-                </LinearLayout>
-
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/nova_outline_variant" />
-
-                <LinearLayout
-                    android:id="@+id/rowToggleVolTrigger"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="14dp">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:fontFamily="@font/inter"
-                        android:text="Vol-Down Long-Press Trigger"
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/inter"
+                            android:text="Vol-Down Long-Press Trigger"
                         android:textColor="@color/nova_on_surface"
                         android:textSize="14.5sp" />
 
@@ -3565,9 +3739,17 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="15dp"
-                    android:paddingBottom="15dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_flash_on"
+                        app:tint="@color/accent_vermilion" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -3583,10 +3765,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="6dp"
-                        android:fontFamily="@font/inter"
+                        android:fontFamily="@font/jetbrains_mono"
                         android:text="Balanced"
                         android:textColor="@color/nova_primary"
-                        android:textSize="13sp"
+                        android:textSize="12.5sp"
                         android:textStyle="bold" />
 
                     <ImageView
@@ -3608,9 +3790,17 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="15dp"
-                    android:paddingBottom="15dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_tune"
+                        app:tint="@color/signal_blue" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -3640,9 +3830,17 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="15dp"
-                    android:paddingBottom="15dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_shield_outline"
+                        app:tint="@color/signal_green" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -3672,9 +3870,17 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
-                    android:paddingTop="15dp"
-                    android:paddingBottom="15dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="12dp"
+                        android:src="@drawable/ic_history"
+                        app:tint="@color/nova_on_surface_variant" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -3704,11 +3910,12 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="15dp"
+                    android:paddingTop="12dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="15dp">
+                    android:paddingBottom="12dp">
 
                     <TextView
                         android:layout_width="0dp"
@@ -3736,11 +3943,12 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
+                    android:minHeight="54dp"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingTop="15dp"
+                    android:paddingTop="12dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="15dp">
+                    android:paddingBottom="12dp">
 
                     <TextView
                         android:layout_width="0dp"

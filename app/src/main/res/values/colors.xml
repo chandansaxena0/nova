@@ -2,17 +2,17 @@
 <resources>
     <color name="ic_launcher_background">#171614</color>
 
-    <!-- Nova OS v27.0 Warm Architectural Paper (Light Mode) -->
-    <color name="bg_app">#F5F2EB</color>
+    <!-- Nova OS v27.0 Crisp Titanium Frost (Light Mode) -->
+    <color name="bg_app">#F2F5FA</color>
     <color name="bg_card">#FFFFFF</color>
-    <color name="bg_inset">#ECE8DF</color>
-    <color name="border_hairline">#D8D2C5</color>
-    <color name="border_strong">#BDB5A6</color>
-    <color name="text_primary">#141413</color>
-    <color name="text_secondary">#57534E</color>
-    <color name="text_muted">#78716C</color>
-    <color name="accent_vermilion">#DC3522</color>
-    <color name="signal_blue">#2563EB</color>
+    <color name="bg_inset">#E6EBF3</color>
+    <color name="border_hairline">#D4DCE8</color>
+    <color name="border_strong">#B3C0D4</color>
+    <color name="text_primary">#0E131D</color>
+    <color name="text_secondary">#475569</color>
+    <color name="text_muted">#5F6E82</color>
+    <color name="accent_vermilion">#E5391A</color>
+    <color name="signal_blue">#0284C7</color>
     <color name="signal_green">#059669</color>
     <color name="signal_amber">#D97706</color>
 

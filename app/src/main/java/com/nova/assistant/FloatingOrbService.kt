@@ -504,28 +504,47 @@ class FloatingOrbService : Service() {
         screenWidth: Int,
         density: Float
     ) {
+        val displayFont = runCatching { androidx.core.content.res.ResourcesCompat.getFont(this, R.font.space_grotesk) }.getOrNull()
+            ?: Typeface.DEFAULT_BOLD
+        val bodyFont = runCatching { androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter) }.getOrNull()
+            ?: Typeface.SANS_SERIF
+        val monoFont = runCatching { androidx.core.content.res.ResourcesCompat.getFont(this, R.font.jetbrains_mono) }.getOrNull()
+            ?: Typeface.MONOSPACE
+
+        val bgCard = ContextCompat.getColor(this, R.color.bg_card)
+        val bgInset = ContextCompat.getColor(this, R.color.bg_inset)
+        val borderStrong = ContextCompat.getColor(this, R.color.border_strong)
+        val textPrimary = ContextCompat.getColor(this, R.color.text_primary)
+        val textSecondary = ContextCompat.getColor(this, R.color.text_secondary)
+        val textMuted = ContextCompat.getColor(this, R.color.text_muted)
+        val vermilion = ContextCompat.getColor(this, R.color.accent_vermilion)
+
         val cardBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 22 * density
-            setColor(0xF5151513.toInt())
-            setStroke((1.5f * density).toInt(), 0xFFE85D35.toInt())
+            cornerRadius = 24 * density
+            setColor(bgCard)
+            setStroke((1.5f * density).toInt().coerceAtLeast(1), vermilion)
         }
         val fieldBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12 * density
-            setColor(0xFF1F1E1C.toInt())
-            setStroke((1f * density).toInt(), 0xFF3A3834.toInt())
+            cornerRadius = 14 * density
+            setColor(bgInset)
+            setStroke((1f * density).toInt().coerceAtLeast(1), borderStrong)
         }
         val primaryBtnBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 999f * density
-            setColor(0xFFD94E28.toInt())
+            setColor(vermilion)
         }
         val secondaryBtnBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 999f * density
-            setColor(0xFF2B2A27.toInt())
+            setColor(bgInset)
+            setStroke((1f * density).toInt().coerceAtLeast(1), borderStrong)
         }
+
+        val btnMinHeight = (48 * density).toInt()
+        val btnMinWidth = (72 * density).toInt()
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -533,22 +552,38 @@ class FloatingOrbService : Service() {
         }
 
         // --- A. Explicit Safety Confirmation Card (Payment / Send Hard-Stop ONLY) ---
+        val cBadge = TextView(this).apply {
+            text = "SAFETY GUARDRAIL"
+            setTextColor(vermilion)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTypeface(monoFont, Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(0, 0, 0, (4 * density).toInt())
+        }
         val cTitle = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTypeface(displayFont, Typeface.BOLD)
         }
         val cDetail = TextView(this).apply {
-            setTextColor(0xFFD6D1C7.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, (5 * density).toInt(), 0, (10 * density).toInt())
+            setTextColor(textSecondary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = bodyFont
+            setLineSpacing(2f * density, 1f)
+            setPadding(0, (6 * density).toInt(), 0, (14 * density).toInt())
         }
         val cCancel = TextView(this).apply {
             text = "Cancel"
             background = secondaryBtnBg
-            setTextColor(0xFFEAE6DF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(bodyFont, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = btnMinHeight
+            minWidth = btnMinWidth
+            setPadding((18 * density).toInt(), (10 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
                 val cb = NovaState.onBubbleCancel
                 NovaState.clearBubble()
@@ -560,13 +595,18 @@ class FloatingOrbService : Service() {
             text = "Confirm"
             background = primaryBtnBg
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((15 * density).toInt(), (8 * density).toInt(), (15 * density).toInt(), (8 * density).toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(bodyFont, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = btnMinHeight
+            minWidth = btnMinWidth
+            setPadding((20 * density).toInt(), (10 * density).toInt(), (20 * density).toInt(), (10 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (8 * density).toInt() }
+            ).apply { marginStart = (10 * density).toInt() }
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
                 val cb = NovaState.onBubbleConfirm
                 NovaState.clearBubble()
@@ -584,7 +624,8 @@ class FloatingOrbService : Service() {
             orientation = LinearLayout.VERTICAL
             background = cardBg
             elevation = 16 * density
-            setPadding((16 * density).toInt(), (14 * density).toInt(), (16 * density).toInt(), (14 * density).toInt())
+            setPadding((18 * density).toInt(), (16 * density).toInt(), (18 * density).toInt(), (16 * density).toInt())
+            addView(cBadge)
             addView(cTitle)
             addView(cDetail)
             addView(cActions)
@@ -593,37 +634,45 @@ class FloatingOrbService : Service() {
 
         // --- B. Interactive OTP / User Input Pause-Resume Card ---
         val inTitle = TextView(this).apply {
-            text = "OTP / Input Required"
-            setTextColor(0xFFE85D35.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
+            text = "OTP / INPUT REQUIRED"
+            setTextColor(vermilion)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTypeface(monoFont, Typeface.BOLD)
+            letterSpacing = 0.08f
         }
         val inPrompt = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, (4 * density).toInt(), 0, (10 * density).toInt())
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTypeface(displayFont, Typeface.BOLD)
+            setPadding(0, (4 * density).toInt(), 0, (12 * density).toInt())
         }
         val inEt = EditText(this).apply {
             hint = "OTP ya jawab likhein..."
-            setHintTextColor(0xFF9C9890.toInt())
-            setTextColor(Color.WHITE)
+            setHintTextColor(textMuted)
+            setTextColor(textPrimary)
             background = fieldBg
+            typeface = bodyFont
             textSize = 14.5f
-            setPadding((12 * density).toInt(), (9 * density).toInt(), (12 * density).toInt(), (9 * density).toInt())
+            minHeight = btnMinHeight
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val inMic = TextView(this).apply {
             text = "Voice"
             background = secondaryBtnBg
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(bodyFont, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = btnMinHeight
+            minWidth = (64 * density).toInt()
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = (8 * density).toInt() }
+            isClickable = true
+            isFocusable = true
             setOnClickListener { startOverlayVoiceInput() }
         }
         val inputFieldRow = LinearLayout(this).apply {
@@ -635,9 +684,15 @@ class FloatingOrbService : Service() {
         val inCancel = TextView(this).apply {
             text = "Cancel"
             background = secondaryBtnBg
-            setTextColor(0xFFEAE6DF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            setTextColor(textPrimary)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(bodyFont, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = btnMinHeight
+            minWidth = btnMinWidth
+            setPadding((18 * density).toInt(), (10 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
                 val cb = NovaState.onAutopilotUserCancel
                 NovaState.clearInputPrompt()
@@ -649,13 +704,18 @@ class FloatingOrbService : Service() {
             text = "Submit & Resume"
             background = primaryBtnBg
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(bodyFont, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            minHeight = btnMinHeight
+            minWidth = (112 * density).toInt()
+            setPadding((18 * density).toInt(), (10 * density).toInt(), (18 * density).toInt(), (10 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (8 * density).toInt() }
+            ).apply { marginStart = (10 * density).toInt() }
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
                 val typed = inEt.text?.toString()?.trim().orEmpty()
                 if (typed.isNotEmpty()) {
