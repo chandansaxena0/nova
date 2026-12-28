@@ -901,6 +901,7 @@ class ListenService : Service(), VoskListener {
             return
         }
         try {
+            releaseAudioDucking()
             val sr = SpeechRecognizer.createSpeechRecognizer(this)
             androidSr = sr
             var bestPartial = ""
@@ -1021,6 +1022,17 @@ class ListenService : Service(), VoskListener {
             return
         }
         val m = voskModel ?: run {
+            if (ActionExecutor.hasActivePending() && PhoneInfoHelper.isOnline(this)) {
+                showOverlayPill("Haan ya Nahi bolo...")
+                main.postDelayed({
+                    if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply &&
+                        !isMicSuppressedByAutopilotOrSpeech()
+                    ) {
+                        startAndroidSpeechRecognizer()
+                    }
+                }, 500L)
+                return
+            }
             updateOverlayPill("Offline — voice model not installed yet.")
             endCommandSession(announce = false)
             return
@@ -1600,32 +1612,47 @@ class ListenService : Service(), VoskListener {
         currentCooldownMs = cooldownMs
         stopAllRecognizers()
 
-        val engine = tts
-        if (!ttsReady || engine == null || message.isBlank()) {
-            isSpeakingReply = false
-            main.postDelayed(onDone, 250L)
-            return
-        }
+        val cleanSpeech = MarkdownFormatter.stripForSpeech(message).ifBlank { message }
         val id = "nova-${SystemClock.elapsedRealtime()}"
         activeSpeechId = id
         afterSpeechAction = onDone
         NovaState.update(mode = ListenMode.SPEAKING, micActive = false)
 
-        val estimatedMs = (message.length * 95L).coerceIn(3000L, 60_000L)
+        val estimatedMs = (message.length * 140L).coerceIn(5000L, 65_000L)
         main.postDelayed({ if (activeSpeechId == id) onTtsFinished() }, estimatedMs)
 
-        val cleanSpeech = MarkdownFormatter.stripForSpeech(message).ifBlank { message }
-        try {
-            val res = engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, id)
-            if (res == TextToSpeech.ERROR) {
-                onTtsFinished()
-            } else if (cleanSpeech.length >= 45 && Prefs.bargeInEnabled(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)) {
-                // Echo-safe Hands-Free Barge-In: sharper 45-char threshold while earbuds/headset are connected
-                startBargeInListener()
+        val speakWithAndroidTts: () -> Unit = {
+            if (activeSpeechId == id) {
+                val engine = tts
+                if (!ttsReady || engine == null || cleanSpeech.isBlank()) {
+                    onTtsFinished()
+                } else {
+                    try {
+                        val res = engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, id)
+                        if (res == TextToSpeech.ERROR) {
+                            onTtsFinished()
+                        } else if (cleanSpeech.length >= 45 && Prefs.bargeInEnabled(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)) {
+                            // Echo-safe Hands-Free Barge-In: sharper 45-char threshold while earbuds/headset are connected
+                            startBargeInListener()
+                        }
+                    } catch (_: Exception) {
+                        onTtsFinished()
+                    }
+                }
             }
-        } catch (_: Exception) {
-            onTtsFinished()
         }
+
+        if (cleanSpeech.length <= 450 && NeuralTtsEngine.isConfigured(this) && PhoneInfoHelper.isOnline(this)) {
+            val started = NeuralTtsEngine.speak(
+                context = this,
+                text = cleanSpeech,
+                voiceName = "Kore",
+                onDone = { if (activeSpeechId == id) onTtsFinished() },
+                onFallbackNeeded = speakWithAndroidTts
+            )
+            if (started) return
+        }
+        speakWithAndroidTts()
     }
 
     private fun startBargeInListener() {

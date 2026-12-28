@@ -224,7 +224,8 @@ object WakeStopDetector {
 
         val yesWords = setOf(
             "yes", "haan", "han", "ha", "ji", "ok", "okay", "confirm", "bhejo",
-            "karo", "call", "send", "sure", "bilkul", "theek", "thik", "right", "sahi"
+            "karo", "call", "send", "sure", "bilkul", "theek", "thik", "right", "sahi",
+            "lagao", "laga"
         )
         val noWords = setOf(
             "no", "nahi", "nahin", "na", "mat", "cancel", "ruko", "stop", "band", "chhodo", "rehne", "nope"

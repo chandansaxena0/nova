@@ -25,6 +25,13 @@ object OpenAiCompat {
 
     const val GROK_DEFAULT_MODEL = "grok-4-fast"
     const val OPENROUTER_DEFAULT_MODEL = "openrouter/free"
+    val OPENROUTER_FREE_FALLBACKS = listOf(
+        "openrouter/free",
+        "google/gemma-4-31b-it:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "nvidia/nemotron-3.5-super-vl:free"
+    )
     const val OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
     const val GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile"
     const val CLAUDE_DEFAULT_MODEL = "claude-3-7-sonnet-latest"
@@ -99,7 +106,10 @@ object OpenAiCompat {
             setRequestProperty("anthropic-version", "2023-06-01")
         }
         setRequestProperty("Accept", accept)
-        if (provider == OPENROUTER) setRequestProperty("X-Title", "Nova Assistant")
+        if (provider == OPENROUTER) {
+            setRequestProperty("HTTP-Referer", "https://github.com/chandansaxena0/nova")
+            setRequestProperty("X-Title", "Nova Assistant")
+        }
         if (hasPayload) {
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
@@ -124,7 +134,10 @@ object OpenAiCompat {
             h["anthropic-version"] = "2023-06-01"
         }
         h["Accept"] = accept
-        if (provider == OPENROUTER) h["X-Title"] = "Nova Assistant"
+        if (provider == OPENROUTER) {
+            h["HTTP-Referer"] = "https://github.com/chandansaxena0/nova"
+            h["X-Title"] = "Nova Assistant"
+        }
         return h
     }
 
@@ -455,14 +468,28 @@ object OpenAiCompat {
                     }
                 }
             }
-            try {
-                chat(provider, key, model, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl, authHeader)
-            } catch (e: RuntimeException) {
-                if (provider == OPENROUTER && e.message?.contains("HTTP 404") == true && model != OPENROUTER_DEFAULT_MODEL) {
-                    model = OPENROUTER_DEFAULT_MODEL
-                    chat(provider, key, model, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl, authHeader)
-                } else throw e
+            val candidates = if (provider == OPENROUTER) {
+                (listOf(model) + OPENROUTER_FREE_FALLBACKS).distinct()
+            } else listOf(model)
+            var lastErr: Exception? = null
+            var succeeded = false
+            for (cand in candidates) {
+                try {
+                    model = cand
+                    chat(provider, key, cand, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl, authHeader)
+                    succeeded = true
+                    break
+                } catch (e: RuntimeException) {
+                    lastErr = e
+                    val msg = e.message.orEmpty()
+                    val retryable = provider == OPENROUTER && (
+                        msg.contains("HTTP 429") || msg.contains("HTTP 503") ||
+                        msg.contains("HTTP 404") || msg.contains("HTTP 402")
+                    )
+                    if (!retryable) throw e
+                }
             }
+            if (!succeeded) throw (lastErr ?: RuntimeException("All fallback models failed."))
             return GeminiClient.TestOutcome(true, model, "Connected! ${label(provider)} ($model) is working.")
         } catch (_: java.net.UnknownHostException) {
             return GeminiClient.TestOutcome(false, preferred, "No internet. Check your network.")
