@@ -482,6 +482,18 @@ class NovaNotificationListener : NotificationListenerService() {
             }
         }
 
+        // J.A.R.V.I.S. Defense Protocol: 100% on-device phishing/scam/APK scan (zero cloud upload)
+        val threatHash = "threat:$pkg:${title.take(30)}:${text.take(80)}"
+        val nowMs = System.currentTimeMillis()
+        val prevThreatAt = recentDispatchedHashes[threatHash]
+        if (prevThreatAt == null || nowMs - prevThreatAt > 60_000L) {
+            val report = JarvisThreatSentinel.scan(title, text)
+            if (report.isThreat) {
+                recentDispatchedHashes[threatHash] = nowMs
+                FloatingOrbService.postBubble(this, "JARVIS ALERT", report.warningMessage, 8_000L)
+            }
+        }
+
         val act = n.actions?.firstOrNull { a ->
             a.remoteInputs?.any { it.allowFreeFormInput } == true
         } ?: return

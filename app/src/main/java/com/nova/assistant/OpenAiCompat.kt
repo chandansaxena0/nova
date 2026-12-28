@@ -386,24 +386,36 @@ object OpenAiCompat {
         authHeader: String = "Bearer"
     ): String {
         val key = rawKey.trim()
-        val payload = buildChatBody(provider, model, system, turns, temp, maxTokens, imageDataUri, stream = false)
         val path = if (provider == CLAUDE) "/messages" else "/chat/completions"
+        val modelsToTry = if (provider == OPENROUTER) {
+            (listOf(model.trim().ifEmpty { OPENROUTER_DEFAULT_MODEL }) + OPENROUTER_FREE_FALLBACKS).distinct()
+        } else {
+            listOf(model)
+        }
 
         var last: Exception? = null
-        for (attempt in 0..2) {
-            if (AiRouter.isCancelled()) throw RuntimeException("Request cancelled")
-            try {
-                val r = http(provider, key, "POST", path, payload, customBaseUrl, authHeader)
-                if (r.code in 200..299) return extractContent(provider, r.body)
-                throw RuntimeException("HTTP ${r.code}: ${errorText(r.body).take(200)}")
-            } catch (e: Exception) {
-                last = e
-                if (AiRouter.isCancelled()) throw e
-                val m = e.message.orEmpty()
-                val retry = e is SocketTimeoutException || m.contains("HTTP 429") ||
-                    m.contains("HTTP 502") || m.contains("HTTP 503") || m.contains("HTTP 529")
-                if (attempt == 2 || !retry) throw e
-                Thread.sleep(AiRouter.backoffDelayMs(attempt))
+        for ((idx, candidateModel) in modelsToTry.withIndex()) {
+            val payload = buildChatBody(provider, candidateModel, system, turns, temp, maxTokens, imageDataUri, stream = false)
+            for (attempt in 0..2) {
+                if (AiRouter.isCancelled()) throw RuntimeException("Request cancelled")
+                try {
+                    val r = http(provider, key, "POST", path, payload, customBaseUrl, authHeader)
+                    if (r.code in 200..299) return extractContent(provider, r.body)
+                    throw RuntimeException("HTTP ${r.code}: ${errorText(r.body).take(200)}")
+                } catch (e: Exception) {
+                    last = e
+                    if (AiRouter.isCancelled()) throw e
+                    val m = e.message.orEmpty()
+                    val canCascadeOpenRouter = provider == OPENROUTER && idx < modelsToTry.lastIndex && (
+                        m.contains("HTTP 429") || m.contains("HTTP 503") ||
+                        m.contains("HTTP 404") || m.contains("HTTP 402")
+                    )
+                    if (canCascadeOpenRouter) break
+                    val retry = e is SocketTimeoutException || m.contains("HTTP 429") ||
+                        m.contains("HTTP 502") || m.contains("HTTP 503") || m.contains("HTTP 529")
+                    if (attempt == 2 || !retry) throw e
+                    Thread.sleep(AiRouter.backoffDelayMs(attempt))
+                }
             }
         }
         throw last ?: RuntimeException("Request failed")

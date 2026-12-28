@@ -75,6 +75,24 @@ object JarvisMissionEngine {
         return MissionResult(steps, completed, skipped, debrief)
     }
 
+    fun executeStepViaResolver(
+        context: Context,
+        index: AppIndex,
+        parser: CommandParser,
+        step: String
+    ): String {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var result = ""
+        Resolver.resolve(context, index, parser, step) { cmd ->
+            ActionExecutor.runAsync(context, index, cmd) { reply ->
+                result = reply
+                latch.countDown()
+            }
+        }
+        latch.await(25L, java.util.concurrent.TimeUnit.SECONDS)
+        return result.ifBlank { step }
+    }
+
     internal fun buildDebrief(doneCount: Int, skippedCount: Int): String = when {
         doneCount == 0 && skippedCount > 0 -> "Safety ke liye $skippedCount step skip kiye gaye, Sir."
         doneCount == 0 -> "Mission complete nahi ho paya, Sir."

@@ -42,6 +42,7 @@ class CameraLensActivity : AppCompatActivity() {
     }
 
     private lateinit var previewView: PreviewView
+    private lateinit var jarvisHud: JarvisHudOverlayView
     private lateinit var statusText: TextView
     private lateinit var modeChip: TextView
     private lateinit var promptInput: TextInputEditText
@@ -83,6 +84,8 @@ class CameraLensActivity : AppCompatActivity() {
         setContentView(R.layout.activity_camera_lens)
 
         previewView = findViewById(R.id.lensPreviewView)
+        jarvisHud = findViewById(R.id.lensJarvisHud)
+        jarvisHud.setHudStatus("NOVA MARK-L • VISION ACTIVE", isScanning = true)
         statusText = findViewById(R.id.lensStatusText)
         modeChip = findViewById(R.id.lensModeChip)
         promptInput = findViewById(R.id.lensPromptInput)
@@ -169,6 +172,7 @@ class CameraLensActivity : AppCompatActivity() {
         captureUri = uri
         btnCapture.isEnabled = false
         statusText.text = "Capturing high-res frame..."
+        jarvisHud.setHudStatus("MARK-L • CAPTURING FRAME", isScanning = true)
 
         val outOpts = ImageCapture.OutputFileOptions.Builder(photoFile).build()
         cap.takePicture(
@@ -214,6 +218,7 @@ class CameraLensActivity : AppCompatActivity() {
         val customPrompt = promptInput.text?.toString()?.trim().orEmpty()
         val effectivePrompt = customPrompt.ifEmpty { lensPrompt }
         statusText.text = "Nova Vision analyzing..."
+        jarvisHud.setHudStatus("MARK-L • ANALYZING...", isScanning = true)
         Toast.makeText(this, "Nova Vision analyzing photo...", Toast.LENGTH_SHORT).show()
         NovaState.update(
             mode = ListenMode.PROCESSING,
@@ -238,6 +243,7 @@ class CameraLensActivity : AppCompatActivity() {
 
             runOnUiThread {
                 statusText.text = "Analysis complete."
+                jarvisHud.setHudStatus("NOVA MARK-L • VISION ACTIVE", isScanning = true)
                 if (ListenService.running) {
                     startService(
                         Intent(this, ListenService::class.java)

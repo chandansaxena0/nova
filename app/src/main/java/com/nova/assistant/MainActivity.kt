@@ -112,6 +112,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var listeningTitle: TextView
     private lateinit var listeningTranscriptQuote: TextView
     private lateinit var btnVoicePause: TextView
+    private lateinit var btnVoiceJarvisLive: TextView
+    private var jarvisLiveSession: JarvisLiveVoiceSession? = null
 
     // Conversation screen views
     private lateinit var chatThreadTitle: TextView
@@ -461,6 +463,7 @@ class MainActivity : AppCompatActivity() {
         listeningTitle = findViewById(R.id.listeningTitle)
         listeningTranscriptQuote = findViewById(R.id.listeningTranscriptQuote)
         btnVoicePause = findViewById(R.id.btnVoicePause)
+        btnVoiceJarvisLive = findViewById(R.id.btnVoiceJarvisLive)
 
         chatThreadTitle = findViewById(R.id.chatThreadTitle)
         chatAgentStatusBar = findViewById(R.id.chatAgentStatusBar)
@@ -758,10 +761,12 @@ class MainActivity : AppCompatActivity() {
 
         // --- Voice Listening Screen (04) ---
         findViewById<View>(R.id.btnVoiceClose).setOnClickListener {
+            jarvisLiveSession?.stop()
             stopInlineListening()
             navigateTo(lastParentBeforeVoice, forward = false)
         }
         findViewById<View>(R.id.btnVoiceSettings).setOnClickListener {
+            jarvisLiveSession?.stop()
             stopInlineListening()
             navigateTo(Screen.VOICE_WAKE, forward = true)
         }
@@ -781,7 +786,37 @@ class MainActivity : AppCompatActivity() {
                 stopInlineListening()
             }
         }
-        findViewById<View>(R.id.btnVoiceDone).setOnClickListener { stopAndSubmitVoice() }
+        btnVoiceJarvisLive.setOnClickListener {
+            val activeSession = jarvisLiveSession
+            if (activeSession?.isActive() == true) {
+                activeSession.stop()
+                btnVoiceJarvisLive.text = "JARVIS Live"
+                listeningTitle.text = "Voice ready"
+            } else {
+                stopInlineListening()
+                val session = JarvisLiveVoiceSession(this, object : JarvisLiveVoiceSession.Listener {
+                    override fun onSessionStateChanged(active: Boolean, status: String) {
+                        btnVoiceJarvisLive.text = if (active) "Live ON" else "JARVIS Live"
+                        listeningTitle.text = status
+                    }
+
+                    override fun onTranscript(text: String) {
+                        listeningTranscriptQuote.text = "“${text.take(180)}”"
+                    }
+
+                    override fun onError(message: String) {
+                        btnVoiceJarvisLive.text = "JARVIS Live"
+                        listeningTranscriptQuote.text = message
+                    }
+                })
+                jarvisLiveSession = session
+                session.start()
+            }
+        }
+        findViewById<View>(R.id.btnVoiceDone).setOnClickListener {
+            jarvisLiveSession?.stop()
+            stopAndSubmitVoice()
+        }
 
         // --- Conversation Screen (05) ---
         findViewById<View>(R.id.btnChatBackHistory).setOnClickListener { navigateTo(Screen.HOME, forward = false) }
@@ -1578,6 +1613,22 @@ class MainActivity : AppCompatActivity() {
                     ActionExecutor.clearPending()
                     runResolverAndReply(hinglish, isVoice, placeholder)
                 }
+            }
+            return
+        }
+
+        if (JarvisMissionEngine.isCompoundMission(hinglish) &&
+            NovaOrchestrator.detectMultiStepPlan(hinglish, index.apps).isEmpty() &&
+            MacroStore.findMatch(this, hinglish) == null &&
+            !hinglish.contains("whatsapp", ignoreCase = true) &&
+            !hinglish.contains("comment", ignoreCase = true)
+        ) {
+            val placeholder = addStreamingAssistantPlaceholder("J.A.R.V.I.S. Mission Control")
+            thread {
+                val mission = JarvisMissionEngine.executeMission(this, hinglish) { step ->
+                    JarvisMissionEngine.executeStepViaResolver(this, index, parser, step)
+                }
+                runOnUiThread { finalizeStreamingBubble(placeholder, mission.debrief, speak = isVoice) }
             }
             return
         }
@@ -2787,6 +2838,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        runCatching { jarvisLiveSession?.stop() }
         if (startupUiReady) {
             runCatching { stopInlineListening() }
         }

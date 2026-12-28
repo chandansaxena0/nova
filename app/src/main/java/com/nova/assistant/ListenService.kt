@@ -364,9 +364,22 @@ class ListenService : Service(), VoskListener {
         engine.language = if (langPref == "english") Locale("en", "IN") else Locale("hi", "IN")
         engine.setSpeechRate(Prefs.ttsSpeed(this))
         val savedVoice = Prefs.ttsVoice(this)
+        val voices = engine.voices.orEmpty()
         if (savedVoice.isNotEmpty()) {
-            val match = engine.voices?.firstOrNull { it.name == savedVoice }
-            if (match != null) engine.voice = match
+            voices.firstOrNull { it.name == savedVoice }?.let { engine.voice = it }
+        } else {
+            val preferredNames = if (langPref == "english") {
+                listOf("en-in-x-ene-network", "en-in-x-end-network", "en-in-x-enc-network")
+            } else {
+                listOf("hi-in-x-hie-network", "hi-in-x-hid-network", "en-in-x-ene-network")
+            }
+            val bestVoice = preferredNames.firstNotNullOfOrNull { target ->
+                voices.firstOrNull { it.name.equals(target, ignoreCase = true) }
+            } ?: voices.firstOrNull {
+                val n = it.name.lowercase(Locale.ROOT)
+                n.contains("network") && (n.startsWith("hi-in") || n.startsWith("en-in"))
+            }
+            if (bestVoice != null) engine.voice = bestVoice
         }
         wakeEngine?.setThreshold(Prefs.wakeThreshold(this))
         wakeEngine?.setPowerMode(Prefs.powerMode(this))
@@ -1363,6 +1376,18 @@ class ListenService : Service(), VoskListener {
         if (chained.size >= 2) {
             ActionExecutor.runChainedAsync(this, index, parser, chained, text) { reply ->
                 finishCommandReply(text, reply, appPkg = null)
+            }
+            return
+        }
+        if (JarvisMissionEngine.isCompoundMission(text) &&
+            !text.contains("whatsapp", ignoreCase = true) &&
+            !text.contains("comment", ignoreCase = true)
+        ) {
+            thread {
+                val mission = JarvisMissionEngine.executeMission(this, text) { step ->
+                    JarvisMissionEngine.executeStepViaResolver(this, index, parser, step)
+                }
+                main.post { finishCommandReply(text, mission.debrief, appPkg = null) }
             }
             return
         }
