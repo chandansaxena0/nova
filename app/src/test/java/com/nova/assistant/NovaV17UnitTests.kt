@@ -106,11 +106,10 @@ class NovaV17UnitTests {
         assertEquals("gemini-3.5-flash-lite", GeminiClient.DEFAULT_MODEL)
         assertEquals("gemini-3.5-flash-lite", GeminiClient.FAST_MODEL)
         assertEquals(
-            listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"),
+            listOf("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"),
             GeminiClient.FALLBACK_MODELS.take(3)
         )
-        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-4-argon"))
-        assertTrue(GeminiClient.FALLBACK_MODELS.contains("gemini-4-hydrogen"))
+        assertFalse(GeminiClient.FALLBACK_MODELS.contains("gemini-4-hydrogen"))
     }
 
     @Test

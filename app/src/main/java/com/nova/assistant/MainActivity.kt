@@ -112,8 +112,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var listeningTitle: TextView
     private lateinit var listeningTranscriptQuote: TextView
     private lateinit var btnVoicePause: TextView
-    private lateinit var btnVoiceJarvisLive: TextView
-    private var jarvisLiveSession: JarvisLiveVoiceSession? = null
 
     // Conversation screen views
     private lateinit var chatThreadTitle: TextView
@@ -463,7 +461,6 @@ class MainActivity : AppCompatActivity() {
         listeningTitle = findViewById(R.id.listeningTitle)
         listeningTranscriptQuote = findViewById(R.id.listeningTranscriptQuote)
         btnVoicePause = findViewById(R.id.btnVoicePause)
-        btnVoiceJarvisLive = findViewById(R.id.btnVoiceJarvisLive)
 
         chatThreadTitle = findViewById(R.id.chatThreadTitle)
         chatAgentStatusBar = findViewById(R.id.chatAgentStatusBar)
@@ -761,12 +758,10 @@ class MainActivity : AppCompatActivity() {
 
         // --- Voice Listening Screen (04) ---
         findViewById<View>(R.id.btnVoiceClose).setOnClickListener {
-            jarvisLiveSession?.stop()
             stopInlineListening()
             navigateTo(lastParentBeforeVoice, forward = false)
         }
         findViewById<View>(R.id.btnVoiceSettings).setOnClickListener {
-            jarvisLiveSession?.stop()
             stopInlineListening()
             navigateTo(Screen.VOICE_WAKE, forward = true)
         }
@@ -786,37 +781,7 @@ class MainActivity : AppCompatActivity() {
                 stopInlineListening()
             }
         }
-        btnVoiceJarvisLive.setOnClickListener {
-            val activeSession = jarvisLiveSession
-            if (activeSession?.isActive() == true) {
-                activeSession.stop()
-                btnVoiceJarvisLive.text = "JARVIS Live"
-                listeningTitle.text = "Voice ready"
-            } else {
-                stopInlineListening()
-                val session = JarvisLiveVoiceSession(this, object : JarvisLiveVoiceSession.Listener {
-                    override fun onSessionStateChanged(active: Boolean, status: String) {
-                        btnVoiceJarvisLive.text = if (active) "Live ON" else "JARVIS Live"
-                        listeningTitle.text = status
-                    }
-
-                    override fun onTranscript(text: String) {
-                        listeningTranscriptQuote.text = "“${text.take(180)}”"
-                    }
-
-                    override fun onError(message: String) {
-                        btnVoiceJarvisLive.text = "JARVIS Live"
-                        listeningTranscriptQuote.text = message
-                    }
-                })
-                jarvisLiveSession = session
-                session.start()
-            }
-        }
-        findViewById<View>(R.id.btnVoiceDone).setOnClickListener {
-            jarvisLiveSession?.stop()
-            stopAndSubmitVoice()
-        }
+        findViewById<View>(R.id.btnVoiceDone).setOnClickListener { stopAndSubmitVoice() }
 
         // --- Conversation Screen (05) ---
         findViewById<View>(R.id.btnChatBackHistory).setOnClickListener { navigateTo(Screen.HOME, forward = false) }
@@ -1127,6 +1092,23 @@ class MainActivity : AppCompatActivity() {
             modelApiKeyInput.setSelection(modelApiKeyInput.text?.length ?: 0)
         }
         findViewById<View>(R.id.btnSaveTestModel).setOnClickListener { saveAndTestActiveModel() }
+        var autoKeyTestRunnable: Runnable? = null
+        modelApiKeyInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                autoKeyTestRunnable?.let { modelApiKeyInput.removeCallbacks(it) }
+                if (!modelApiKeyInput.hasFocus()) return
+                val pasted = s?.toString()?.trim()?.replace("\\s+".toRegex(), "").orEmpty()
+                val prov = Prefs.aiProvider(this@MainActivity)
+                if (pasted.length < 20 || pasted == Prefs.aiKey(this@MainActivity, prov)) return
+                val r = Runnable {
+                    if (!isFinishing && !isDestroyed) saveAndTestActiveModel()
+                }
+                autoKeyTestRunnable = r
+                modelApiKeyInput.postDelayed(r, 900L)
+            }
+        })
         findViewById<View>(R.id.btnFetchModels).setOnClickListener { fetchAndPickProviderModels() }
         findViewById<View>(R.id.btnCustomAuthHeaderToggle).setOnClickListener {
             val next = if (Prefs.customAuthHeader(this) == "Bearer") "x-api-key" else "Bearer"
@@ -1448,6 +1430,7 @@ class MainActivity : AppCompatActivity() {
         ActionExecutor.clearPending()
         VoiceFlashcardManager.stopSession()
         InterviewVivaManager.stopSession()
+        NeuralTtsEngine.stop()
         localTts?.stop()
         NovaAccessibility.instance?.stopAgent()
         if (ListenService.running) {
@@ -1499,6 +1482,11 @@ class MainActivity : AppCompatActivity() {
                 appendAssistantReply(fcReply, "Study Coach", speak = isVoice)
                 return
             }
+        }
+        val missionOutcome = JarvisMissionEngine.tryHandleMission(this, index, parser, hinglish)
+        if (missionOutcome.handled) {
+            appendAssistantReply(missionOutcome.reply, "J.A.R.V.I.S. Mission", speak = isVoice)
+            return
         }
         if (InterviewVivaManager.active) {
             val placeholder = addStreamingAssistantPlaceholder("Interview Coach")
@@ -1617,22 +1605,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (JarvisMissionEngine.isCompoundMission(hinglish) &&
-            NovaOrchestrator.detectMultiStepPlan(hinglish, index.apps).isEmpty() &&
-            MacroStore.findMatch(this, hinglish) == null &&
-            !hinglish.contains("whatsapp", ignoreCase = true) &&
-            !hinglish.contains("comment", ignoreCase = true)
-        ) {
-            val placeholder = addStreamingAssistantPlaceholder("J.A.R.V.I.S. Mission Control")
-            thread {
-                val mission = JarvisMissionEngine.executeMission(this, hinglish) { step ->
-                    JarvisMissionEngine.executeStepViaResolver(this, index, parser, step)
-                }
-                runOnUiThread { finalizeStreamingBubble(placeholder, mission.debrief, speak = isVoice) }
-            }
-            return
-        }
-
         val modelLabel = "${OpenAiCompat.label(Prefs.aiProvider(this))} · ${Prefs.activeModel(this)}"
         val placeholder = addStreamingAssistantPlaceholder(modelLabel)
         runResolverAndReply(hinglish, isVoice, placeholder)
@@ -1730,7 +1702,16 @@ class MainActivity : AppCompatActivity() {
         updateMessageTextById(msg.id, finalReply)
         NovaAppWidgetProvider.requestUpdate(this)
         if (speak && !ListenService.running) {
-            localTts?.speak(MarkdownFormatter.stripForSpeech(finalReply), TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
+            val clean = MarkdownFormatter.stripForSpeech(finalReply)
+            localTts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "ui-${System.currentTimeMillis()}")
+            if (ActionExecutor.hasActivePending()) {
+                val waitMs = (clean.length * 75L).coerceIn(2200L, 6500L)
+                mainHandler.postDelayed({
+                    if (!isFinishing && !isDestroyed && ActionExecutor.hasActivePending()) {
+                        openVoiceListening(Screen.CONVERSATION)
+                    }
+                }, waitMs)
+            }
         }
     }
 
@@ -2399,6 +2380,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveAndTestActiveModel() {
         val provider = Prefs.aiProvider(this)
+        AiRouter.resetCancellation()
+        AiRouter.resetCircuit(provider)
         val key = modelApiKeyInput.text?.toString()?.trim()?.replace("\\s+".toRegex(), "").orEmpty()
         val model = modelIdInput.text?.toString()?.trim().orEmpty().ifEmpty { OpenAiCompat.defaultModel(provider) }
         if (provider == OpenAiCompat.CUSTOM) {
@@ -2421,8 +2404,11 @@ class MainActivity : AppCompatActivity() {
                 OpenAiCompat.test(provider, key, model, customBase, authHeader)
             }
             runOnUiThread {
-                if (outcome.ok && outcome.workingModel != model) {
-                    Prefs.setAiKeyModel(this, provider, key, outcome.workingModel)
+                if (outcome.ok) {
+                    if (outcome.workingModel != model) {
+                        Prefs.setAiKeyModel(this, provider, key, outcome.workingModel)
+                    }
+                    modelIdInput.setText(outcome.workingModel)
                 }
                 modelTestResultText.text = outcome.message
                 refreshModelsUi()
@@ -2434,6 +2420,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchAndPickProviderModels() {
         val provider = Prefs.aiProvider(this)
+        AiRouter.resetCancellation()
+        AiRouter.resetCircuit(provider)
         val key = modelApiKeyInput.text?.toString()?.trim()?.replace("\\s+".toRegex(), "").orEmpty()
         val customBase = modelBaseUrlInput.text?.toString()?.trim().orEmpty().ifEmpty { Prefs.customAiBaseUrl(this) }
         val authHeader = Prefs.customAuthHeader(this)
@@ -2838,7 +2826,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        runCatching { jarvisLiveSession?.stop() }
         if (startupUiReady) {
             runCatching { stopInlineListening() }
         }

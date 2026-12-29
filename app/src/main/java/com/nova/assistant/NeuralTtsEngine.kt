@@ -7,206 +7,222 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.util.Log
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 /**
- * Gemini Native Neural TTS Engine (Nova v28.0 J.A.R.V.I.S. Edition).
- * Uses the user's existing Gemini API key (`Prefs.aiKey(context, OpenAiCompat.GEMINI)`)
- * to synthesize warm, natural Roman Hinglish speech via `gemini-2.5-flash-preview-tts`
- * and plays 24000 Hz 16-bit mono PCM directly through [AudioTrack].
+ * Nova v28.0 J.A.R.V.I.S. Edition — Real Gemini Native Neural TTS Engine.
+ * Uses the user's existing Gemini API key (`gemini-2.5-flash-preview-tts`, voice "Kore")
+ * to synthesize warm, natural human Hinglish speech (24kHz 16-bit mono PCM) played via AudioTrack.
+ * Falls back cleanly and immediately to Android TextToSpeech if offline, unconfigured, or timed out.
  */
 object NeuralTtsEngine {
 
-    private const val TAG = "NeuralTtsEngine"
     private const val TTS_MODEL = "gemini-2.5-flash-preview-tts"
     private const val SAMPLE_RATE = 24000
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
-    private val VALID_VOICES = setOf("Kore", "Puck", "Aoede")
-
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .writeTimeout(4, TimeUnit.SECONDS)
-        .build()
 
-    private val playToken = AtomicInteger(0)
-    private val isSpeakingFlag = AtomicBoolean(false)
-    @Volatile private var activeTrack: AudioTrack? = null
+    private val ttsClient by lazy {
+        HttpClient.shared.newBuilder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
 
-    fun isConfigured(context: Context): Boolean =
-        Prefs.aiKey(context, OpenAiCompat.GEMINI).isNotBlank()
+    private val activeCall = AtomicReference<Call?>(null)
+    private val activeTrack = AtomicReference<AudioTrack?>(null)
+    private val cancelled = AtomicBoolean(false)
 
-    fun isSpeaking(): Boolean = isSpeakingFlag.get()
+    fun isConfigured(context: Context): Boolean {
+        val key = Prefs.aiKey(context, OpenAiCompat.GEMINI).trim()
+        return key.length >= 16 && PhoneInfoHelper.isOnline(context)
+    }
 
     fun stop() {
-        playToken.incrementAndGet()
-        isSpeakingFlag.set(false)
-        val t = activeTrack
-        activeTrack = null
-        if (t != null) {
-            runCatching {
-                t.pause()
-                t.flush()
-                t.stop()
-                t.release()
+        cancelled.set(true)
+        runCatching { activeCall.getAndSet(null)?.cancel() }
+        runCatching {
+            activeTrack.getAndSet(null)?.let { tr ->
+                if (tr.playState == AudioTrack.PLAYSTATE_PLAYING) tr.stop()
+                tr.flush()
+                tr.release()
             }
         }
     }
 
     /**
-     * Synthesizes [text] on a background thread and plays it via [AudioTrack].
-     * Returns `true` if a Gemini TTS request was dispatched (and [onDone] will be invoked on main thread);
-     * returns `false` if unavailable so caller can immediately fall back to Android [android.speech.tts.TextToSpeech].
+     * Attempts to synthesize & play [text] via Gemini Native Neural TTS.
+     * Calls [onFallback] on the main thread if synthesis fails so the caller can fall back to Android TTS.
+     * Calls [onDone] on the main thread when playback finishes or is stopped.
      */
     fun speak(
         context: Context,
         text: String,
         voiceName: String = "Kore",
         onDone: (() -> Unit)? = null,
-        onFallbackNeeded: (() -> Unit)? = null
+        onFallback: (() -> Unit)? = null
     ): Boolean {
-        val clean = text.trim()
-        if (clean.isEmpty() || clean.length > 450) return false
-        val apiKey = Prefs.aiKey(context, OpenAiCompat.GEMINI).trim()
-        if (apiKey.isEmpty() || !PhoneInfoHelper.isOnline(context)) return false
+        val key = Prefs.aiKey(context, OpenAiCompat.GEMINI).trim()
+        val clean = MarkdownFormatter.stripForSpeech(text).trim()
+        if (key.length < 16 || clean.isBlank() || clean.length > 420 || !PhoneInfoHelper.isOnline(context)) {
+            return false
+        }
 
         stop()
-        val token = playToken.incrementAndGet()
-        val chosenVoice = if (voiceName in VALID_VOICES) voiceName else "Kore"
-        isSpeakingFlag.set(true)
+        cancelled.set(false)
 
-        Thread({
-            var fallbackTriggered = false
+        thread(name = "nova-neural-tts") {
             try {
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$TTS_MODEL:generateContent?key=$apiKey"
                 val payload = JSONObject()
-                    .put("contents", JSONArray().put(
-                        JSONObject().put("parts", JSONArray().put(
-                            JSONObject().put("text", clean)
-                        ))
-                    ))
-                    .put("generationConfig", JSONObject()
-                        .put("responseModalities", JSONArray().put("AUDIO"))
-                        .put("speechConfig", JSONObject()
-                            .put("voiceConfig", JSONObject()
-                                .put("prebuiltVoiceConfig", JSONObject()
-                                    .put("voiceName", chosenVoice)
+                    .put(
+                        "contents",
+                        JSONArray().put(
+                            JSONObject().put(
+                                "parts",
+                                JSONArray().put(
+                                    JSONObject().put(
+                                        "text",
+                                        "Speak naturally and warmly in conversational Hinglish like a human friend: $clean"
+                                    )
                                 )
                             )
                         )
                     )
+                    .put(
+                        "generationConfig",
+                        JSONObject()
+                            .put("responseModalities", JSONArray().put("AUDIO"))
+                            .put(
+                                "speechConfig",
+                                JSONObject().put(
+                                    "voiceConfig",
+                                    JSONObject().put(
+                                        "prebuiltVoiceConfig",
+                                        JSONObject().put("voiceName", voiceName)
+                                    )
+                                )
+                            )
+                    )
 
-                val req = Request.Builder()
+                val url = "https://generativelanguage.googleapis.com/v1beta/models/$TTS_MODEL:generateContent"
+                val reqBuilder = Request.Builder()
                     .url(url)
                     .post(payload.toString().toRequestBody(JSON_MEDIA))
-                    .build()
+                    .header("Content-Type", "application/json")
+                if (key.startsWith("AQ.")) {
+                    reqBuilder.header("Authorization", "Bearer $key")
+                } else {
+                    reqBuilder.header("x-goog-api-key", key)
+                }
 
-                val pcmBytes: ByteArray? = httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        Log.w(TAG, "Gemini TTS HTTP ${resp.code}")
-                        null
-                    } else {
-                        val body = resp.body?.string().orEmpty()
-                        extractPcmBase64(body)
+                val call = ttsClient.newCall(reqBuilder.build())
+                activeCall.set(call)
+                val resp = call.execute()
+                val body = resp.body?.string().orEmpty()
+                val code = resp.code
+                resp.close()
+
+                if (cancelled.get()) {
+                    mainHandler.post { onDone?.invoke() }
+                    return@thread
+                }
+                if (code !in 200..299 || body.isBlank()) {
+                    mainHandler.post { onFallback?.invoke() ?: onDone?.invoke() }
+                    return@thread
+                }
+
+                val root = JSONObject(body)
+                val parts = root.optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                var b64Audio = ""
+                if (parts != null) {
+                    for (i in 0 until parts.length()) {
+                        val inline = parts.optJSONObject(i)?.optJSONObject("inlineData")
+                        val data = inline?.optString("data").orEmpty()
+                        if (data.isNotBlank()) {
+                            b64Audio = data
+                            break
+                        }
                     }
                 }
 
-                if (playToken.get() != token) return@Thread
-
-                if (pcmBytes == null || pcmBytes.isEmpty()) {
-                    fallbackTriggered = true
-                    isSpeakingFlag.set(false)
-                    mainHandler.post { onFallbackNeeded?.invoke() ?: onDone?.invoke() }
-                    return@Thread
+                if (b64Audio.isBlank()) {
+                    mainHandler.post { onFallback?.invoke() ?: onDone?.invoke() }
+                    return@thread
                 }
 
-                playPcm(pcmBytes, token)
-                if (playToken.get() == token) {
-                    isSpeakingFlag.set(false)
+                val pcm = Base64.decode(b64Audio, Base64.DEFAULT)
+                if (pcm.size < 64 || cancelled.get()) {
                     mainHandler.post { onDone?.invoke() }
+                    return@thread
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Gemini TTS failed: ${e.message}")
-                if (playToken.get() == token && !fallbackTriggered) {
-                    isSpeakingFlag.set(false)
-                    mainHandler.post { onFallbackNeeded?.invoke() ?: onDone?.invoke() }
+
+                val minBuf = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(4096)
+
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .build()
+
+                activeTrack.set(track)
+                track.play()
+
+                var offset = 0
+                val chunkSize = 4096
+                while (offset < pcm.size && !cancelled.get()) {
+                    val toWrite = minOf(chunkSize, pcm.size - offset)
+                    val written = track.write(pcm, offset, toWrite)
+                    if (written <= 0) break
+                    offset += written
+                }
+
+                if (!cancelled.get()) {
+                    // Let tail buffer drain cleanly (~180ms)
+                    runCatching { Thread.sleep(180L) }
+                }
+                runCatching {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
+                    track.release()
+                }
+                activeTrack.compareAndSet(track, null)
+                mainHandler.post { onDone?.invoke() }
+            } catch (_: Exception) {
+                if (cancelled.get()) {
+                    mainHandler.post { onDone?.invoke() }
+                } else {
+                    mainHandler.post { onFallback?.invoke() ?: onDone?.invoke() }
                 }
             }
-        }, "NovaNeuralTts").start()
-
+        }
         return true
-    }
-
-    internal fun extractPcmBase64(responseJson: String): ByteArray? = runCatching {
-        val root = JSONObject(responseJson)
-        val candidates = root.optJSONArray("candidates") ?: return@runCatching null
-        val parts = candidates.optJSONObject(0)
-            ?.optJSONObject("content")
-            ?.optJSONArray("parts") ?: return@runCatching null
-        for (i in 0 until parts.length()) {
-            val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
-            val b64 = inline.optString("data")
-            if (b64.isNotBlank()) return@runCatching Base64.decode(b64, Base64.DEFAULT)
-        }
-        null
-    }.getOrNull()
-
-    private fun playPcm(pcm: ByteArray, token: Int) {
-        val minBuf = AudioTrack.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        ).coerceAtLeast(4096)
-
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(minBuf.coerceAtLeast(pcm.size.coerceAtMost(32768)))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-
-        activeTrack = track
-        try {
-            track.play()
-            var offset = 0
-            val chunk = 4096
-            while (offset < pcm.size && playToken.get() == token) {
-                val len = (pcm.size - offset).coerceAtMost(chunk)
-                val written = track.write(pcm, offset, len)
-                if (written <= 0) break
-                offset += written
-            }
-            if (playToken.get() == token) {
-                val drainMs = ((pcm.size.toLong() * 1000L) / (SAMPLE_RATE * 2L)).coerceIn(80L, 600L)
-                Thread.sleep(drainMs.coerceAtMost(250L))
-            }
-        } finally {
-            if (activeTrack === track) activeTrack = null
-            runCatching {
-                track.stop()
-                track.release()
-            }
-        }
     }
 }

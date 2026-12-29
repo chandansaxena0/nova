@@ -412,6 +412,41 @@ class NovaAccessibility : AccessibilityService() {
         }
     }
 
+    /** Waits for Spotify / YouTube Music / JioSaavn / Gaana / Wynk search results and taps the first playable track. */
+    fun playFirstMusicResult(targetPkg: String, songQuery: String) {
+        val tokens = songQuery.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length >= 3 }
+        val screenH = resources.displayMetrics.heightPixels
+        pollClick(14000, 2300, { root ->
+            val pkg = root.packageName?.toString() ?: ""
+            if (pkg != targetPkg) return@pollClick null
+            // Priority 1: explicit Play button in results area (below top 18% search bar)
+            findNode(root) { n ->
+                if (!n.isVisibleToUser || !n.isClickable || n.isEditable) return@findNode false
+                val r = Rect(); n.getBoundsInScreen(r)
+                if (r.top < (screenH * 0.16f).toInt() || r.bottom > (screenH * 0.88f).toInt()) return@findNode false
+                val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                d == "play" || d.startsWith("play ") || t == "play"
+            } ?: findNode(root) { n ->
+                // Priority 2: clickable result row matching song query words (ignoring search EditText)
+                if (!n.isVisibleToUser || !n.isClickable || n.isEditable) return@findNode false
+                val r = Rect(); n.getBoundsInScreen(r)
+                if (r.top < (screenH * 0.18f).toInt() || r.bottom > (screenH * 0.85f).toInt() || r.height() < 70) return@findNode false
+                val combined = ((n.text?.toString().orEmpty()) + " " + (n.contentDescription?.toString().orEmpty())).lowercase(Locale.ROOT)
+                if (combined.isBlank() || combined.contains("search")) return@findNode false
+                tokens.isNotEmpty() && tokens.any { combined.contains(it) }
+            }
+        }) { ok ->
+            if (!ok) {
+                runCatching {
+                    val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+                }
+            }
+        }
+    }
+
     fun sendWhatsApp() {
         pollClick(12000, 2200, { root ->
             val pkg = root.packageName?.toString() ?: ""
@@ -1826,18 +1861,42 @@ class NovaAccessibility : AccessibilityService() {
             if (!sent) {
                 val root = rootInActiveWindow
                 if (root != null) {
-                    val btn = findNode(root) { n ->
-                        if (!n.isVisibleToUser || !n.isClickable || (n.isPassword && !allowPassword)) return@findNode false
-                        val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
-                        val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
-                        val sid = n.viewIdResourceName?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
-                        d.contains("send") || d.contains("post") || d.contains("comment") ||
-                            d.contains("generate") || d.contains("submit") || d.contains("connect") ||
-                            t in setOf("send", "post", "comment", "search", "go", "submit", "generate", "create", "connect", "ok") ||
-                            d in setOf("search", "go", "create", "post") ||
-                            sid.contains("send_button") || sid.contains("post_button")
+                    val activePkg = root.packageName?.toString().orEmpty()
+                    val activeBounds = Rect().also { activeNode.getBoundsInScreen(it) }
+                    // On YouTube / search screens, tap the first search suggestion below the search EditText instead of re-tapping the top Search bar!
+                    if (activePkg == "com.google.android.youtube" && text.isNotBlank()) {
+                        val suggestion = findNode(root) { n ->
+                            if (!n.isVisibleToUser || !n.isClickable || n.isEditable) return@findNode false
+                            val r = Rect(); n.getBoundsInScreen(r)
+                            if (r.top <= activeBounds.bottom + 8 || r.bottom > (resources.displayMetrics.heightPixels * 0.65f).toInt()) return@findNode false
+                            val sid = n.viewIdResourceName?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
+                            val combined = ((n.text?.toString().orEmpty()) + " " + (n.contentDescription?.toString().orEmpty())).lowercase(Locale.ROOT)
+                            sid.contains("search_suggestion") || combined.contains(text.lowercase(Locale.ROOT).take(8))
+                        }
+                        if (suggestion != null) sent = click(suggestion)
                     }
-                    if (btn != null) sent = click(btn)
+                    if (!sent) {
+                        val btn = findNode(root) { n ->
+                            if (!n.isVisibleToUser || !n.isClickable || n.isEditable || (n.isPassword && !allowPassword)) return@findNode false
+                            val r = Rect(); n.getBoundsInScreen(r)
+                            // Never re-click the top search bar itself (causes infinite YouTube search bar loop!)
+                            val d = n.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                            val t = n.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                            val sid = n.viewIdResourceName?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
+                            if (d == "search" && r.top < (resources.displayMetrics.heightPixels * 0.18f).toInt()) return@findNode false
+                            d.contains("send") || d.contains("post") || d.contains("comment") ||
+                                d.contains("generate") || d.contains("submit") || d.contains("connect") ||
+                                t in setOf("send", "post", "comment", "go", "submit", "generate", "create", "connect", "ok") ||
+                                d in setOf("go", "create", "post") ||
+                                sid.contains("send_button") || sid.contains("post_button")
+                        }
+                        if (btn != null) sent = click(btn)
+                    }
+                    // Final fallback: tap bottom-right keyboard Search/Enter key on Vivo/Gboard IME
+                    if (!sent && text.isNotBlank()) {
+                        val dm = resources.displayMetrics
+                        sent = tap(dm.widthPixels * 0.91f, dm.heightPixels * 0.93f)
+                    }
                 }
             }
         }

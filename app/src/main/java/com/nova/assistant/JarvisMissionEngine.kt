@@ -1,102 +1,83 @@
 package com.nova.assistant
 
 import android.content.Context
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Nova v28.0 Autonomous Mission Control ("JARVIS, handle it").
- * Detects multi-part compound voice commands joined by "aur", "and", "phir", "also",
- * or prefixed with "mission", splits them into safe sub-tasks, updates live progress,
- * and returns a crisp J.A.R.V.I.S. debrief.
+ * Nova v28.0 J.A.R.V.I.S. Autonomous Mission Control ("JARVIS, Handle It").
+ * Handles:
+ *  1) 1-command signature J.A.R.V.I.S. routines (Good Morning, Padhai/Study Mode, Sleep Mode, Ride Mode)
+ *  2) Compound multi-part missions separated by "aur" / "and" / "phir" (e.g., "25 minute timer lagao aur battery batao")
+ * Strictly safe: never bypasses SensitiveActionGuard or WhatsApp 1:1 ask-first rules.
  */
 object JarvisMissionEngine {
 
-    private val splitRegex = Regex("\\s+(?:aur|and|phir|then|also|uske baad|after that)\\s+", RegexOption.IGNORE_CASE)
-    private val missionKeywords = listOf("mission", "jarvis handle it", "handle it", "sab karo")
+    data class MissionOutcome(val handled: Boolean, val reply: String = "")
 
-    data class MissionResult(
-        val steps: List<String>,
-        val completed: List<String>,
-        val skipped: List<String>,
-        val debrief: String
-    )
+    fun tryHandleMission(context: Context, index: AppIndex, parser: CommandParser, rawText: String): MissionOutcome {
+        val clean = rawText.trim()
+        val low = clean.lowercase(Locale.ROOT)
+        if (low.isEmpty()) return MissionOutcome(false)
 
-    fun isCompoundMission(raw: String): Boolean {
-        val clean = raw.trim()
-        if (clean.isEmpty()) return false
-        val lower = clean.lowercase()
-        if (missionKeywords.any { lower.contains(it) }) return true
-        val parts = decomposeLocal(clean)
-        return parts.size >= 2
-    }
-
-    /** Fast deterministic splitter for compound Hinglish/English commands. */
-    fun decomposeLocal(raw: String): List<String> {
-        val stripped = raw
-            .replace(Regex("^(?:nova|jarvis)\\s*[,:-]?\\s*", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("^(?:mission|handle it)\\s*[,:-]?\\s*", RegexOption.IGNORE_CASE), "")
-            .trim()
-        if (stripped.isEmpty()) return emptyList()
-        return stripped.split(splitRegex)
-            .map { it.trim().trimEnd('.', ',', ';') }
-            .filter { it.length >= 3 }
-            .take(5)
-    }
-
-    /** Executes safe compound sub-tasks sequentially and returns a 1-line J.A.R.V.I.S. debrief. */
-    fun executeMission(
-        context: Context,
-        rawCommand: String,
-        stepExecutor: (String) -> String
-    ): MissionResult {
-        val steps = decomposeLocal(rawCommand)
-        if (steps.isEmpty()) {
-            return MissionResult(emptyList(), emptyList(), emptyList(), "Mission mein koi clear task nahi mila, Sir.")
+        // 1. Signature J.A.R.V.I.S. 1-command routines
+        if (low == "good morning" || low == "good morning nova" || low == "good morning jarvis" || low.contains("morning brief")) {
+            val timeStr = SimpleDateFormat("hh:mm a, EEEE", Locale.getDefault()).format(Date())
+            val bat = runCatching { PhoneInfoHelper.battery(context) }.getOrNull()
+            val batPart = if (bat != null && bat.percent >= 0) " Battery ${bat.percent}%${if (bat.charging) " charging" else ""} hai." else ""
+            val tasks = runCatching { DailyPlannerStore.getTasks(context).count { !it.done } }.getOrDefault(0)
+            val taskPart = if (tasks > 0) " Planner mein $tasks pending task hain." else " Planner clean hai."
+            val name = Prefs.userName(context).ifBlank { "Sir" }
+            return MissionOutcome(true, "Good morning $name! Abhi $timeStr.$batPart$taskPart All systems online — aaj kya mission start karein?")
         }
 
-        val completed = mutableListOf<String>()
-        val skipped = mutableListOf<String>()
-
-        NovaState.setTaskProgress(true, "Mission Control", "Starting ${steps.size} steps...")
-        try {
-            steps.forEachIndexed { idx, step ->
-                if (SensitiveActionGuard.isHardBlockedGoal(step)) {
-                    skipped.add("$step (blocked for safety)")
-                    return@forEachIndexed
-                }
-                NovaState.setTaskProgress(true, "Mission ${idx + 1}/${steps.size}", step)
-                val out = runCatching { stepExecutor(step) }.getOrElse { "Error: ${it.message}" }
-                completed.add(if (out.isNotBlank()) out.take(60) else step)
-            }
-        } finally {
-            NovaState.setTaskProgress(false, "", "")
+        if (low.contains("study mode") || low.contains("padhai mode") || low.contains("padhai shuru")) {
+            runCatching { TimerManager.startTimer(context, 25L * 60L, "Study Pomodoro") }
+            return MissionOutcome(true, "Padhai Mode active, Sir! 25 minute ka Pomodoro timer start kar diya hai. Full focus karo, main guard par hoon.")
         }
 
-        val debrief = buildDebrief(completed.size, skipped.size)
-        return MissionResult(steps, completed, skipped, debrief)
-    }
-
-    fun executeStepViaResolver(
-        context: Context,
-        index: AppIndex,
-        parser: CommandParser,
-        step: String
-    ): String {
-        val latch = java.util.concurrent.CountDownLatch(1)
-        var result = ""
-        Resolver.resolve(context, index, parser, step) { cmd ->
-            ActionExecutor.runAsync(context, index, cmd) { reply ->
-                result = reply
-                latch.countDown()
-            }
+        if (low.contains("sleep mode") || low.contains("so raha hoon") || low == "good night nova") {
+            Prefs.setWhatsappAwayAutoReplyEnabled(context, true)
+            Prefs.setWhatsappAwayAllowGroups(context, false)
+            return MissionOutcome(true, "Sleep Mode active! WhatsApp 1:1 away reply ON kar diya hai (groups bilkul safe rahenge). Good night!")
         }
-        latch.await(25L, java.util.concurrent.TimeUnit.SECONDS)
-        return result.ifBlank { step }
-    }
 
-    internal fun buildDebrief(doneCount: Int, skippedCount: Int): String = when {
-        doneCount == 0 && skippedCount > 0 -> "Safety ke liye $skippedCount step skip kiye gaye, Sir."
-        doneCount == 0 -> "Mission complete nahi ho paya, Sir."
-        skippedCount > 0 -> "Mission complete, Sir — $doneCount done, $skippedCount safety-blocked."
-        else -> "Mission complete, Sir — $doneCount steps done."
+        if (low.contains("driving mode") || low.contains("bike mode") || low.contains("ride mode")) {
+            Prefs.setBargeInEnabled(context, true)
+            Prefs.setHeadsetReadNotifs(context, true)
+            return MissionOutcome(true, "Ride Mode active! Earbuds barge-in aur incoming chat read-out ON hai. Safe ride!")
+        }
+
+        // 2. Compound multi-action missions ("mission:" or 2+ safe clauses joined by " aur " / " and " / " phir ")
+        val stripped = low.removePrefix("mission:").removePrefix("mission ").removePrefix("jarvis ").trim()
+        val hasConnector = stripped.contains(" aur ") || stripped.contains(" and ") || stripped.contains(" phir ")
+        if (!hasConnector) return MissionOutcome(false)
+
+        val parts = stripped.split(Regex("\\s+(?:aur|and|phir)\\s+"))
+            .map { it.trim() }
+            .filter { it.length >= 4 }
+        if (parts.size < 2 || parts.size > 4) return MissionOutcome(false)
+
+        // Only handle locally when EVERY sub-part maps to a fast, safe, non-chat local command
+        val safeKinds = setOf(
+            Kind.OPEN, Kind.TIMER, Kind.ALARM, Kind.FLASHLIGHT, Kind.PHONE_INFO,
+            Kind.DATE_TIME, Kind.DEVICE_ACTION, Kind.REMINDER, Kind.MUSIC_CONTROL
+        )
+        val parsedSteps = parts.map { parser.parse(it) }
+        if (parsedSteps.any { it.kind !in safeKinds }) return MissionOutcome(false)
+
+        val results = ArrayList<String>(parsedSteps.size)
+        parsedSteps.forEachIndexed { idx, cmd ->
+            NovaState.taskProgressSummary = "Mission ${idx + 1}/${parsedSteps.size}: ${cmd.kind.name}"
+            val out = runCatching { ActionExecutor.executeSync(context, index, cmd) }
+                .getOrElse { "Step ${idx + 1} skipped" }
+            if (out.isNotBlank()) results.add(out)
+        }
+        NovaState.taskProgressSummary = ""
+        return MissionOutcome(
+            true,
+            "Mission complete! " + results.joinToString(" • ")
+        )
     }
 }

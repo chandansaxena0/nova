@@ -347,29 +347,13 @@ object DynamicSkillRunner {
         alreadyConfirmed: Boolean = false
     ): String {
         val env = AndroidSkillEnvironment(context.applicationContext, index)
-        val onMainThread = runCatching {
-            android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
-        }.getOrDefault(false)
-        val res = if (onMainThread) {
-            java.util.concurrent.CompletableFuture.supplyAsync {
-                runBlocking {
-                    runSkill(
-                        skill = skill,
-                        env = env,
-                        startStepIndex = startStepIndex,
-                        alreadyConfirmed = alreadyConfirmed
-                    )
-                }
-            }.get()
-        } else {
-            runBlocking {
-                runSkill(
-                    skill = skill,
-                    env = env,
-                    startStepIndex = startStepIndex,
-                    alreadyConfirmed = alreadyConfirmed
-                )
-            }
+        val res = runBlocking {
+            runSkill(
+                skill = skill,
+                env = env,
+                startStepIndex = startStepIndex,
+                alreadyConfirmed = alreadyConfirmed
+            )
         }
         if (res.status == SkillRunStatus.NEEDS_CONFIRMATION && res.pausedStepIndex >= 0) {
             val nextIdx = res.pausedStepIndex

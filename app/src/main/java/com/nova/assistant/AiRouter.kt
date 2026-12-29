@@ -153,12 +153,7 @@ object AiRouter {
             hasPrimaryKey = hasProviderCredential(context, primary),
             hasSecondaryKey = secondary != "none" && hasProviderCredential(context, secondary),
             hasTertiaryKey = tertiary != "none" && hasProviderCredential(context, tertiary)
-        ).toMutableList()
-        for (backup in listOf(OpenAiCompat.GEMINI, OpenAiCompat.GROQ, OpenAiCompat.OPENROUTER)) {
-            if (backup !in base && hasProviderCredential(context, backup)) {
-                base.add(backup)
-            }
-        }
+        )
         return prioritizeHealthyProviders(base)
     }
 

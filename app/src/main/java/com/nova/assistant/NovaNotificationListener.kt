@@ -456,6 +456,7 @@ class NovaNotificationListener : NotificationListenerService() {
         if (title.isEmpty() && text.isEmpty()) return
 
         if (!sbn.isOngoing) {
+            JarvisThreatSentinel.inspectAndAlert(this, title, text)
             val appLabel = resolveAppLabel(pkg)
             val combined = "$title $text".lowercase(Locale.ROOT)
             val important = pkg.startsWith("com.whatsapp") ||
@@ -479,18 +480,6 @@ class NovaNotificationListener : NotificationListenerService() {
                     val oldest = allNotifs.keys.firstOrNull() ?: break
                     allNotifs.remove(oldest)
                 }
-            }
-        }
-
-        // J.A.R.V.I.S. Defense Protocol: 100% on-device phishing/scam/APK scan (zero cloud upload)
-        val threatHash = "threat:$pkg:${title.take(30)}:${text.take(80)}"
-        val nowMs = System.currentTimeMillis()
-        val prevThreatAt = recentDispatchedHashes[threatHash]
-        if (prevThreatAt == null || nowMs - prevThreatAt > 60_000L) {
-            val report = JarvisThreatSentinel.scan(title, text)
-            if (report.isThreat) {
-                recentDispatchedHashes[threatHash] = nowMs
-                FloatingOrbService.postBubble(this, "JARVIS ALERT", report.warningMessage, 8_000L)
             }
         }
 
@@ -520,13 +509,42 @@ class NovaNotificationListener : NotificationListenerService() {
             Prefs.headsetReadNotifs(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)
         ) {
             val safeBody = maskOtp(HinglishConverter.toHinglish(text)).take(80)
-            val alert = "${HinglishConverter.toHinglish(title)} ka message: $safeBody"
-            runCatching {
-                startService(
-                    Intent(this, ListenService::class.java)
-                        .setAction(ListenService.ACTION_SPEAK_ALERT)
-                        .putExtra("message", alert)
+            val cleanTitle = HinglishConverter.toHinglish(title).ifBlank { "Sender" }
+            if (act != null) {
+                val prompt = "$cleanTitle ka message: $safeBody. Reply bhejna hai to apna jawab bolo, ya Nahi bolo."
+                val appCtx = applicationContext
+                ActionExecutor.pending = ActionExecutor.PendingConfirmation(
+                    prompt = prompt,
+                    preferChoiceFirst = true,
+                    onConfirm = { "Kya reply bhejna hai? Apna message bolo." },
+                    onChoice = { spoken ->
+                        val ans = WakeStopDetector.parseConfirmation(spoken)
+                        if (ans == WakeStopDetector.ConfirmAnswer.NO) null
+                        else {
+                            val replyText = HinglishConverter.toHinglish(spoken).trim()
+                            if (replyText.isBlank()) null
+                            else sendInlineReply(appCtx, chatMsg, replyText)
+                        }
+                    },
+                    onCancel = { "Theek hai, reply cancel kar diya." }
                 )
+                runCatching {
+                    androidx.core.content.ContextCompat.startForegroundService(
+                        appCtx,
+                        Intent(appCtx, ListenService::class.java)
+                            .setAction(ListenService.ACTION_ASK_AND_LISTEN)
+                            .putExtra("message", prompt)
+                    )
+                }
+            } else {
+                val alert = "$cleanTitle ka message: $safeBody"
+                runCatching {
+                    startService(
+                        Intent(this, ListenService::class.java)
+                            .setAction(ListenService.ACTION_SPEAK_ALERT)
+                            .putExtra("message", alert)
+                    )
+                }
             }
         }
 

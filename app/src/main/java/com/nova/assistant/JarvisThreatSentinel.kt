@@ -1,76 +1,76 @@
 package com.nova.assistant
 
+import android.content.Context
 import java.util.Locale
 
 /**
- * Nova v28.0 J.A.R.V.I.S. Defense Protocol — 100% On-Device Threat Sentinel.
- * Scans incoming SMS / WhatsApp / notification text locally (ZERO cloud upload)
- * for phishing short-links, suspicious APK downloads, fake KYC/bank suspension
- * warnings, lottery scams, and OTP-sharing traps.
+ * Nova v28.0 J.A.R.V.I.S. Defense Protocol — 100% On-Device Scam, Phishing & Fake-UPI Sentinel.
+ * Zero cloud upload: inspects incoming SMS/WhatsApp/notification snippets locally for high-risk
+ * phishing URLs, fake KYC suspension threats, APK sideload scams, and OTP/UPI traps.
  */
 object JarvisThreatSentinel {
 
-    data class ThreatReport(
+    data class ThreatAssessment(
         val isThreat: Boolean,
-        val confidence: Int,
-        val reason: String,
-        val warningMessage: String
+        val severity: String = "SAFE",
+        val reason: String = "",
+        val warningBanner: String = ""
     )
 
-    private val shortUrlRegex = Regex(
-        "\\b(?:bit\\.ly|tinyurl\\.com|t\\.ly|rb\\.gy|shorturl\\.at|is\\.gd|cutt\\.ly)/[a-zA-Z0-9_-]+",
+    private val shortenerRegex = Regex(
+        """https?://(?:bit\.ly|tinyurl\.com|t\.co|rb\.gy|cutt\.ly|is\.gd|shorturl\.at|linktr\.ee)/\S+""",
         RegexOption.IGNORE_CASE
     )
-    private val apkLinkRegex = Regex(
-        "https?://\\S+\\.apk(?:\\?\\S*)?",
-        RegexOption.IGNORE_CASE
-    )
-    private val urgencyKeywords = listOf(
-        "kyc", "account blocked", "account suspend", "pan card", "update pan",
-        "electricity bill", "power cut", "win lottery", "won rs", "lucky draw",
-        "share otp", "send otp", "upi collect", "claim prize", "sim block",
-        "bank verify", "refund link", "click immediately"
-    )
-    private val benignOtpHints = listOf("do not share", "never share", "don't share", "otp is")
+    private val apkLinkRegex = Regex("""https?://\S+\.apk\b""", RegexOption.IGNORE_CASE)
 
-    fun scan(sender: String, body: String): ThreatReport {
+    private val urgentScamPhrases = listOf(
+        "kyc update", "kyc expire", "kyc suspended", "account will be blocked",
+        "account suspended", "pan card update", "electricity bill disconnect",
+        "power will be disconnected", "won lottery", "claim your prize",
+        "click link to verify", "verify immediately", "share otp", "upi pin"
+    )
+
+    fun scanNotification(sender: String, body: String): ThreatAssessment {
         val text = "$sender $body".trim()
-        if (text.isEmpty()) {
-            return ThreatReport(false, 0, "", "")
-        }
-        val lower = text.lowercase(Locale.ROOT)
-        var score = 0
-        val reasons = mutableListOf<String>()
+        if (text.length < 12) return ThreatAssessment(false)
+        val low = text.lowercase(Locale.ROOT)
 
-        if (apkLinkRegex.containsMatchIn(text)) {
-            score += 70
-            reasons.add("suspicious APK download link")
-        }
-        if (shortUrlRegex.containsMatchIn(text)) {
-            score += 35
-            reasons.add("shortened phishing URL")
-        }
-        val hits = urgencyKeywords.filter { lower.contains(it) }
-        if (hits.isNotEmpty()) {
-            score += (hits.size * 25).coerceAtMost(60)
-            reasons.add(hits.first())
-        }
-        // Real bank OTP alerts usually say "do not share" without suspicious links
-        if (score < 70 && benignOtpHints.any { lower.contains(it) } && !shortUrlRegex.containsMatchIn(text) && !apkLinkRegex.containsMatchIn(text)) {
-            score = (score - 30).coerceAtLeast(0)
-        }
+        val hasApk = apkLinkRegex.containsMatchIn(text)
+        val hasShortLink = shortenerRegex.containsMatchIn(text)
+        val matchedPhrase = urgentScamPhrases.firstOrNull { it in low }
+        val hasAnyUrl = low.contains("http://") || low.contains("https://")
 
-        val clamped = score.coerceIn(0, 100)
-        return if (clamped >= 60) {
-            val reason = reasons.joinToString(", ").ifBlank { "suspicious scam pattern" }
-            ThreatReport(
+        return when {
+            hasApk -> ThreatAssessment(
                 isThreat = true,
-                confidence = clamped,
-                reason = reason,
-                warningMessage = "JARVIS ALERT: Suspicious phishing/scam link detected ($reason) — mat kholna!"
+                severity = "CRITICAL",
+                reason = "Direct .apk download link detected",
+                warningBanner = "JARVIS ALERT: Suspicious .apk link from ${sender.take(20)} — install mat karna!"
             )
-        } else {
-            ThreatReport(false, clamped, "", "")
+            hasShortLink && matchedPhrase != null -> ThreatAssessment(
+                isThreat = true,
+                severity = "HIGH",
+                reason = "Shortened link + '$matchedPhrase' scam pattern",
+                warningBanner = "JARVIS ALERT: Phishing link ($matchedPhrase) — bilkul tap mat karna!"
+            )
+            hasAnyUrl && matchedPhrase != null -> ThreatAssessment(
+                isThreat = true,
+                severity = "HIGH",
+                reason = "URL + '$matchedPhrase' urgency scam pattern",
+                warningBanner = "JARVIS ALERT: Fake KYC/scam link lag raha hai — open mat karna!"
+            )
+            else -> ThreatAssessment(false)
         }
+    }
+
+    /** Convenience hook called from NovaNotificationListener when a new notification arrives. */
+    fun inspectAndAlert(context: Context, sender: String, body: String): Boolean {
+        val res = scanNotification(sender, body)
+        if (!res.isThreat) return false
+        NovaState.update(status = res.warningBanner)
+        runCatching {
+            FloatingOrbService.postBubble(context, "JARVIS DEFENSE", res.warningBanner, 9000L)
+        }
+        return true
     }
 }

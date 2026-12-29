@@ -1291,25 +1291,6 @@
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/btnVoiceJarvisLive"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_online_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:fontFamily="@font/jetbrains_mono"
-                android:gravity="center"
-                android:minHeight="48dp"
-                android:paddingStart="16dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="12dp"
-                android:text="JARVIS Live"
-                android:textColor="@color/accent_vermilion"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
             <View
                 android:layout_width="0dp"
                 android:layout_height="1dp"

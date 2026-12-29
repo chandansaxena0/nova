@@ -24,10 +24,10 @@ object GeminiClient {
     val FALLBACK_MODELS = listOf(
         "gemini-3.5-flash-lite",
         "gemini-3.8-flash",
+        "gemini-2.5-flash-lite",
         "gemini-3.5-flash",
         "gemini-3.1-flash-lite",
-        "gemini-4-argon",
-        "gemini-4-hydrogen"
+        "gemini-4-argon"
     )
     private val workingModelByKey = ConcurrentHashMap<Int, String>()
     private val discoveredModelsByKey = ConcurrentHashMap<Int, List<String>>()
@@ -279,16 +279,17 @@ object GeminiClient {
                 return res
             } catch (e: Exception) {
                 val msg = e.message.orEmpty()
+                val is400 = msg.contains("HTTP 400") || msg.contains("INVALID_ARGUMENT", true)
                 val is404 = msg.contains("HTTP 404")
                 val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
                 val is503 = msg.contains("HTTP 503") || msg.contains("UNAVAILABLE", true) || msg.contains("high demand", true)
-                if (!is404 && !is429 && !is503) throw e
+                if (!is400 && !is404 && !is429 && !is503) throw e
                 if (is429 || is503) sawRateLimit = true
                 lastFallbackError = e
             }
         }
 
-        // Static candidates all returned HTTP 404/429: query live ListModels for this key
+        // Static candidates all failed: query live ListModels for this key
         val liveModels = discoverLiveModels(key, forceRefresh = true)
         for (m in liveModels) {
             if (!tried.add(m)) continue
@@ -300,10 +301,11 @@ object GeminiClient {
                 return res
             } catch (e: Exception) {
                 val msg = e.message.orEmpty()
+                val is400 = msg.contains("HTTP 400") || msg.contains("INVALID_ARGUMENT", true)
                 val is404 = msg.contains("HTTP 404")
                 val is429 = msg.contains("HTTP 429") || msg.contains("RESOURCE_EXHAUSTED", true)
                 val is503 = msg.contains("HTTP 503") || msg.contains("UNAVAILABLE", true) || msg.contains("high demand", true)
-                if (!is404 && !is429 && !is503) throw e
+                if (!is400 && !is404 && !is429 && !is503) throw e
                 if (is429 || is503) sawRateLimit = true
                 lastFallbackError = e
             }
@@ -1150,6 +1152,7 @@ Reply ONLY with JSON matching:
     }
 
     fun testAndResolveModel(rawKey: String, preferredModel: String): TestOutcome {
+        AiRouter.resetCancellation()
         val key = rawKey.trim().replace("\"", "").replace("'", "").replace("\\s+".toRegex(), "")
         if (key.isEmpty()) return TestOutcome(false, preferredModel, "API key khali hai.")
 
@@ -1159,7 +1162,7 @@ Reply ONLY with JSON matching:
                 resolved = candidateModel
                 val body = JSONObject()
                     .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", "Say OK")))))
-                    .put("generationConfig", generationConfig(candidateModel, 0.0, 64, thinkingLevel = "LOW"))
+                    .put("generationConfig", JSONObject().put("maxOutputTokens", 16))
                 extractText(post(key, candidateModel, body))
             }
             if (txt.isNotBlank()) {
@@ -1444,6 +1447,17 @@ STRICT RULES:
         throw lastError ?: RuntimeException("Request failed")
     }
 
+    private fun stripOptionalConfigFor400Retry(body: JSONObject): JSONObject? {
+        val cfg = body.optJSONObject("generationConfig") ?: return null
+        if (!cfg.has("thinkingConfig") && !cfg.has("topP") && !cfg.has("topK")) return null
+        val safeCopy = JSONObject(body.toString())
+        val safeCfg = safeCopy.optJSONObject("generationConfig") ?: return null
+        safeCfg.remove("thinkingConfig")
+        safeCfg.remove("topP")
+        safeCfg.remove("topK")
+        return safeCopy
+    }
+
     private fun post(key: String, model: String, body: JSONObject): String {
         val url = URL("https://generativelanguage.googleapis.com/v1beta/models/${model.trim()}:generateContent")
         val payload = body.toString().toByteArray(Charsets.UTF_8)
@@ -1452,10 +1466,26 @@ STRICT RULES:
         val first = attemptHttpPost(url, payload, "x-goog-api-key" to key)
         if (first.code in 200..299) return first.body
 
+        // Self-heal HTTP 400 caused by unsupported thinkingConfig/sampling fields on specific Gemini endpoints
+        if (first.code == 400) {
+            val stripped = stripOptionalConfigFor400Retry(body)
+            if (stripped != null) {
+                val retry400 = attemptHttpPost(url, stripped.toString().toByteArray(Charsets.UTF_8), "x-goog-api-key" to key)
+                if (retry400.code in 200..299) return retry400.body
+            }
+        }
+
         // Attempt 2: for newer AQ. Authorization keys that expect Bearer auth
         if (first.code == 401 || first.code == 403 || first.body.contains("ACCESS_TOKEN_TYPE_UNSUPPORTED", true)) {
             val second = attemptHttpPost(url, payload, "Authorization" to "Bearer $key")
             if (second.code in 200..299) return second.body
+            if (second.code == 400) {
+                val stripped = stripOptionalConfigFor400Retry(body)
+                if (stripped != null) {
+                    val retry400 = attemptHttpPost(url, stripped.toString().toByteArray(Charsets.UTF_8), "Authorization" to "Bearer $key")
+                    if (retry400.code in 200..299) return retry400.body
+                }
+            }
             throwRuntimeError(second.code, second.body)
         }
 

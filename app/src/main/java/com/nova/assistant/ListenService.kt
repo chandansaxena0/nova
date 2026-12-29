@@ -364,22 +364,9 @@ class ListenService : Service(), VoskListener {
         engine.language = if (langPref == "english") Locale("en", "IN") else Locale("hi", "IN")
         engine.setSpeechRate(Prefs.ttsSpeed(this))
         val savedVoice = Prefs.ttsVoice(this)
-        val voices = engine.voices.orEmpty()
         if (savedVoice.isNotEmpty()) {
-            voices.firstOrNull { it.name == savedVoice }?.let { engine.voice = it }
-        } else {
-            val preferredNames = if (langPref == "english") {
-                listOf("en-in-x-ene-network", "en-in-x-end-network", "en-in-x-enc-network")
-            } else {
-                listOf("hi-in-x-hie-network", "hi-in-x-hid-network", "en-in-x-ene-network")
-            }
-            val bestVoice = preferredNames.firstNotNullOfOrNull { target ->
-                voices.firstOrNull { it.name.equals(target, ignoreCase = true) }
-            } ?: voices.firstOrNull {
-                val n = it.name.lowercase(Locale.ROOT)
-                n.contains("network") && (n.startsWith("hi-in") || n.startsWith("en-in"))
-            }
-            if (bestVoice != null) engine.voice = bestVoice
+            val match = engine.voices?.firstOrNull { it.name == savedVoice }
+            if (match != null) engine.voice = match
         }
         wakeEngine?.setThreshold(Prefs.wakeThreshold(this))
         wakeEngine?.setPowerMode(Prefs.powerMode(this))
@@ -481,12 +468,15 @@ class ListenService : Service(), VoskListener {
                 resetSessionTimer()
                 if (promptMsg.isNotBlank()) {
                     showOverlayPill(promptMsg)
-                    speakAndThen(promptMsg, cooldownMs = 240L) {
+                    speakAndThen(promptMsg, cooldownMs = 580L) {
                         if (running && inCommandSession && !isProcessingCommand && !isMicSuppressedByAutopilotOrSpeech()) {
+                            releaseAudioDucking()
+                            resetSessionTimer()
                             startCommandRecognizer()
                         }
                     }
                 } else if (!isMicSuppressedByAutopilotOrSpeech()) {
+                    releaseAudioDucking()
                     startCommandRecognizer()
                 }
             }
@@ -547,6 +537,7 @@ class ListenService : Service(), VoskListener {
         micConflictPaused = false
         wasAutopilotPausedMic = false
         NovaState.removeListener(autopilotStateListener)
+        NeuralTtsEngine.stop()
         invalidateActiveStream()
         afterSpeechAction = null
         activeSpeechId = null
@@ -571,6 +562,7 @@ class ListenService : Service(), VoskListener {
             FloatingOrbService.hideCursor()
         }
         wasAutopilotPausedMic = false
+        NeuralTtsEngine.stop()
         tts?.stop()
         isSpeakingReply = false
         afterSpeechAction = null
@@ -883,6 +875,7 @@ class ListenService : Service(), VoskListener {
         NovaAccessibility.instance?.stopAgent()
         VoiceFlashcardManager.stopSession()
         InterviewVivaManager.stopSession()
+        NeuralTtsEngine.stop()
         tts?.stop()
         isSpeakingReply = false
         afterSpeechAction = null
@@ -913,8 +906,9 @@ class ListenService : Service(), VoskListener {
             destroyAndroidSr()
             return
         }
+        // Release TTS audio focus cleanly before opening mic (critical on Vivo/OriginOS Android 15)
+        releaseAudioDucking()
         try {
-            releaseAudioDucking()
             val sr = SpeechRecognizer.createSpeechRecognizer(this)
             androidSr = sr
             var bestPartial = ""
@@ -977,15 +971,17 @@ class ListenService : Service(), VoskListener {
                         SpeechRecognizer.ERROR_CLIENT,
                         SpeechRecognizer.ERROR_AUDIO,
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
-                            if (androidSrRetryCount < 2 && PhoneInfoHelper.isOnline(this@ListenService)) {
+                            val maxRetries = if (ActionExecutor.hasActivePending()) 4 else 2
+                            if (androidSrRetryCount < maxRetries && PhoneInfoHelper.isOnline(this@ListenService)) {
                                 androidSrRetryCount++
+                                releaseAudioDucking()
                                 main.postDelayed({
                                     if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply &&
                                         !isMicSuppressedByAutopilotOrSpeech()
                                     ) {
                                         startAndroidSpeechRecognizer()
                                     }
-                                }, 450L)
+                                }, 650L)
                             } else {
                                 startOfflineVoskCommandFallback()
                             }
@@ -1035,15 +1031,14 @@ class ListenService : Service(), VoskListener {
             return
         }
         val m = voskModel ?: run {
+            // Never kill an active call/SMS confirmation session when offline Vosk is absent!
             if (ActionExecutor.hasActivePending() && PhoneInfoHelper.isOnline(this)) {
-                showOverlayPill("Haan ya Nahi bolo...")
+                updateOverlayPill("Listening for Haan / Nahi...")
                 main.postDelayed({
-                    if (running && inCommandSession && !isProcessingCommand && !isSpeakingReply &&
-                        !isMicSuppressedByAutopilotOrSpeech()
-                    ) {
+                    if (running && inCommandSession && !isSpeakingReply && !isProcessingCommand) {
                         startAndroidSpeechRecognizer()
                     }
-                }, 500L)
+                }, 650L)
                 return
             }
             updateOverlayPill("Offline — voice model not installed yet.")
@@ -1204,6 +1199,13 @@ class ListenService : Service(), VoskListener {
                 finishCommandReply(repairedText, fcReply, appPkg = null)
                 return
             }
+        }
+
+        // J.A.R.V.I.S. 1-command routines & multi-step compound missions
+        val missionCheck = JarvisMissionEngine.tryHandleMission(this, index, parser, repairedText)
+        if (missionCheck.handled) {
+            finishCommandReply(repairedText, missionCheck.reply, appPkg = null)
+            return
         }
 
         if (InterviewVivaManager.active) {
@@ -1376,18 +1378,6 @@ class ListenService : Service(), VoskListener {
         if (chained.size >= 2) {
             ActionExecutor.runChainedAsync(this, index, parser, chained, text) { reply ->
                 finishCommandReply(text, reply, appPkg = null)
-            }
-            return
-        }
-        if (JarvisMissionEngine.isCompoundMission(text) &&
-            !text.contains("whatsapp", ignoreCase = true) &&
-            !text.contains("comment", ignoreCase = true)
-        ) {
-            thread {
-                val mission = JarvisMissionEngine.executeMission(this, text) { step ->
-                    JarvisMissionEngine.executeStepViaResolver(this, index, parser, step)
-                }
-                main.post { finishCommandReply(text, mission.debrief, appPkg = null) }
             }
             return
         }
@@ -1637,7 +1627,12 @@ class ListenService : Service(), VoskListener {
         currentCooldownMs = cooldownMs
         stopAllRecognizers()
 
-        val cleanSpeech = MarkdownFormatter.stripForSpeech(message).ifBlank { message }
+        val engine = tts
+        if (!ttsReady || engine == null || message.isBlank()) {
+            isSpeakingReply = false
+            main.postDelayed(onDone, 250L)
+            return
+        }
         val id = "nova-${SystemClock.elapsedRealtime()}"
         activeSpeechId = id
         afterSpeechAction = onDone
@@ -1646,38 +1641,34 @@ class ListenService : Service(), VoskListener {
         val estimatedMs = (message.length * 140L).coerceIn(5000L, 65_000L)
         main.postDelayed({ if (activeSpeechId == id) onTtsFinished() }, estimatedMs)
 
-        val speakWithAndroidTts: () -> Unit = {
-            if (activeSpeechId == id) {
-                val engine = tts
-                if (!ttsReady || engine == null || cleanSpeech.isBlank()) {
+        val cleanSpeech = MarkdownFormatter.stripForSpeech(message).ifBlank { message }
+
+        fun speakViaAndroidTts() {
+            try {
+                val res = engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, id)
+                if (res == TextToSpeech.ERROR) {
                     onTtsFinished()
-                } else {
-                    try {
-                        val res = engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, id)
-                        if (res == TextToSpeech.ERROR) {
-                            onTtsFinished()
-                        } else if (cleanSpeech.length >= 45 && Prefs.bargeInEnabled(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)) {
-                            // Echo-safe Hands-Free Barge-In: sharper 45-char threshold while earbuds/headset are connected
-                            startBargeInListener()
-                        }
-                    } catch (_: Exception) {
-                        onTtsFinished()
-                    }
+                } else if (cleanSpeech.length >= 45 && Prefs.bargeInEnabled(this) && HeadsetAutoReceiver.isAudioHeadsetConnected(this)) {
+                    // Echo-safe Hands-Free Barge-In: sharper 45-char threshold while earbuds/headset are connected
+                    startBargeInListener()
                 }
+            } catch (_: Exception) {
+                onTtsFinished()
             }
         }
 
-        if (cleanSpeech.length <= 450 && NeuralTtsEngine.isConfigured(this) && PhoneInfoHelper.isOnline(this)) {
+        // Human-like Gemini Native Neural Voice first, with seamless Android TTS fallback
+        if (cleanSpeech.length <= 380 && NeuralTtsEngine.isConfigured(this)) {
             val started = NeuralTtsEngine.speak(
                 context = this,
                 text = cleanSpeech,
                 voiceName = "Kore",
                 onDone = { if (activeSpeechId == id) onTtsFinished() },
-                onFallbackNeeded = speakWithAndroidTts
+                onFallback = { if (activeSpeechId == id) speakViaAndroidTts() }
             )
             if (started) return
         }
-        speakWithAndroidTts()
+        speakViaAndroidTts()
     }
 
     private fun startBargeInListener() {

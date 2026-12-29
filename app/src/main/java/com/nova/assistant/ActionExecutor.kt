@@ -412,13 +412,20 @@ object ActionExecutor {
             return playYoutube(context, q)
         }
 
-        val playIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-            setPackage(app.pkg)
-            putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-            putExtra(SearchManager.QUERY, q)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val deepLink = searchLinks[app.pkg]?.replace("{q}", Uri.encode(q))
+        val launched = (deepLink != null && view(context, deepLink, app.pkg)) || start(
+            context,
+            Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
+                setPackage(app.pkg)
+                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                putExtra(SearchManager.QUERY, q)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        )
+        if (launched) {
+            NovaAccessibility.instance?.playFirstMusicResult(app.pkg, q)
+            return "Playing '$q' in ${app.label}."
         }
-        if (start(context, playIntent)) return "Playing '$q' in ${app.label}."
         return search(context, c.copy(app = app))
     }
 
@@ -537,9 +544,22 @@ object ActionExecutor {
 
     private fun executeCall(context: Context, name: String, number: String): String {
         val canCall = granted(context, Manifest.permission.CALL_PHONE)
+        val cleanNumber = number.trim().replace(Regex("[^+0-9*#]"), "")
+        if (canCall && cleanNumber.isNotEmpty()) {
+            // Use TelecomManager.placeCall() so Android 15 / Vivo OriginOS Background Activity Launch never blocks voice calls
+            val placedViaTelecom = runCatching {
+                val tm = context.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+                if (tm != null) {
+                    val uri = Uri.fromParts("tel", cleanNumber, null)
+                    tm.placeCall(uri, android.os.Bundle())
+                    true
+                } else false
+            }.getOrDefault(false)
+            if (placedViaTelecom) return "Calling $name."
+        }
         val i = Intent(
             if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL,
-            Uri.parse("tel:" + Uri.encode(number))
+            Uri.parse("tel:" + Uri.encode(cleanNumber.ifEmpty { number }))
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return when {
             !start(context, i) -> "Could not place the call."

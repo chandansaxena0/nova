@@ -99,7 +99,7 @@
             android:layout_height="match_parent" />
 
         <com.nova.assistant.JarvisHudOverlayView
-            android:id="@+id/lensJarvisHud"
+            android:id="@+id/jarvisHudOverlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 

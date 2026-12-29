@@ -25,13 +25,6 @@ object OpenAiCompat {
 
     const val GROK_DEFAULT_MODEL = "grok-4-fast"
     const val OPENROUTER_DEFAULT_MODEL = "openrouter/free"
-    val OPENROUTER_FREE_FALLBACKS = listOf(
-        "openrouter/free",
-        "google/gemma-4-31b-it:free",
-        "google/gemma-4-26b-a4b-it:free",
-        "nvidia/nemotron-3.5-lightning:free",
-        "nvidia/nemotron-3.5-super-vl:free"
-    )
     const val OPENAI_DEFAULT_MODEL = "gpt-4o-mini"
     const val GROQ_DEFAULT_MODEL = "llama-3.3-70b-versatile"
     const val CLAUDE_DEFAULT_MODEL = "claude-3-7-sonnet-latest"
@@ -386,36 +379,24 @@ object OpenAiCompat {
         authHeader: String = "Bearer"
     ): String {
         val key = rawKey.trim()
+        val payload = buildChatBody(provider, model, system, turns, temp, maxTokens, imageDataUri, stream = false)
         val path = if (provider == CLAUDE) "/messages" else "/chat/completions"
-        val modelsToTry = if (provider == OPENROUTER) {
-            (listOf(model.trim().ifEmpty { OPENROUTER_DEFAULT_MODEL }) + OPENROUTER_FREE_FALLBACKS).distinct()
-        } else {
-            listOf(model)
-        }
 
         var last: Exception? = null
-        for ((idx, candidateModel) in modelsToTry.withIndex()) {
-            val payload = buildChatBody(provider, candidateModel, system, turns, temp, maxTokens, imageDataUri, stream = false)
-            for (attempt in 0..2) {
-                if (AiRouter.isCancelled()) throw RuntimeException("Request cancelled")
-                try {
-                    val r = http(provider, key, "POST", path, payload, customBaseUrl, authHeader)
-                    if (r.code in 200..299) return extractContent(provider, r.body)
-                    throw RuntimeException("HTTP ${r.code}: ${errorText(r.body).take(200)}")
-                } catch (e: Exception) {
-                    last = e
-                    if (AiRouter.isCancelled()) throw e
-                    val m = e.message.orEmpty()
-                    val canCascadeOpenRouter = provider == OPENROUTER && idx < modelsToTry.lastIndex && (
-                        m.contains("HTTP 429") || m.contains("HTTP 503") ||
-                        m.contains("HTTP 404") || m.contains("HTTP 402")
-                    )
-                    if (canCascadeOpenRouter) break
-                    val retry = e is SocketTimeoutException || m.contains("HTTP 429") ||
-                        m.contains("HTTP 502") || m.contains("HTTP 503") || m.contains("HTTP 529")
-                    if (attempt == 2 || !retry) throw e
-                    Thread.sleep(AiRouter.backoffDelayMs(attempt))
-                }
+        for (attempt in 0..2) {
+            if (AiRouter.isCancelled()) throw RuntimeException("Request cancelled")
+            try {
+                val r = http(provider, key, "POST", path, payload, customBaseUrl, authHeader)
+                if (r.code in 200..299) return extractContent(provider, r.body)
+                throw RuntimeException("HTTP ${r.code}: ${errorText(r.body).take(200)}")
+            } catch (e: Exception) {
+                last = e
+                if (AiRouter.isCancelled()) throw e
+                val m = e.message.orEmpty()
+                val retry = e is SocketTimeoutException || m.contains("HTTP 429") ||
+                    m.contains("HTTP 502") || m.contains("HTTP 503") || m.contains("HTTP 529")
+                if (attempt == 2 || !retry) throw e
+                Thread.sleep(AiRouter.backoffDelayMs(attempt))
             }
         }
         throw last ?: RuntimeException("Request failed")
@@ -455,6 +436,14 @@ object OpenAiCompat {
         authHeader: String = "Bearer"
     ): List<String> = fetchAvailableModels(provider, key, customBaseUrl, authHeader)
 
+    val OPENROUTER_FREE_FALLBACKS = listOf(
+        "openrouter/free",
+        "google/gemma-4-31b-it:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3.5-lightning:free",
+        "nvidia/nemotron-3.5-super-vl:free"
+    )
+
     /** Used by "Save & Test". Picks a working model automatically when the typed one does not exist. */
     fun test(
         provider: String,
@@ -463,6 +452,7 @@ object OpenAiCompat {
         customBaseUrl: String = CUSTOM_DEFAULT_BASE_URL,
         authHeader: String = "Bearer"
     ): GeminiClient.TestOutcome {
+        AiRouter.resetCancellation()
         val key = rawKey.trim().replace("\"", "").replace("'", "").replace("\\s+".toRegex(), "")
         if (key.isEmpty() && provider != CUSTOM) return GeminiClient.TestOutcome(false, preferred, "API key is empty.")
         var model = preferred.trim().ifEmpty { defaultModel(provider) }
@@ -480,28 +470,28 @@ object OpenAiCompat {
                     }
                 }
             }
-            val candidates = if (provider == OPENROUTER) {
-                (listOf(model) + OPENROUTER_FREE_FALLBACKS).distinct()
-            } else listOf(model)
-            var lastErr: Exception? = null
-            var succeeded = false
-            for (cand in candidates) {
-                try {
-                    model = cand
-                    chat(provider, key, cand, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl, authHeader)
-                    succeeded = true
-                    break
-                } catch (e: RuntimeException) {
-                    lastErr = e
-                    val msg = e.message.orEmpty()
-                    val retryable = provider == OPENROUTER && (
-                        msg.contains("HTTP 429") || msg.contains("HTTP 503") ||
-                        msg.contains("HTTP 404") || msg.contains("HTTP 402")
-                    )
-                    if (!retryable) throw e
+            if (provider == OPENROUTER) {
+                val candidates = (listOf(model) + OPENROUTER_FREE_FALLBACKS).distinct()
+                var lastErr: Exception? = null
+                var connected = false
+                for (cand in candidates) {
+                    try {
+                        chat(provider, key, cand, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl, authHeader)
+                        model = cand
+                        connected = true
+                        break
+                    } catch (e: RuntimeException) {
+                        lastErr = e
+                        val m = e.message.orEmpty()
+                        val retryNext = m.contains("HTTP 400") || m.contains("HTTP 402") ||
+                            m.contains("HTTP 404") || m.contains("HTTP 429") || m.contains("HTTP 503")
+                        if (!retryNext) throw e
+                    }
                 }
+                if (!connected) throw (lastErr ?: RuntimeException("OpenRouter free models unavailable. Enable free model training at openrouter.ai/settings/privacy."))
+            } else {
+                chat(provider, key, model, "Reply with OK.", listOf("user" to "Say OK"), 0.0, 20, null, customBaseUrl, authHeader)
             }
-            if (!succeeded) throw (lastErr ?: RuntimeException("All fallback models failed."))
             return GeminiClient.TestOutcome(true, model, "Connected! ${label(provider)} ($model) is working.")
         } catch (_: java.net.UnknownHostException) {
             return GeminiClient.TestOutcome(false, preferred, "No internet. Check your network.")
