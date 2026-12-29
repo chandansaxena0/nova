@@ -138,8 +138,7 @@ class ListenService : Service(), VoskListener {
     private fun isMicSuppressedByAutopilotOrSpeech(): Boolean =
         NovaAccessibility.agentRunning ||
             NovaState.autopilotActive ||
-            isSpeakingReply ||
-            NovaState.mode == ListenMode.SPEAKING
+            isSpeakingReply
 
     private val resumeAfterAutopilotRunnable = Runnable {
         if (!running || isProcessingCommand || isMicSuppressedByAutopilotOrSpeech()) return@Runnable
@@ -152,7 +151,7 @@ class ListenService : Service(), VoskListener {
     }
 
     private val autopilotStateListener: () -> Unit = {
-        val suppressed = NovaAccessibility.agentRunning || NovaState.autopilotActive || NovaState.mode == ListenMode.SPEAKING
+        val suppressed = NovaAccessibility.agentRunning || NovaState.autopilotActive || isSpeakingReply
         if (suppressed) {
             if (NovaAccessibility.agentRunning || NovaState.autopilotActive) {
                 wasAutopilotPausedMic = true
@@ -1000,7 +999,9 @@ class ListenService : Service(), VoskListener {
             })
 
             val listenTimeoutMs = Prefs.listenTimeoutMs(this)
-            val endPauseMs = (listenTimeoutMs / 2L).coerceIn(2800L, 5200L)
+            val isConfirmWait = ActionExecutor.hasActivePending()
+            val endPauseMs = if (isConfirmWait) 1100L else (listenTimeoutMs / 2L).coerceIn(2400L, 4800L)
+            val minLenMs = if (isConfirmWait) 1400L else listenTimeoutMs.coerceIn(4500L, 18_000L)
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
@@ -1009,8 +1010,8 @@ class ListenService : Service(), VoskListener {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, endPauseMs)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (endPauseMs - 500L).coerceIn(2200L, 4600L))
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, listenTimeoutMs.coerceIn(5500L, 20_000L))
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, (endPauseMs - 300L).coerceIn(800L, 4200L))
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, minLenMs)
             }
             if (isMicSuppressedByAutopilotOrSpeech()) {
                 destroyAndroidSr()
@@ -1638,12 +1639,11 @@ class ListenService : Service(), VoskListener {
         afterSpeechAction = onDone
         NovaState.update(mode = ListenMode.SPEAKING, micActive = false)
 
-        val estimatedMs = (message.length * 140L).coerceIn(5000L, 65_000L)
-        main.postDelayed({ if (activeSpeechId == id) onTtsFinished() }, estimatedMs)
-
         val cleanSpeech = MarkdownFormatter.stripForSpeech(message).ifBlank { message }
+        val estimatedMs = (cleanSpeech.length * 140L).coerceIn(5500L, 65_000L)
 
         fun speakViaAndroidTts() {
+            main.postDelayed({ if (activeSpeechId == id) onTtsFinished() }, estimatedMs)
             try {
                 val res = engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, id)
                 if (res == TextToSpeech.ERROR) {
@@ -1666,7 +1666,10 @@ class ListenService : Service(), VoskListener {
                 onDone = { if (activeSpeechId == id) onTtsFinished() },
                 onFallback = { if (activeSpeechId == id) speakViaAndroidTts() }
             )
-            if (started) return
+            if (started) {
+                main.postDelayed({ if (activeSpeechId == id) onTtsFinished() }, (estimatedMs + 8000L).coerceAtMost(70_000L))
+                return
+            }
         }
         speakViaAndroidTts()
     }
@@ -1735,6 +1738,12 @@ class ListenService : Service(), VoskListener {
             activeSpeechId = null
             main.postDelayed({
                 isSpeakingReply = false
+                if (NovaState.mode == ListenMode.SPEAKING) {
+                    NovaState.update(
+                        mode = if (inCommandSession) ListenMode.COMMAND_LISTENING else ListenMode.WAKE_LISTENING,
+                        micActive = false
+                    )
+                }
                 next?.invoke()
             }, currentCooldownMs)
         }
