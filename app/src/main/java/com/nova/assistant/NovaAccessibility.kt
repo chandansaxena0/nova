@@ -1100,6 +1100,24 @@ class NovaAccessibility : AccessibilityService() {
                             }
                             val targetNode = indexed?.let { live.nodeLookup[it.id] }
                             val rect = indexed?.let { live.rectLookup[it.id] }
+                            // Momo-Style Hard Payment Safety Guard: ALWAYS stop before finalizing any payment/order/UPI PIN
+                            val paymentProbe = listOfNotNull(
+                                indexed?.label,
+                                targetNode?.text?.toString(),
+                                targetNode?.contentDescription?.toString()
+                            ).joinToString(" ").lowercase(Locale.ROOT)
+                            val isPaymentTrigger = listOf(
+                                "pay now", "proceed to pay", "confirm payment", "make payment",
+                                "complete payment", "enter upi pin", "place order", "pay ₹", "pay rs"
+                            ).any { paymentProbe.contains(it) }
+                            if (isPaymentTrigger) {
+                                FloatingOrbService.postBubble(appCtx, "Payment screen — maine yahan rok diya hai, aap confirm karo.", "", 8000L)
+                                succeeded = true
+                                outcome = "Payment screen aa gayi hai, safety ke liye maine yahan rok diya hai. Aage aap khud confirm kar lo."
+                                summaryTitle = "Payment Safety Pause"
+                                summaryBody = outcome
+                                break@loop
+                            }
                             prevTapAction = action
                             prevTapNodeId = nodeId
                             prevTapX = rect?.exactCenterX() ?: indexed?.cx?.toFloat() ?: tapX
@@ -1210,7 +1228,8 @@ class NovaAccessibility : AccessibilityService() {
                             val hit = openAppByName(appIndex, appArg)
                             if (hit != null) {
                                 FloatingOrbService.postBubble(appCtx, "${hit.label} open ho gaya!", "", 5000L)
-                                Thread.sleep(320)
+                                Thread.sleep(1100)
+                                waitForScreenSettle(graph.fingerprint, minMs = 260L, maxMs = 600L)
                             } else {
                                 val fallbackUrl = guessWebUrlForService(appArg)
                                 if (fallbackUrl != null) {
@@ -1233,6 +1252,21 @@ class NovaAccessibility : AccessibilityService() {
                             summaryTitle = "Web Agent Active"
                             summaryBody = outcome
                             break@loop
+                        }
+
+                        "paste_clipboard" -> {
+                            val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                            val indexed = if (nodeId.isNotBlank()) graph.findNode(nodeId) else null
+                            val target = indexed?.let { live.nodeLookup[it.id] }
+                                ?: rootInActiveWindow?.let { r ->
+                                    findNode(r) { it.isEditable && it.isFocused } ?: findNode(r) { it.isEditable }
+                                }
+                            if (target != null && clipText.isNotBlank()) {
+                                typeIntoTarget(target, clipText, submit = submit)
+                                FloatingOrbService.postBubble(appCtx, "Clipboard paste kar diya!", "", 4000L)
+                            }
+                            waitForScreenSettle(graph.fingerprint, minMs = 220L, maxMs = 450L)
                         }
 
                         "share_last_image" -> {

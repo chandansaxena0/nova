@@ -21,6 +21,30 @@ object JarvisMissionEngine {
         val low = clean.lowercase(Locale.ROOT)
         if (low.isEmpty()) return MissionOutcome(false)
 
+        // 0. Instant 1-command Movie / Video Auto-Play ("Ramayan movie dekhna hai", "KGF movie chala do")
+        val movieMatch = Regex(
+            "(?:yaar\\s+|bhai\\s+|mujhe\\s+|muje\\s+)?(.{2,60}?)\\s+(?:movie|film|web\\s*series|episode|trailer)\\s+(?:dekhna|dekhni|chala|chalao|play|laga|lagao|dikhao).*"
+        ).find(low)
+        if (movieMatch != null) {
+            val title = movieMatch.groupValues[1]
+                .replace(Regex("^(yaar|bhai|mujhe|muje|ek|koi|please|plz)\\s+"), "")
+                .trim()
+            if (title.length >= 2) {
+                val ytIntent = android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("https://www.youtube.com/results?search_query=${android.net.Uri.encode("$title full movie")}")
+                ).apply {
+                    setPackage("com.google.android.youtube")
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val opened = runCatching { context.startActivity(ytIntent); true }.getOrDefault(false)
+                if (opened) {
+                    NovaAccessibility.instance?.playFirstYoutubeVideo()
+                    return MissionOutcome(true, "Theek hai, $title movie YouTube par chala raha hoon.")
+                }
+            }
+        }
+
         // 1. Signature J.A.R.V.I.S. 1-command routines
         if (low == "good morning" || low == "good morning nova" || low == "good morning jarvis" || low.contains("morning brief")) {
             val timeStr = SimpleDateFormat("hh:mm a, EEEE", Locale.getDefault()).format(Date())

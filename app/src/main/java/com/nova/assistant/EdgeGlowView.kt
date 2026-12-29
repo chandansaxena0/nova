@@ -31,14 +31,14 @@ class EdgeGlowView @JvmOverloads constructor(
     private val shaderMatrix = Matrix()
     private var gradient: SweepGradient? = null
 
-    // Approved Nova Craft Palette: warm vermilion / terracotta contour (zero neon AI slop)
+    // Nova v30.0 Momo-Class Luminous Aurora Perimeter Palette (Cyan -> Indigo -> Magenta -> Coral -> Gold)
     private val colors = intArrayOf(
-        0xFFD94E28.toInt(),
-        0xFFE85D35.toInt(),
-        0xFFF08A65.toInt(),
-        0xFFC4421F.toInt(),
-        0xFFE85D35.toInt(),
-        0xFFD94E28.toInt()
+        0xFF00E5FF.toInt(),
+        0xFF6366F1.toInt(),
+        0xFFEC4899.toInt(),
+        0xFFFF6B4A.toInt(),
+        0xFFF59E0B.toInt(),
+        0xFF00E5FF.toInt()
     )
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -47,10 +47,11 @@ class EdgeGlowView @JvmOverloads constructor(
         strokeJoin = Paint.Join.ROUND
     }
 
-    // Razor-thin 2.5dp craft contour + subtle 4.5dp soft halo
+    // 3-pass luminous Aurora edge aura (soft diffused outer halo + vibrant mid glow + crisp inner rim)
     private val glowPasses = arrayOf(
-        4.5f to 0.16f,
-        2.5f to 0.82f
+        13.0f to 0.16f,
+        6.5f to 0.42f,
+        3.0f to 0.94f
     )
 
     fun setGlowActive(enable: Boolean) {
