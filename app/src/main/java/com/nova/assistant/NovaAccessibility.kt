@@ -738,6 +738,7 @@ class NovaAccessibility : AccessibilityService() {
             val autoSend = Prefs.autoSendCrossApp(appCtx)
             val appIndex = AppIndex(appCtx).apply { refresh(true) }
             val resolvedContacts = runCatching { Contacts.lookupContactContext(appCtx, goal) }.getOrDefault("")
+            val activePlanSteps = if (subGoals.isNotEmpty()) subGoals else buildFreeUpfrontPlan(goal)
             val myName = Prefs.userName(appCtx)
             val contextBlock = buildString {
                 if (myName.isNotBlank()) append("User Profile Name: ").append(myName).append('\n')
@@ -957,17 +958,19 @@ class NovaAccessibility : AccessibilityService() {
                         (forceVision || graph.interactiveCount < 6 || sameScreenStreak >= 1) &&
                         (System.currentTimeMillis() - lastVisionShotMs >= 800L)
 
+                    val liveStateNote = readLiveStateTracker(appCtx, graph.packageName)
                     val effectiveContext = buildString {
                         if (contextBlock.isNotBlank()) append(contextBlock).append('\n')
+                        if (liveStateNote.isNotBlank()) append(liveStateNote).append('\n')
                         if (transientUserPromptNote.isNotBlank()) append(transientUserPromptNote).append('\n')
                     }.trim()
                     transientUserPromptNote = ""
 
                     var answer: JSONObject? = null
                     if (useVisionFallback) {
-                        val b64 = captureScreenBase64Jpeg(graph.screenWidth, graph.screenHeight)
+                        val b64 = captureScreenBase64Jpeg(graph.screenWidth, graph.screenHeight, graph.nodes)
                         if (b64 != null) {
-                            FloatingOrbService.postBubble(appCtx, "Screen visually check kar raha hoon...", "", 5000L)
+                            FloatingOrbService.postBubble(appCtx, "Set-of-Mark vision check...", "", 5000L)
                             answer = GeminiClient.agentStepWithVision(
                                 context = appCtx,
                                 goal = goal,
@@ -977,7 +980,7 @@ class NovaAccessibility : AccessibilityService() {
                                 resolvedContext = effectiveContext,
                                 stepNum = step,
                                 maxSteps = MAX_AGENT_STEPS,
-                                subGoals = subGoals
+                                subGoals = activePlanSteps
                             )
                         }
                     }
@@ -994,7 +997,7 @@ class NovaAccessibility : AccessibilityService() {
                             resolvedContext = effectiveContext,
                             autoSend = autoSend,
                             step = step,
-                            subGoals = subGoals
+                            subGoals = activePlanSteps
                         )
                     }
                     if (answer == null) {
@@ -1689,7 +1692,98 @@ class NovaAccessibility : AccessibilityService() {
      * Android 11+ Vision Fallback screenshot capture via AccessibilityService.takeScreenshot().
      * Downscales cleanly to <= 1080px and returns JPEG Base64 (null gracefully on FLAG_SECURE).
      */
-    fun captureScreenBase64Jpeg(screenWidth: Int = 1080, screenHeight: Int = 2400): String? {
+    /** Zero-API-call upfront task planner for multi-step cross-app commands (keeps free tier quota intact). */
+    private fun buildFreeUpfrontPlan(goal: String): List<String> {
+        val g = goal.lowercase(Locale.ROOT)
+        val steps = ArrayList<String>()
+        when {
+            g.contains("copy") && g.contains("paste") -> {
+                steps += "1. Open source app and locate the requested video/item/content."
+                steps += "2. Open Share/Menu and tap Copy Link (verify clipboard updates)."
+                steps += "3. Switch to destination app via open_app and locate the target input/chat."
+                steps += "4. Use paste_clipboard to insert the copied link and confirm completion."
+            }
+            (g.contains("youtube") || g.contains("movie") || g.contains("song")) && (g.contains("whatsapp") || g.contains("share") || g.contains("bhej")) -> {
+                steps += "1. Search and open the target video/song."
+                steps += "2. Copy link via Share -> Copy Link (or share directly)."
+                steps += "3. Open target chat/app and paste or attach without guessing blind taps."
+            }
+            g.contains(" aur ") || g.contains(" phir ") || g.contains(" then ") || g.contains(" and ") -> {
+                val parts = goal.split(Regex("\\b(?:aur|phir|then|and)\\b", RegexOption.IGNORE_CASE))
+                    .map { it.trim() }
+                    .filter { it.length >= 3 }
+                    .take(5)
+                parts.forEachIndexed { idx, p -> steps += "${idx + 1}. $p" }
+            }
+        }
+        return steps
+    }
+
+    /** Tracks active foreground package + masked live clipboard content at every autopilot step. */
+    private fun readLiveStateTracker(context: Context, foregroundPkg: String): String {
+        val clipPreview = runCatching {
+            val cm = context.getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val raw = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+            if (raw.isBlank()) ""
+            else raw.replace(Regex("\\b\\d{4,8}\\b"), "[MASKED]").take(90)
+        }.getOrDefault("")
+        return buildString {
+            append("Live State: foreground=").append(foregroundPkg.ifBlank { "unknown" })
+            if (clipPreview.isNotBlank()) append(" | clipboard=\"").append(clipPreview).append("\"")
+        }
+    }
+
+    /** Draws high-contrast Set-of-Mark [id] badges over clickable/editable elements for accurate Vision LLM taps. */
+    private fun drawSetOfMarkTags(
+        bmp: Bitmap,
+        srcW: Int,
+        srcH: Int,
+        nodes: List<IndexedUiNode>
+    ): Bitmap {
+        if (nodes.isEmpty() || srcW <= 0 || srcH <= 0) return bmp
+        val mutable = if (bmp.isMutable) bmp else bmp.copy(Bitmap.Config.ARGB_8888, true).also { bmp.recycle() }
+        val canvas = android.graphics.Canvas(mutable)
+        val sx = mutable.width.toFloat() / srcW.toFloat()
+        val sy = mutable.height.toFloat() / srcH.toFloat()
+        val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xD90F172A.toInt()
+            style = android.graphics.Paint.Style.FILL
+        }
+        val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF00E5FF.toInt()
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            textSize = 22f
+            isFakeBoldText = true
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        val rect = android.graphics.RectF()
+        nodes.asSequence()
+            .filter { (it.clickable || it.editable) && !it.adMarker && it.id.isNotBlank() }
+            .take(22)
+            .forEach { node ->
+                val cx = (node.cx * sx).coerceIn(22f, mutable.width - 22f)
+                val cy = (node.cy * sy).coerceIn(18f, mutable.height - 18f)
+                val label = node.id.take(4)
+                val halfW = (label.length * 7.5f + 10f).coerceAtLeast(18f)
+                val halfH = 14f
+                rect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
+                canvas.drawRoundRect(rect, 7f, 7f, bgPaint)
+                canvas.drawRoundRect(rect, 7f, 7f, strokePaint)
+                val yOff = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+                canvas.drawText(label, cx, yOff, textPaint)
+            }
+        return mutable
+    }
+
+    fun captureScreenBase64Jpeg(
+        screenWidth: Int = 1080,
+        screenHeight: Int = 2400,
+        somNodes: List<IndexedUiNode> = emptyList()
+    ): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         lastVisionShotMs = System.currentTimeMillis()
         val latch = CountDownLatch(1)
@@ -1717,9 +1811,12 @@ class NovaAccessibility : AccessibilityService() {
                                             true
                                         ).also { swBmp.recycle() }
                                     } else swBmp
+                                    val taggedBmp = if (somNodes.isNotEmpty()) {
+                                        drawSetOfMarkTags(outBmp, screenWidth, screenHeight, somNodes)
+                                    } else outBmp
                                     val baos = ByteArrayOutputStream()
-                                    outBmp.compress(Bitmap.CompressFormat.JPEG, 72, baos)
-                                    outBmp.recycle()
+                                    taggedBmp.compress(Bitmap.CompressFormat.JPEG, 74, baos)
+                                    taggedBmp.recycle()
                                     encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
                                 }
                             }
